@@ -125,7 +125,7 @@ test('the name and the folder stand on lines of their own, and there are two ans
     - list:
       - listitem: The agent can look at everything in Nonlinear.
       - listitem: It can’t claim an issue or change anything in Nonlinear.
-    - paragraph: You can change your answer at any time, under Crew and accounts.
+    - paragraph: You can change your answer at any time, under Settings > Permissions.
   `)
   await expect(opened(page).getByRole('textbox')).toHaveCount(0)
   // Whoever copies the folder gets it as it is, although it goes over two lines.
@@ -659,7 +659,7 @@ test('what another window does is said where it was done', async ({ page }) => {
 
 test('the question is turned off and on with one switch, and what that means stands at the folders', async ({ page }) => {
   await open(page, 'CrewFolders')
-  const ask = page.getByRole('switch', { name: 'Ask once per new folder' })
+  const ask = page.getByRole('switch', { name: 'Ask before trusting an agent name in a new folder' })
   await expect(ask).toBeChecked()
   await meanwhile(page, 'fails')
   await page.locator('.folders-ask .switch').click()
@@ -687,7 +687,7 @@ test('the question is turned off and on with one switch, and what that means sta
 
 test('if another window turns the question back at once, the switch goes by that and isn’t stuck', async ({ page }) => {
   await open(page, 'CrewFolders')
-  const ask = page.getByRole('switch', { name: 'Ask once per new folder' })
+  const ask = page.getByRole('switch', { name: 'Ask before trusting an agent name in a new folder' })
   await meanwhile(page, 'other-window-turns-back')
   await page.locator('.folders-ask .switch').click()
   await expect(sent(page)).toHaveText([asking(false)])
@@ -732,37 +732,19 @@ test('nothing asked yet: the page says what will stand there', async ({ page }) 
   await open(page, 'CrewFoldersNone')
   await expect(page.getByRole('heading', { name: 'No folders yet' })).toBeVisible()
   await expect(page.getByRole('list', { name: 'Folders' })).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Ask once per new folder' })).toBeChecked()
-})
-
-// ---------- The way there ----------
-
-test('a card on the page of the crew leads there, and the head leads back', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await gallery(page, { only: 'settings', view: 'crew' })
-  const side = page.getByRole('navigation', { name: 'Crew and accounts' })
-  const card = page.getByRole('main').getByRole('region', { name: 'Agent names in folders' })
-  await expect(card).toContainText('Ask once per new folder · 5 folders, 1 waits for you')
-  await card.getByRole('link', { name: 'Manage folders…' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agent names in folders')
-  // The list at the left has no entry for it, and marks the page that it stands behind.
-  await expect(side.getByRole('link', { name: 'Agent names in folders' })).toHaveCount(0)
-  await expect(side.getByRole('link', { name: 'Who is there', exact: true })).toHaveAttribute('aria-current', 'true')
-  await page.getByRole('navigation', { name: 'Previous page' }).getByRole('link').click()
-  await expect(card).toBeVisible()
-  await expect(side.getByRole('link', { name: 'Who is there', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('switch', { name: 'Ask before trusting an agent name in a new folder' })).toBeChecked()
 })
 
 test('the search of the settings finds the page and what is on it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await gallery(page, { only: 'settings', view: 'today' })
+  await gallery(page, { only: 'settings', at: '/settings' })
   const search = page.getByRole('searchbox', { name: 'Find a setting' })
   const found = page.getByRole('group', { name: 'Search results' }).getByRole('link')
-  for (const [words, name] of [['names in folders', /^Agent names in folders/], ['new folder', /^Ask once per new folder/]] as const) {
+  for (const [words, name] of [['names in folders', /^Folders/], ['new folder', /^Ask before trusting an agent name in a new folder/]] as const) {
     await search.fill(words)
     await expect(found.filter({ hasText: name }).first()).toBeVisible()
   }
   await search.fill('names in folders')
   await search.press('Enter')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Agent names in folders')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Permissions')
 })

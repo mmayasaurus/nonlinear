@@ -10,7 +10,7 @@ for (const look of looks) {
   })
 }
 
-const part = (page: Page, name: string) => page.getByRole('group', { name, exact: true })
+const part = (page: Page, name: string) => page.getByRole('region', { name, exact: true }).first()
 const pick = async (page: Page, what: RegExp, choice: string) => {
   await button(page, what).focus()
   await page.keyboard.press('Enter')
@@ -27,10 +27,8 @@ for (const { size, ...look } of smallLooks) {
   test(`${look.theme}, ${look.mode}: what is folded, and what opens, can be read, and fits`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, 'TeamPlanning', look)
-    await page.getByRole('radio', { name: 'One agent, too…' }).focus()
+    await page.getByRole('radio', { name: 'Me and one agent…' }).focus()
     await page.keyboard.press('Space')
-    await enter(page, /^More options/)
-    await expect(page.locator('.team-more-line')).toHaveCount(5)
     await expectGoodInside(page, 'main')
     await enter(page, 'What an estimate is')
     await expectGoodInside(page)
@@ -42,45 +40,39 @@ for (const { size, ...look } of smallLooks) {
   })
 }
 
-test('all that planning brings stands there, and what hardly anybody needs is folded', async ({ page }) => {
+test('all that planning brings stands there', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await expect(part(page, 'Triage').getByRole('switch', { name: 'Triage' })).toBeChecked()
+  await expect(part(page, 'Triage').getByRole('switch', { name: 'Use Triage' })).toBeChecked()
   await expect(page.getByRole('radio', { name: '1 2 3 5 8' })).toBeChecked()
   await expect(part(page, 'Cycles')).toContainText('Cycle length')
-  await expect(page.getByRole('link', { name: /Templates/ })).toHaveCount(0)
-  await enter(page, /^More options/)
-  await expect(page.locator('.team-more-line')).toHaveText([
-    'Templates6, one of them for your agents', 'Triage rules4 · 1 is turned off', 'Recurring issues4', 'Claim timeout with activity updates30 quiet minutes', 'TrashMove team to Trash…',
-  ])
-  await expect(page.getByRole('link', { name: /Recurring issues/ })).toHaveAttribute('href', '#recurring')
   await enter(page, 'What an estimate is')
   await expect(page.getByRole('dialog', { name: 'What an estimate is' })).toContainText('They don’t measure hours.')
 })
 
 test('what is off takes no room, and comes with one press', async ({ page }) => {
   await open(page, 'TeamPlanningOff')
-  await expect(part(page, 'Triage').locator('.switch').first()).toHaveText('Off')
-  await expect(part(page, 'Cycles').locator('.switch').first()).toHaveText('Off')
+  await expect(part(page, 'Triage').getByRole('switch')).not.toBeChecked()
+  await expect(part(page, 'Cycles').getByRole('switch')).not.toBeChecked()
   await expect(page.locator('main')).not.toContainText('Suggest splitting issues above')
-  await part(page, 'Cycles').getByRole('switch', { name: 'Cycles' }).focus()
+  await part(page, 'Cycles').getByRole('switch', { name: 'Plan work in cycles' }).focus()
   await page.keyboard.press('Space')
-  await expect(part(page, 'Cycles')).toContainText('Starts on')
-  await expect(part(page, 'Cycles').locator('.switch').first()).toHaveText('On')
-  await expect(part(page, 'Cycles').getByRole('switch', { name: 'Cycles' })).toBeFocused()
+  await expect(part(page, 'Cycles')).toContainText('Start day')
+  await expect(part(page, 'Cycles').getByRole('switch', { name: 'Plan work in cycles' })).toBeChecked()
+  await expect(part(page, 'Cycles').getByRole('switch', { name: 'Plan work in cycles' })).toBeFocused()
   expect(await saved(page)).toMatchObject([['cycles', { on: true, weeks: 2, weekday: 1 }]])
 })
 
 for (const { what, is, on, then } of [
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'What agents find waits there first'], then: ['switch', 'Triage'] },
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'Triage'] },
-  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'Cycles'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'Put issues agents file into Triage first'], then: ['switch', 'Use Triage'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'Use Triage'] },
+  { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'Plan work in cycles'] },
   { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting above$/], then: ['radio', 'Off'] },
   { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting above$/], then: ['radio', 'Any number'] },
 ] as const) {
   for (const isOpen of on[0] === 'button' ? [false, true] : [false]) {
     test(`${what}: what another window turns off gives the focus back from ${String(on[1])}${isOpen ? ' while its list is open' : ''} to ${then[1]}, and the keys rest`, async ({ page }) => {
       await open(page, 'TeamPlanning')
-      const it = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: what }) })
+      const it = part(page, what)
       await it.getByRole(on[0], { name: on[1] }).focus()
       if (isOpen) {
         await page.keyboard.press('Enter')
@@ -106,7 +98,7 @@ test('two choices right after each other are both kept', async ({ page }) => {
 
 test('an agent may sort only after it was chosen, and then it says what that means', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await page.getByRole('radio', { name: 'One agent, too…' }).focus()
+  await page.getByRole('radio', { name: 'Me and one agent…' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Triage')).toContainText('The agent may accept an issue you would have declined.')
   expect(await called(page)).toEqual([])
@@ -142,15 +134,15 @@ test('an issue is too big above a step of the scale, above any number, or never'
 
 test('a no of the server stands below the line, and what was there comes back', async ({ page }) => {
   await open(page, 'TeamPlanning', { answers: 'no' })
-  await part(page, 'Triage').getByRole('switch', { name: 'Triage' }).focus()
+  await part(page, 'Triage').getByRole('switch', { name: 'Use Triage' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Triage')).toContainText('Couldn’t confirm this change. The server said no.')
-  await expect(part(page, 'Triage').getByRole('switch', { name: 'Triage' })).toBeChecked()
+  await expect(part(page, 'Triage').getByRole('switch', { name: 'Use Triage' })).toBeChecked()
 })
 
 test('nothing can be changed while Nonlinear doesn’t answer', async ({ page }) => {
   await open(page, 'TeamPlanning', { off: '1' })
-  await part(page, 'Cycles').getByRole('switch', { name: 'Cycles' }).focus()
+  await part(page, 'Cycles').getByRole('switch', { name: 'Plan work in cycles' }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('radio', { name: 'Off' }).focus()
   await page.keyboard.press('Space')

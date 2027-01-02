@@ -1,7 +1,7 @@
 ---
-title: "Crew and accounts: AI accounts"
+title: AI accounts
 chapter: Working with agents
-screens: [/crew/accounts]
+screens: [/settings/accounts]
 does: [add-ai-account, api-keys, see-how-full-plans-are]
 related: [crew, hooks, usage-plans]
 words: [sign in, login, plans, paid key, api key, claude, codex, glm, antigravity, gemini, kimi, grok, muse, deepseek, openrouter]

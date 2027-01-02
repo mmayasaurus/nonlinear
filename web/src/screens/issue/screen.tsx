@@ -49,6 +49,7 @@ import { useNewIssues } from '../new/live.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useMarkResult } from '../find/passage.ts'
 import { entryNow, useChoice, useGo, useWords } from '../shell/router.tsx'
+import { teamSettingsHref } from '../settings/table.ts'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { allEmoji, marksOn } from '../yours/reactions.tsx'
 import type { ReactsTo } from '../yours/made-of.ts'
@@ -404,7 +405,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
     file: (file, version) => addressOf('/issue/:issue/file/:file', { issue: id, file }) + (version === null ? '' : `?version=${String(version)}`),
     project: issue.project === null ? null : addressOf('/project/:project/:page?', { project: issue.project }),
     history: isBuilt('/issue/:issue/history') ? addressOf('/issue/:issue/history', at) : null,
-    labels: isBuilt('/team/:team/settings/:page?') ? addressOf('/team/:team/settings/:page?', { team: issue.team, page: 'labels' }) : null,
+    labels: isBuilt('/team/:team/settings/:page?') ? teamSettingsHref(issue.team, 'issue-fields', { setting: 'team-labels' }) : null,
   }
   /** As long as a file has no screen, its link opens it on the Mac. */
   const openFile = (event: MouseEvent) => {

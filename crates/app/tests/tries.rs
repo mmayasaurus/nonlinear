@@ -3921,6 +3921,7 @@ fn the_menus_do_what_they_say() {
     let menus = app.does("menus").to_string();
     for entry in [
         "About Nonlinear",
+        "Settings…",
         "Licenses",
         "Link non…",
         "Quit Nonlinear",

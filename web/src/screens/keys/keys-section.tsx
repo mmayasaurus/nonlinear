@@ -74,7 +74,7 @@ export function KeysSection({
     <section className="keys-section" aria-labelledby="api-keys-heading" aria-busy={isLoading || undefined}>
       <div className="keys-head">
         <div>
-          <h2 id="api-keys-heading">API keys</h2>
+          <h2 id="api-keys-heading">API keys and spending</h2>
           <p>
             API keys stay in your Mac’s Keychain and never appear on this page. Chats using a key cost real money at that company.
           </p>
@@ -192,7 +192,7 @@ function AllKeysSummary({
               {data.month === 'no' ? 'spent this month · No all-keys limit' : `of ${formatLimit(data.month)} all-keys monthly limit`}
             </span>
             <span>· {keysLabel}</span>
-            {data.held > 0 && <span>· {formatMoney(data.held)} in flight</span>}
+            {data.held > 0 && <span>· {formatMoney(data.held)} reserved for requests in progress</span>}
             {data.unknown > 0 && (
               <span className="keys-unpriced">
                 · {data.unknown} unpriced {data.unknown === 1 ? 'request' : 'requests'}
@@ -204,7 +204,7 @@ function AllKeysSummary({
           </p>
         </div>
         <Button size="snug" onPress={onChangeLimit} off={off}>
-          {data.month === 'no' ? 'Set all-keys limit…' : 'Change limit…'}
+          {data.month === 'no' ? 'Set a limit for all keys…' : 'Change limit…'}
         </Button>
       </div>
       {pct !== null && (
@@ -335,7 +335,7 @@ function KeyRowLine({
             · {formatMoney(row.today)}
             {day === 'no' ? ' today' : ` of ${formatLimit(day)} today`}
           </span>
-          {row.held > 0 && <span className="keys-muted">· {formatMoney(row.held)} in flight</span>}
+          {row.held > 0 && <span className="keys-muted">· {formatMoney(row.held)} reserved for requests in progress</span>}
           {row.unknown > 0 && (
             <span className="keys-unpriced">
               · {row.unknown} unpriced {row.unknown === 1 ? 'request' : 'requests'}

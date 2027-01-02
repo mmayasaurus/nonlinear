@@ -17,6 +17,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { changed, type Own } from '../../theme/derive.ts'
 import { fix } from '../../theme/fix.ts'
 import { themes, type Color } from '../../theme/palettes.ts'
+import { Section } from '../settings/section.tsx'
 import type { Side, WholeLook } from '../yours/made-of.ts'
 import { capital } from '../planning/words.ts'
 import { useNotSaved } from '../yours/not-saved.ts'
@@ -58,8 +59,6 @@ interface OwnColorsProps {
   onPlain: (side: Side) => void
   notes: Notes
   onNotes: (notes: Notes) => void
-  /** There is no room beside the colors, so the picker hangs on the one that is pressed. */
-  isSmall: boolean
   preview: ReactNode
   off?: string | undefined
 }
@@ -76,7 +75,7 @@ function SmallPreview({ side, children }: { side: Side; children: ReactNode }) {
 }
 
 /** Nine colors of one's own, for the light side of a theme and for its dark one. */
-export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, isSmall, preview, off }: OwnColorsProps) {
+export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onPlain, notes, onNotes, preview, off }: OwnColorsProps) {
   const [at, setAt] = useState<Color>('acc')
   const [isOpen, setOpen] = useState(false)
   const well = useRef<HTMLDivElement>(null)
@@ -105,26 +104,24 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
       return well.current?.querySelector(`[data-well=${at}]`) ?? null
     },
   }
-  const says = isSmall && side === shown
-    ? 'Press a color to change it.'
-    : side === shown
-      ? `Editing ${name} in ${side} mode. ${capital(other(side))} mode has separate colors.`
-      : `Editing ${name} in ${side} mode. Your window stays in ${shown} mode.`
+  const says = side === shown
+    ? `Press a color to change it. ${capital(other(side))} mode has separate colors.`
+    : `Editing ${name} in ${side} mode. Your window stays in ${shown} mode.`
   return (
-    <section className="looks-section" data-setting="own-colors" aria-label="Custom colors">
-      <div className="looks-section-head">
-        <h2>Custom colors</h2>
-        <Segments
-          label="Mode to edit"
-          value={side}
-          onChange={(to) => {
-            setOpen(false)
-            onSide(to)
-          }}
-          choices={[{ id: 'light', name: 'Light mode' }, { id: 'dark', name: 'Dark mode' }]}
-        />
-      </div>
-      <p className="looks-quiet" role="status">{says}</p>
+    <Section
+      name="Colors"
+      setting="own-colors"
+      note={<span role="status">{says}</span>}
+      end={<Segments
+        label="Mode to edit"
+        value={side}
+        onChange={(to) => {
+          setOpen(false)
+          onSide(to)
+        }}
+        choices={[{ id: 'light', name: 'Light mode' }, { id: 'dark', name: 'Dark mode' }]}
+      />}
+    >
       <div className="looks-colors">
         <div className="looks-wells" ref={well}>
           <ToggleButtonGroup
@@ -146,7 +143,7 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
                 className="looks-well"
                 onPress={() => {
                   // It can be the one that is chosen already.
-                  if (isSmall && !isOff) setOpen(true)
+                  if (!isOff) setOpen(true)
                 }}
                 {...(isOff && { 'aria-disabled': true, 'aria-describedby': describedBy, onFocus, onBlur })}
               >
@@ -157,9 +154,10 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
             ))}
           </ToggleButtonGroup>
           {why}
+        </div>
+        <div className="looks-colors-foot">
           <Button
             look="quiet"
-            size="large"
             icon="undo"
             isDisabled={isPlain}
             off={off}
@@ -171,17 +169,14 @@ export function OwnColors({ look, name, shown, side, onSide, onMove, onLook, onP
           >
             Reset to theme
           </Button>
-          {isSmall && <SmallPreview side={side}>{preview}</SmallPreview>}
+          <SmallPreview side={side}>{preview}</SmallPreview>
         </div>
-        {!isSmall && picker}
-        {isSmall && (
           <Popup label="Pick a color" anchor={anchor} isOpen={isOpen} onOpenChange={setOpen} side="top start" width={286} returnTo={() => anchor.current as HTMLElement | null}>
             {picker}
           </Popup>
-        )}
       </div>
       <Readable {...{ look, side, shown, onLook, notes, onNotes, off }} />
-    </section>
+    </Section>
   )
 }
 

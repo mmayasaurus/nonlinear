@@ -26,7 +26,7 @@ Most changes you or an agent make can be taken back without erasing the record. 
 
 - **Claims, answers, deciding checks, and proof:** an agent went on from there. Give the issue another status, leave a comment, end or transfer the claim, or untick the line instead.
 - **New items** (comments, files, labels, projects, teams, shared brain entries): put them in `screen:/trash` instead (or hide a new status).
-- **Preferences, hooks, removing an AI account, and emptying the trash:** change settings or hooks back where they live; a removed account can be added again on `screen:/crew/accounts`, and anything emptied from Trash for good cannot come back except from an earlier backup.
+- **Settings, activity updates, removing an AI account, and emptying the trash:** change settings or activity updates back where they live; a removed account can be added again on `screen:/settings/accounts`, and anything emptied from Trash for good cannot come back except from an earlier backup.
 
 ## Safety checks
 

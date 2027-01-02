@@ -25,7 +25,7 @@ import { useStaysOpen } from '../panes/panes.tsx'
 import { useSendingTold } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
-import { TeamStep, type TeamStepProps } from '../team/step.tsx'
+import { TeamStep } from '../team/step.tsx'
 import type { StepWriting } from '../team/written.tsx'
 import { InPlace, WithHoles } from './in-place.tsx'
 import { saveTemplateInTurn } from './in-turn.ts'
@@ -35,7 +35,7 @@ import './templates.css'
 import { isOfTeam } from '../issues/of-team.ts'
 
 /** A shared draft uses "all" in place of the team number, even before its first save. */
-export interface TemplatesProps extends Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
+export interface TemplatesProps extends Pick<FromStore, 'useDrafts' | 'useAllDrafts' | 'write'> {
   resumeNew?: boolean
   scope?: ReactNode
   shared?: boolean
@@ -109,7 +109,7 @@ function useStepWriting(props: Pick<TemplatesProps, 'team' | 'shared' | 'useDraf
 
 /** What issues, forms and projects of a team begin with. */
 export function Templates(props: TemplatesProps) {
-  const { team, tabs, templates, open, onOpen, onTrash, off } = props
+  const { templates, open, onOpen, onTrash, off } = props
   const list = useRef<HTMLElement>(null)
   const { send, stateOf } = useSendingTold()
   const ordered = sorted(templates)
@@ -156,7 +156,7 @@ export function Templates(props: TemplatesProps) {
   }, [shown?.id])
   const toList = () => toCurrent(list.current)
   return (
-    <TeamStep team={team} tabs={tabs} name="Templates" width={960} said={said} kept={kept}>
+    <TeamStep name="Templates" width={960} said={said} kept={kept}>
       <div className="templates">
         <nav ref={list} aria-label="Templates" className="templates-list">
           {props.scope}
@@ -538,9 +538,9 @@ function OneTemplate({ template: given, problem, returnTo, isThere, onTrash, onD
       {kind === 'issue' && (
         <div className="template-who">
           <div>
-            <strong>Default for</strong>
+            <strong>Use automatically for</strong>
             <Segments<DefaultFor>
-              label="Default for"
+              label="Use automatically for"
               size="medium"
               off={off}
               choices={[{ id: 'nobody', name: 'Nobody' }, { id: 'owner', name: 'Me' }, { id: 'agents', name: 'My agents' }, { id: 'both', name: 'Both' }]}

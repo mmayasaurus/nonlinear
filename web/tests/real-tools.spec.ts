@@ -17,14 +17,14 @@ for (const { name, ...how } of looks) {
     const server = '[mcp_servers.memo]\ncommand = "notes-list"\n'
     writeFileSync(config, server)
     // The reload below ends the wait for changes.
-    const page = await openWindow({ path: '/crew/tools', ...how, causes: [/^failed: \/v1\/(changes|call)$/] })
+    const page = await openWindow({ path: '/settings/tools', ...how, causes: [/^failed: \/v1\/(changes|call)$/] })
     const button = (label: string) => page.getByRole('button', { name: label, exact: true })
     const answer = (words: string) => page.getByRole('button', { name: new RegExp(`^${words}: .* and `) })
     await button('Show accounts for notes').press('Enter')
     const details = page.locator('.tools-open')
     await expect(details).toContainText('memo')
     await expect(details).toContainText('Private settings hidden')
-    await button('Use it everywhere: notes').click()
+    await button('Show how to set up other accounts: notes').click()
     await expect(details.locator('code')).toHaveText('agy mcp add --help')
     await expect(page.locator('body')).not.toContainText('xylophone')
     await expectWellMade(page)
@@ -34,7 +34,7 @@ for (const { name, ...how } of looks) {
     await expectWellMade(page)
     await page.getByRole('radio', { name: 'Tools', exact: true }).press('Space')
     writeFileSync(config, server + 'args = ["another-folder"]\n[mcp_servers.notes]\ncommand = "second"\n')
-    await button('Check now').click()
+    await button('Refresh').click()
     await expect(button('Show accounts for memo')).toBeVisible()
     // Another window puts both together: whoever was on the line that goes is on a line still.
     const { questions: [asked], rows } = await nonlinear.call({ window: 'tools' })

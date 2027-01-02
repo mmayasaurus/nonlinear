@@ -28,7 +28,7 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
 
   // Default is "usual" (⌘Enter in comments, Enter in chats): Preferences, General shows all three choices.
   // It is loaded anew below.
-  const page = await openWindow({ path: '/preferences', mayComplain: true })
+  const page = await openWindow({ path: '/settings', mayComplain: true })
   await expect(heading(page, 'General')).toBeVisible()
   await expect(sendWithGroup(page).getByRole('radio', { name: '⌘Enter in comments, Enter in chats' })).toBeChecked()
   await expect(page.getByText('Always use ⌘Enter for new issues and inline edits.')).toBeVisible()

@@ -24,6 +24,7 @@ import { capsFor, isKeyFor, isSendWith, SEND_WITH_PREF, type Does, type SendWith
 import { isComposing } from '../../parts/composing.ts'
 import { SendWithContext } from '../../parts/send-with.ts'
 import type { CopyKind } from '../../wire/CopyKind.ts'
+import type { TeamView } from '../../wire/TeamView.ts'
 import { BackupActions } from '../backups/live-copy.tsx'
 import { PracticeActions } from '../practice/live.tsx'
 import { LiveProjectActions } from '../projects/live-actions.tsx'
@@ -57,8 +58,9 @@ import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, InTab, useEntryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
-import { useAIs } from '../chats/context.tsx'
-import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
+import { movedTo } from '../settings/moves.ts'
+import { settingIn } from '../settings/table.ts'
+import { afterNavigation, bringSetting, buildOutside, buildSettingsGroups, buildTeamGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, targetOf, type ReturnPlace, type SettingHit } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
 import { UndoingProvider, useUndoing } from './undoing.tsx'
@@ -116,7 +118,9 @@ const BEFORE_SETTINGS = 'beforeSettings'
 
 /** What an address leads to. `/` is where the window begins. `start`: the first start isn't over,
     and is there. */
-function whereTo(built: readonly Built[], known: Known, path: string, home: string | undefined, start: string | undefined): Leads {
+function whereTo(built: readonly Built[], known: Known, { path, choices }: { path: string; choices: string }, home: string | undefined, start: string | undefined): Leads {
+  const moved = movedTo(path + choices)
+  if (moved !== undefined) return { to: 'elsewhere', address: moved, whole: true }
   if (path === '/') {
     if (start !== undefined) return { to: 'elsewhere', address: start }
     // Without a team there is nothing to see anywhere, and one has to be added first.
@@ -170,7 +174,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   // ---- What the address leads to ----
 
-  const here = whereTo(built, basics, address.path, home, start)
+  const here = whereTo(built, basics, address, home, start)
   const isOver = here.to === 'screen' && here.screen.over === true
   // A screen that stands over another one leaves that one where it is.
   // With its own choices, and its own place in the history.
@@ -184,8 +188,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }
   if (!isOver && under !== address) setUnder(address)
   const below = isOver ? under : address
-  let shown = isOver ? whereTo(built, basics, under.path, home, start) : here
-  if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, shown.address, home, start)
+  let shown = isOver ? whereTo(built, basics, under, home, start) : here
+  if (isOver && shown.to === 'elsewhere') shown = whereTo(built, basics, splitAddress(shown.whole ? shown.address : shown.address + under.choices), home, start)
   const shownPath = below.path
   const linkedTeam = basics.teams.find((one) => one.repos.length > 0)
   const isAlone = shown.to === 'screen' && shown.screen.alone === true
@@ -309,32 +313,40 @@ function Window({ lines, copy: madeUp }: ShellProps) {
 
   const main = useRef<HTMLElement>(null)
   const [mounted, setMounted] = useState<HTMLElement | null>(null)
-  const pendingSetting = useRef<(SettingTarget & { href: string }) | undefined>(undefined)
+  /** The setting that the address names is looked for once more: somebody chose it again. */
+  const wantsSetting = useRef(false)
   const cancelSetting = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => {
     cancelSetting.current?.()
     cancelSetting.current = undefined
   }, [])
   const before = useRef({ below, entry: address.entry, tab: tab.id })
+  const wasFirst = useRef(true)
   useLayoutEffect(() => {
     const was = before.current
-    if (was.entry === address.entry && was.below.path === below.path) return
+    const isFirst = wasFirst.current
+    const named = settingIn(below.choices)
+    if (was.entry === address.entry && was.below.path === below.path && !(isFirst && named !== undefined)) return
     const frame = main.current
     if (!frame || frame !== mounted) return
     before.current = { below, entry: address.entry, tab: tab.id }
+    wasFirst.current = false
     // An address that was put in the place of another is the same entry under a new name.
     if (was.tab === tab.id && address.came === 'instead') moveOn(was.entry, address.entry)
     if (isOver) return
     // A press in an already visible pane leaves the caret exactly where it was pressed.
     // The tabs of the chats stand above the panes, and only Chats itself leaves the focus there.
     if (was.tab !== tab.id && (frame.contains(document.activeElement) || (below.path === '/chats' && document.activeElement?.closest('.window-chats')))) return
-    // A setting on another part of the page that is open is looked for as on a new page.
-    if (staysHere(was.below, below, address.came) && pendingSetting.current === undefined) return
+    // A setting on the page that is open is looked for as on a new page. Another choice there,
+    // while the address still names one, doesn't take the focus again.
+    const isAsked = named !== undefined && address.came !== 'back' &&
+      (isFirst || wantsSetting.current || was.below.path !== below.path || settingIn(was.below.choices) !== named)
+    wantsSetting.current = false
+    if (staysHere(was.below, below, address.came) && !isAsked) return
     cancelSetting.current?.()
     cancelSetting.current = undefined
-    const target = pendingSetting.current
-    pendingSetting.current = undefined
-    if (target && target.href === below.path) {
+    const target = isAsked ? targetOf(named) : undefined
+    if (target) {
       const stop = bringSetting(frame, target, (text) => {
         toast({ text })
       })
@@ -352,41 +364,16 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [address, below, isOver, focusPage, mounted, tab.id])
 
   const chooseSetting = (hit: SettingHit, fromLink: boolean) => {
-    const frame = main.current
-    // Some controls, like saved looks, are on every tab.
-    if (hit.href === below.path && (hit.choices !== undefined || below.choices === '' ||
-      (hit.settingId !== undefined && frame?.querySelector(`[data-setting="${CSS.escape(hit.settingId)}"]`)))) {
-      // It can be on another part of the page that is open. The search is empty again by now, and
-      // its link gone before the click, so the link doesn't lead there.
-      if (hit.choices !== undefined && hit.settingId !== undefined) {
-        pendingSetting.current = { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
-        go.to(hit.href + hit.choices, { instead: true })
-        return
-      }
-      pendingSetting.current = undefined
+    const isHere = hit.href === below.path
+    if (isHere && hit.settingId === undefined) {
       cancelSetting.current?.()
       cancelSetting.current = undefined
-      if (frame) {
-        if (hit.settingId !== undefined) {
-          cancelSetting.current = bringSetting(
-            frame,
-            { id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing },
-            (text) => {
-              toast({ text })
-            },
-          )
-        } else {
-          frame.focus()
-        }
-      }
+      main.current?.focus()
       return
     }
-    pendingSetting.current =
-      hit.settingId !== undefined
-        ? { href: hit.href, id: hit.settingId, name: hit.name, focusLabel: hit.focusLabel, ifMissing: hit.ifMissing }
-        : undefined
-    // A hit for this path leaves with the search results before its link can navigate.
-    if (!fromLink || hit.href === below.path) go.to(hit.href + (hit.choices ?? ''))
+    wantsSetting.current = hit.settingId !== undefined
+    // A hit for this page leaves with the search results before its link can navigate.
+    if (!fromLink || isHere) go.to(hit.href + (hit.choices ?? ''), { instead: isHere })
   }
 
   // ---- The sidebar ----
@@ -611,7 +598,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }, [])
   const agent = useCallback((name: string) => {
     const one = basics.crew.find((member) => member.name === name)
-    return one && isThere('/crew/:page?') ? agentPage(one.id) : undefined
+    return one && isThere('/crew') ? agentPage(one.id) : undefined
   }, [basics.crew, isThere])
   const instead = address.came === 'instead'
   const around = useMemo<AroundAScreen>(() => ({
@@ -668,8 +655,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
-                  current={shownPath === '/preferences/permissions' && new URLSearchParams(below.choices).get('group') === 'ai'
-                    ? shownPath + '?group=ai' : shownPath}
+                  of={shown.to === 'screen' ? shown.at.team : undefined}
+                  current={shownPath}
                   onBack={leaveSettings}
                   onChoose={chooseSetting}
                   width={chosen ?? usual}
@@ -699,7 +686,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
             <ScreenPanes>
               {(one, active, split) => {
                 const place = active ? below : { ...splitAddress(addressOfTab(one)), entry: entryOfTab(one) }
-                const screen = active ? shown : whereTo(built, basics, place.path, home, start)
+                const screen = active ? shown : whereTo(built, basics, place, home, start)
                 // A press picks its pane first. If a button got another name then, the press would no longer count.
                 const label = split ? tabNames[tabs.row.tabs.indexOf(one)]?.name ?? name : name
                 return (
@@ -853,7 +840,7 @@ function useNameOf(leads: Leads, path: string): string {
 /** What an address leads to, drawn. */
 function Shown({ leads, path, choices, home, close, onGone, onTurned, isOver = false, isUnder = false }: ShownProps) {
   const go = useGo()
-  if (leads.to === 'elsewhere') return <Elsewhere address={leads.address + choices} />
+  if (leads.to === 'elsewhere') return <Elsewhere address={leads.whole ? leads.address : leads.address + choices} />
   if (leads.to === 'nowhere') return <Nowhere nothing={leads} path={path} home={home} />
   const { screen, at, parts } = leads
   const onAgain = () => {
@@ -968,6 +955,8 @@ interface LiveSettingsSideProps {
   shiftFold: SideFold
   offered: readonly Built[]
   team: string | undefined
+  /** The team whose settings are open. Without one it is Settings itself. */
+  of: TeamView | undefined
   current: string
   onBack: () => void
   onChoose: (hit: SettingHit, fromLink: boolean) => void
@@ -978,7 +967,7 @@ interface LiveSettingsSideProps {
 
 function useOnShift(offered: readonly Built[], team: string | undefined) {
   const { answer: crew } = useAnswer(CREW, byWork)
-  const crewLine = offered.find(({ address }) => address === '/crew/:page?')
+  const crewLine = offered.find(({ address }) => address === '/crew')
   const crewHref = crewLine && entryOf(crewLine, team)
   const stop = useStop()
   return useMemo(() => {
@@ -1002,19 +991,19 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 }
 
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
-function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
+function LiveSettingsSide({ offered, team, of, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const stopped = useStopped()
-  const { showByAI } = useAIs()
-  const groups = useMemo(() => buildSettingsGroups(offered).map((group) => ({
-    ...group, pages: group.pages.flatMap((page) => page.id === 'permissions' && showByAI
-      ? [page, { id: 'by-ai', name: 'By AI', href: page.href + '?group=ai' }] : [page]),
-  })), [offered, showByAI])
+  const groups = useMemo(() => of ? buildTeamGroups(of) : buildSettingsGroups(offered), [offered, of])
+  const outside = useMemo(() => of ? [] : buildOutside(offered), [offered, of])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (
     <SettingsSide
+      key={of?.prefix}
+      title={of ? 'Team settings' : 'Settings'}
       groups={groups}
+      outside={outside}
       current={current}
       onBack={onBack}
       onChoose={onChoose}

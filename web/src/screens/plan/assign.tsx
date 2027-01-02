@@ -1,3 +1,4 @@
+import { settingsHref } from '../settings/table.ts'
 import { useState } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
 import { toast } from '../../parts/toast.tsx'
@@ -7,7 +8,6 @@ import type { Change } from '../../wire/Change.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import { useKeyModels, useSharedChatsData } from '../chats/live.tsx'
 import { toSend } from '../crew/agent-draft.ts'
-import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { accountOf, BY_CHATS, isSameTuning, modelOf } from './from-chats.ts'
 import { LeadSet } from './lead-set.tsx'
@@ -49,7 +49,7 @@ export function Assign({ project, chat, returnTo, close }: { project: ProjectVie
         currentChat={currentChat ?? undefined}
         chatRefused={open.refused}
         {...{ crew, retired, writing, off, returnTo, sending }}
-        accountsHref={addressOf('/crew/:page?', { page: 'accounts' })}
+        accountsHref={settingsHref('accounts')}
         onBrowseKeyModels={browseKeyModels}
         project={project.name}
         onClose={close}

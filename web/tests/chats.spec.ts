@@ -780,7 +780,7 @@ test('what is let go or pasted in a small window isn’t for the chat behind it'
   await expect(page.getByRole('textbox', { name: 'Instructions for this chat' })).toBeFocused()
   await paste(page, ['shot.png'], '.tune-text textarea')
   await press(page, 'Back')
-  await press(page, /^Everything there is to set…/)
+  await press(page, /^More model settings…/)
   await expect(page.getByRole('dialog', { name: 'Tuning Gemma 27B' })).toBeVisible()
   const letGo = (at: string) =>
     page.evaluate((where) => {

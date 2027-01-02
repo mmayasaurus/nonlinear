@@ -20,7 +20,6 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import { agentOfDraft, isWritingAbout } from './agent-draft.ts'
 import { roomHref } from '../rooms/words.ts'
 import { AgentMenu } from './agent-menu.tsx'
-import type { FoldersCardProps } from './folders-page.tsx'
 import { No } from './no.tsx'
 import type { AccountView } from '../../wire/AccountView.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
@@ -43,7 +42,6 @@ export interface CrewPageProps {
   chosen?: number | null
   /** That work: a `WorkStrip`. */
   beside?: ReactNode
-  contextSettings?: ReactNode
   onContext?: (crew: CrewView) => void
   /** The drafts of the page: what somebody wrote in the form about an agent and didn't save. */
   writing: Drafting
@@ -66,8 +64,6 @@ export interface CrewPageProps {
       as `onBringBack` is called. A no stands on the line of that agent until it is sent again.
       Drop it when the agent isn't retired any more: else it stands there the next time. */
   bringingBack?: Readonly<Record<number, Sending>>
-  /** How it stands with "Names in folders", the page behind this one, and where that is. */
-  folders?: FoldersCardProps | undefined
   off?: string | undefined
 }
 

@@ -1161,7 +1161,7 @@ pub(super) fn show(
         let pane = WorkPane {
             title: "Work in this folder?",
             text: format!(
-                "{}\n\nWithout asking · {}{}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
+                "{}\n\nPermissions · {}{}\nNonlinear can only check steps the program reports.\n{policy}\n{settings_text}\nSettings found here · {}\n\nFile copies can’t undo everything. Access ends when you choose Just talk or quit.",
                 work.description(),
                 mode.label(),
                 memory_notice(mode.label(), context),
@@ -1225,16 +1225,16 @@ impl Work {
         } else if context.read_only {
             "Read only"
         } else if self.codex() {
-            "As in its own app. Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex."
+            "Uses the AI program’s settings. Nonlinear can’t ask before Codex saves a memory. You can turn off memory for Codex."
         } else {
             match context.ask {
-                MemoryAsk::Always => "As in its own app. Always ask before saving memories.",
-                MemoryAsk::Never => "As in its own app. Memories are saved without asking.",
-                MemoryAsk::Follow => "As in its own app. Follow chat permissions.",
+                MemoryAsk::Always => "Uses the AI program’s settings. Always ask before saving memories.",
+                MemoryAsk::Never => "Uses the AI program’s settings. Memories are saved without asking.",
+                MemoryAsk::Follow => "Uses the AI program’s settings. Follow chat permissions.",
             }
         };
         let rules = if context.rules {
-            "As in its own app"
+            "Uses the AI program’s settings"
         } else {
             "Off"
         };
@@ -1278,7 +1278,7 @@ impl Work {
             .context;
         let actual = self.limited(wanted);
         let pane = WorkPane {
-            title: "Without asking",
+            title: "Permissions",
             text: format!(
                 "{}\n\n{}{}\n{}\n\nChat access ends when you choose Just talk or quit. The Mac remembers your project rule choices.",
                 self.description(),

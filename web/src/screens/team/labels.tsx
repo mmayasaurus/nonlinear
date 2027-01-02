@@ -26,6 +26,7 @@ import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { markColors } from '../project/pieces.tsx'
 import { counted } from '../said/said.ts'
+import { Section } from '../settings/section.tsx'
 import { nameDraft } from './gone.ts'
 import { groupsOf, renamedGroup, type LabelGroup } from './label-groups.ts'
 import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
@@ -122,9 +123,8 @@ export function Labels(props: LabelsProps & { virtual: RefObject<LabelLines | nu
     </Button>
   )
   return (
-    <div className="settings" data-place="team-labels">
-      <div>
-        <p className="settings-intro">{labels.length > 10 && `${counted(labels.length, 'label')}. `}Labels sort your issues any way you like. In a group you can allow only one label on each issue.</p>
+    <>
+      <Section name="Labels" setting="team-labels" place="team-labels" bare note={<>{labels.length > 10 && `${counted(labels.length, 'label')}. `}Labels sort your issues any way you like. In a group you can allow only one label on each issue.</>}>
         <div className="team-list">
           {long && labels.length > 0 ? (
             <Windowed ref={virtual} label={`Labels of ${team.name}`} place="labels" className="team-labels" rows={lines} height={47}
@@ -141,7 +141,7 @@ export function Labels(props: LabelsProps & { virtual: RefObject<LabelLines | nu
           </div>
         </div>
         <p className="settings-foot">Merging keeps every issue and replaces the first label with the second.</p>
-      </div>
+      </Section>
       {named && naming !== null && (
         <GroupName
           name={naming.name} team={team} off={off} useDrafts={props.useDrafts}
@@ -169,7 +169,7 @@ export function Labels(props: LabelsProps & { virtual: RefObject<LabelLines | nu
         />
       )}
       {adding && <Adding {...props} groups={groups} isGroup={adding === 'group'} onClose={() => { setAdding(null) }} />}
-    </div>
+    </>
   )
 }
 

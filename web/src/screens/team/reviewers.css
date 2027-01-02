@@ -14,10 +14,12 @@
     }
   }
   .before-pulls {
-    margin-top: 14px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
+    border-top: 1px solid var(--line);
     background: var(--well);
+
+    &:last-child {
+      border-radius: 0 0 9px 9px;
+    }
     --ko: var(--well);
 
     h2 {

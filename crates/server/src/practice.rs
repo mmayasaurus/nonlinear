@@ -220,7 +220,7 @@ pub(crate) fn answer(app: &Arc<App>, desk: &Arc<dyn Desk>, op: WindowOp) -> Resu
             return Ok(Value::Null);
         }
         return Err(Refusal::invalid(
-            "Create a practice copy in Preferences first.",
+            "Create a practice copy in Settings first.",
         ));
     };
     match op {

@@ -426,18 +426,18 @@ export function isLong({ what, after, imported }: PastLine): boolean {
 
 const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
 const isNew = 'You can’t undo creation. Move the new item to Trash instead.'
-const settings = 'You can’t undo settings changes here. Change them back in Preferences.'
+const settings = 'You can’t undo settings changes here. Change them back in Settings.'
 const gone = 'Emptying Trash is permanent. You can’t undo it.'
 const fromImport = 'An import can’t be undone. Check the original and make another copy.'
 const account = 'You can’t undo adding an account. Remove it in AI accounts.'
 const removed = 'You can’t undo removing an account. Add it again in AI accounts.'
-const hooks = 'Hooks are stored in another program’s settings. You can’t undo changes here. Open Hooks to add or remove them.'
+const hooks = 'Hooks are stored in another program’s settings. You can’t undo changes here. Open Settings > AI accounts > Activity from each program to add or remove them.'
 const folder = 'You can’t undo a folder decision. Change your answer for that folder instead.'
 const reasons: [RegExp, string][] = [
   [/^(?:claim|ask|check|proof|handoff)\./, wentOn],
   [/^(?:issue|label)\.create$|^canvas\.new$|^(?:comment|attachment|link|brain|project|team|note|look|font)\.add$/, isNew],
   [/^pref\.|^backup\.second_folder$/, settings],
-  [/^folders\.ask$/, 'Change this setting in Crew and accounts > Crew > Agent names in folders.'],
+  [/^folders\.ask$/, 'Change this setting in Settings > Permissions > Folders that name an agent.'],
   [/^folder\.name$/, folder],
   [/^trash\.empty$/, gone],
   [/^import\./, fromImport],

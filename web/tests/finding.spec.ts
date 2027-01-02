@@ -49,7 +49,7 @@ test('Tab leads from a list to the link below it', async ({ page }) => {
   await expect(page.getByRole('option', { name: 'agent-a' })).toBeFocused()
   await expect(page.locator('.pop-foot')).toContainText('Whoever isn’t on shift can’t be given anything.')
   await keys(page, 'Tab')
-  await expect(page.getByRole('link', { name: 'Crew and accounts' })).toBeFocused()
+  await expect(page.getByRole('link', { name: 'Crew' })).toBeFocused()
 })
 
 test('the command menu closes after a choice, and leads outside only through the app', async ({ page }) => {

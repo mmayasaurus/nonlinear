@@ -215,11 +215,11 @@ test('why something can’t be undone is said once for all that have it, and not
   expect(whyNotUndone([line('account.add'), line('account.remove'), line('hooks.add'), line('hooks.take_away')])).toEqual([
     'You can’t undo adding an account. Remove it in AI accounts.',
     'You can’t undo removing an account. Add it again in AI accounts.',
-    'Hooks are stored in another program’s settings. You can’t undo changes here. Open Hooks to add or remove them.',
+    'Hooks are stored in another program’s settings. You can’t undo changes here. Open Settings > AI accounts > Activity from each program to add or remove them.',
   ])
   expect(whyNotUndone([line('folder.name'), line('folders.ask')])).toEqual([
     'You can’t undo a folder decision. Change your answer for that folder instead.',
-    'Change this setting in Crew and accounts > Crew > Agent names in folders.',
+    'Change this setting in Settings > Permissions > Folders that name an agent.',
   ])
   expect(whyNotUndone([line('issue.priority', { can_undo: true }), line('claim.start', { undone: true })])).toEqual([])
 })

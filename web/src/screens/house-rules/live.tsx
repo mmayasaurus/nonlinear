@@ -1,3 +1,4 @@
+import { settingsHref } from '../settings/table.ts'
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { letGoOfNo } from '../../parts/drafts.ts'
 import { Empty } from '../../parts/empty.tsx'
@@ -9,7 +10,6 @@ import { copyLater } from '../copying.ts'
 import { CrewScreen } from '../crew/head.tsx'
 import { WhatIsSaved } from '../preferences/head.tsx'
 import { useChoice } from '../shell/router.tsx'
-import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Gets } from './gets.tsx'
 import { WORDS } from './composer.tsx'
@@ -23,7 +23,7 @@ const RULES = { window: 'house_rules' } as const
     which issue. */
 export const byRules = { anyIssue: true, parts: ['rules', 'trash', 'crew', 'names', 'projects', 'teams'] } as const
 /** The page "Rules" with something chosen, such as `for` and `project-4`. */
-export const rulesPageOf = (choice: string, value: string) => `${addressOf('/crew/:page?', { page: 'rules' })}?${new URLSearchParams({ [choice]: value }).toString()}`
+export const rulesPageOf = (choice: string, value: string) => `${settingsHref('rules')}?${new URLSearchParams({ [choice]: value }).toString()}`
 
 export function LiveHouseRules() {
   const basics = useBasics()
@@ -52,7 +52,7 @@ function LiveGets({ crew, project, ...of }: { crew: number; project: number | nu
   return (
     <Gets
       {...{ crew, project, problem }} {...of} told={answer}
-      hrefOf={(key) => key === EVERY ? addressOf('/crew/:page?', { page: 'rules' }) : rulesPageOf('for', key)}
+      hrefOf={(key) => key === EVERY ? settingsHref('rules') : rulesPageOf('for', key)}
       onCopy={(text) => { copyLater('the rules', Promise.resolve(text)) }}
     />
   )
@@ -140,7 +140,7 @@ const isOfARule = (op: Op) => typeof op === 'object' && 'owner' in op && typeof 
   ('save_house_rule' in op.owner || ('trash' in op.owner && op.owner.trash.some(({ kind }) => kind === 'house_rule')))
 
 /** Whether all that was changed here has arrived, and whether words are waiting. It says as little as
-    the head of Preferences while something else waits: "Everything is saved" wouldn't be true. */
+    the head of Settings while something else waits: "Everything is saved" wouldn't be true. */
 function useRulesSaving(): ComponentProps<typeof WhatIsSaved> {
   const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
   const isWritten = useAllDrafts().some(({ about, from, text }) => /^rule-(new|\d+)$/.test(about) && text.trim() !== '' && text !== from)

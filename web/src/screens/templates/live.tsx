@@ -13,7 +13,7 @@ import { useWords } from '../shell/router.tsx'
 import { useKept } from '../shell/around.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { TemplateView } from './made-of.ts'
-import { Templates, type TemplatesProps } from './templates.tsx'
+import { Templates } from './templates.tsx'
 import { emptyShape } from './words.ts'
 
 export function useTemplates(team: string | null) {
@@ -32,7 +32,7 @@ export function useSaveTemplate() {
   }
 }
 
-export function LiveTemplates({ team, tabs, counts }: { counts: Answered<InSettings>; team: TeamView; tabs: TemplatesProps['tabs'] }) {
+export function LiveTemplates({ team, counts }: { counts: Answered<InSettings>; team: TeamView }) {
   const store = useStore()
   const off = useNotNow()
   const basics = useBasics()
@@ -57,7 +57,7 @@ export function LiveTemplates({ team, tabs, counts }: { counts: Answered<InSetti
     setTarget('')
   }, [target, answer, counts.answer, setTarget, scope, setScope, open, onOpen])
   if (!answer || !counts.answer) return (
-    <TeamStep team={team} tabs={tabs} name="Templates" width={960}>
+    <TeamStep name="Templates" width={960}>
       {problem || counts.problem ? <Problem>{problem ?? counts.problem}</Problem> : <p role="status">Loading templates…</p>}
     </TeamStep>
   )
@@ -71,7 +71,7 @@ export function LiveTemplates({ team, tabs, counts }: { counts: Answered<InSetti
     const { title, description, kind, priority, labels, owner, project, done_means } = body.issue
     return { id, name, team: prefix, shape: { title, description, kind, priority, owner, project, labels: [...labels], done_means: [...done_means], default_for } }
   }
-  return <Templates key={scope} resumeNew={target === 'new'} shared={scope === 'all'} {...{ team, tabs, open, onOpen, types, templates, known, off, useAllDrafts, useDrafts }} estimates={[]} write={store.write}
+  return <Templates key={scope} resumeNew={target === 'new'} shared={scope === 'all'} {...{ team, open, onOpen, types, templates, known, off, useAllDrafts, useDrafts }} estimates={[]} write={store.write}
     scope={<Segments label="Use templates in" value={scope} choices={[{ id: 'team', name: 'This team' }, { id: 'all', name: 'All teams' }]} onChange={setScope} />}
     onSave={(to, from) => save(saved(from), saved(to))}
     onNew={(name) => save(null, saved({ id: 0, name, default_for: 'nobody', used: 0, body: { issue: emptyShape } })).then(({ id }) => id)}

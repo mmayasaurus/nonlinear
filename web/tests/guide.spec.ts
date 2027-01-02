@@ -25,7 +25,7 @@ test('only a press opens the guide, which follows the screen until another artic
   await expect(sign(page)).toBeVisible()
   await expect(search(page)).toHaveCount(0)
   for (let turn = 0; turn < 4; turn++) {
-    const path = turn % 2 ? '/trash' : '/preferences'
+    const path = turn % 2 ? '/trash' : '/settings'
     await lead(page, path)
     await expect.poll(() => new URL(page.url()).pathname).toBe(path)
     await expect(guide).toHaveCount(0)
@@ -37,14 +37,14 @@ test('only a press opens the guide, which follows the screen until another artic
       - button "All articles"
       - button "Close guide"
   `)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Preferences' }).click()
-  await expect(guide.getByRole('heading', { name: 'Preferences: General', exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(guide.getByRole('heading', { name: 'Settings: General', exact: true })).toBeVisible()
   await expect(page.getByRole('main')).toBeFocused()
   await lead(page, '/trash')
   await guide.getByRole('button', { name: 'Restore an item from Trash' }).click()
   const article = guide.getByRole('heading', { name: 'Restore an item from Trash' })
   await expect(article).toBeFocused()
-  await lead(page, '/preferences')
+  await lead(page, '/settings')
   await expect(article).toBeVisible()
   const link = guide.getByRole('link', { name: 'Trash' })
   await link.press('Enter')
@@ -59,7 +59,7 @@ test('only a press opens the guide, which follows the screen until another artic
 })
 
 test('search, no matches and all articles stay in the guide, and Escape stays out of settings', async ({ openWindow }) => {
-  const page = await openWindow({ shows: 'shell', path: '/preferences' })
+  const page = await openWindow({ shows: 'shell', path: '/settings' })
   const guide = panel(page)
   await sign(page).click()
   await search(page).focus()
@@ -77,9 +77,9 @@ test('search, no matches and all articles stay in the guide, and Escape stays ou
   await expect(guide.getByRole('heading', { name: 'Issues and the board' })).toBeVisible()
   await expect(guide.getByRole('button', { name: /Preferences and backups/ })).toHaveAttribute('aria-expanded', 'true')
   await expect(guide.getByRole('button', { name: /Issues and the board/ })).toHaveAttribute('aria-expanded', 'false')
-  await expect(guide.getByRole('button', { name: /Preferences: General.*This screen/ })).toHaveAttribute('aria-current', 'page')
+  await expect(guide.getByRole('button', { name: /Settings: General.*This screen/ })).toHaveAttribute('aria-current', 'page')
   await search(page).press('Escape')
-  await expect(page).toHaveURL(/\/preferences$/)
+  await expect(page).toHaveURL(/\/settings$/)
   await expect(sign(page)).toBeFocused()
   await page.keyboard.press('Enter')
   await guide.getByRole('button', { name: 'Close guide' }).press('Enter')
@@ -260,8 +260,8 @@ test('⌘K opens the guide for this screen and lists From the guide last', async
   await expect(menu).toHaveCount(0)
   await expect(guide.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
   await expect(guide.getByRole('button', { name: 'Back to Trash' })).toHaveCount(0)
-  await lead(page, '/preferences')
-  await expect(guide.getByRole('heading', { name: 'Preferences: General', exact: true })).toBeVisible()
+  await lead(page, '/settings')
+  await expect(guide.getByRole('heading', { name: 'Settings: General', exact: true })).toBeVisible()
   await lead(page, '/trash')
   await page.keyboard.press('Meta+k')
   await expect(menu).toBeVisible()

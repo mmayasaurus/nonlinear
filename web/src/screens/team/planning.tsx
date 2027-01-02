@@ -3,14 +3,11 @@ import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
 import type { ReturnTo } from '../../parts/hanging.ts'
-import { Leads } from '../../parts/link.tsx'
-import { number } from '../../parts/number.ts'
 import { AllOff } from '../../parts/off.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { useLast } from '../../store/hooks.tsx'
@@ -26,24 +23,14 @@ import type { CycleSettings, TeamTriage } from '../planning/made-of.ts'
 import { AboutCycles } from '../planning/pieces.tsx'
 import { weekdayName } from '../planning/words.ts'
 import { About } from '../said/about.tsx'
-import { MoreOptions } from './step.tsx'
+import { Section, Setting } from '../settings/section.tsx'
+import { TeamPage } from './step.tsx'
 import './planning.css'
 
-/** What else a team has, each on a page of its own. Without it there is no such page yet. */
-export interface TeamMore {
-  templates?: { count: number; for_agents: number; href: string }
-  rules?: { count: number; turned_off: number; href: string }
-  repeats?: { count: number; href: string }
-  claim?: { quiet_minutes: number; href: string }
-  trash?: { href: string }
-}
-
 export interface TeamPlanningProps {
-  /** Each of the three has a line as soon as the core has it. */
-  triage?: TeamTriage
-  estimates?: Estimates
-  cycles?: CycleSettings
-  more: TeamMore
+  triage: TeamTriage
+  estimates: Estimates
+  cycles: CycleSettings
   crew: readonly Pick<CrewView, 'name' | 'portrait'>[]
   /** Each is saved at once. `from` is what stood there. It is kept once the server has it, and breaks with
       the server's sentence if that says no. */
@@ -53,20 +40,14 @@ export interface TeamPlanningProps {
   off?: string | undefined
 }
 
-/** The first page of a team's settings: the names at the left, and what they are set to beside them. */
-export function TeamGeneral({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="team-general"><Settings label={label}>{children}</Settings></div>
-}
-
-/** The lines that planning adds to it: Triage, estimates, cycles, and the way to what else there is. */
-export function TeamPlanning({ triage, estimates, cycles, more, crew, onTriage, onEstimates, onCycles, off }: TeamPlanningProps) {
+/** The page "Planning" of a team's settings: Triage, estimates and cycles. */
+export function TeamPlanning({ triage, estimates, cycles, crew, onTriage, onEstimates, onCycles, off }: TeamPlanningProps) {
   return (
-    <>
-      {triage && <TriageLine value={triage} onChange={onTriage} {...{ crew, off }} />}
-      {estimates && <EstimatesLine value={estimates} onChange={onEstimates} off={off} />}
-      {cycles && <CyclesLine value={cycles} onChange={onCycles} off={off} />}
-      <More {...more} />
-    </>
+    <TeamPage place="team-planning">
+      <TriageLine value={triage} onChange={onTriage} {...{ crew, off }} />
+      <EstimatesLine value={estimates} onChange={onEstimates} off={off} />
+      <CyclesLine value={cycles} onChange={onCycles} off={off} />
+    </TeamPage>
   )
 }
 
@@ -90,12 +71,10 @@ function useSet<V extends object>({ value, onChange }: Pick<LineProps<V>, 'value
   return { now, set, no: <Refused what="Couldn’t confirm this change.">{problem}</Refused> }
 }
 
-const Row = ({ children }: { children: ReactNode }) => <div className="team-row">{children}</div>
+const turnsItOn = (parent: HTMLElement) => parent.closest('.set-value, .set-section')?.querySelector<HTMLElement>('[role=switch], [role=radio][aria-checked=true]')
 
-const turnsItOn = (parent: HTMLElement) => parent.closest('.team-row, .settings-line')?.querySelector<HTMLElement>('[role=switch], [role=radio][aria-checked=true]')
-
-function OnlyWhileOn({ row = false, children }: { row?: boolean; children: ReactNode | ((back: ReturnTo) => ReactNode) }) {
-  return <WhileHere className={row ? 'team-row' : 'team-while-on'} returnTo={turnsItOn}>{children}</WhileHere>
+function OnlyWhileOn({ children }: { children: ReactNode | ((back: ReturnTo) => ReactNode) }) {
+  return <WhileHere className="team-while-on" returnTo={turnsItOn}>{children}</WhileHere>
 }
 
 const fields: { id: TriageNeed; name: string }[] = [
@@ -104,64 +83,66 @@ const fields: { id: TriageNeed; name: string }[] = [
 
 export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
   const { now, set, no } = useSet(of)
-  return <section className="team-required">
-    <h2>Triage</h2>
-    <Picker label="Required before moving to To do" showLabel look="field" several none="No required fields"
-      choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
-    {no}
-  </section>
+  return (
+    <Setting id="team-triage-needs" name="Required before moving to To do" hint={no}>
+      <Picker label="Required before moving to To do" several caret none="No required fields" side="bottom end"
+        choices={fields} value={now.needs} off={off} onChange={(needs) => { set({ needs }) }} />
+    </Setting>
+  )
 }
 
-export function TriageLine({ crew, off, unavailable, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: string | undefined }) {
+/** `children`: what else belongs to Triage, on or off. */
+export function TriageLine({ crew, off, unavailable, children, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: string | undefined; children?: ReactNode }) {
   const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
   const isShared = sorted_by !== null || isChoosing
+  const PUT_FIRST = 'Put issues agents file into Triage first'
   return (
-    <SettingsLine name="Triage">
-      <div role="group" aria-label="Triage">
-        <Row><Switch label="Triage" off={off} isSelected={on} onChange={(to) => { set({ on: to }) }}>{on ? 'On' : 'Off'}</Switch></Row>
-        {on && (
-          <>
-            <OnlyWhileOn row><Switch label="What agents find waits there first" off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }} /></OnlyWhileOn>
-            {(crew.length > 0 || isShared) && <OnlyWhileOn row>
-              <span className="team-word">Who sorts it</span>
-              <Segments
-                label="Who sorts it"
+    <Section name="Triage">
+      <Setting id="team-triage" name="Use Triage" hint={<>Review incoming issues before accepting them.{no}</>}>
+        <Switch label="Use Triage" off={off} isSelected={on} onChange={(to) => { set({ on: to }) }}>{''}</Switch>
+      </Setting>
+      {on && <OnlyWhileOn>
+        <Setting name={PUT_FIRST}>
+          <Switch label={PUT_FIRST} off={off} isSelected={agents_wait} onChange={(to) => { set({ agents_wait: to }) }}>{''}</Switch>
+        </Setting>
+      </OnlyWhileOn>}
+      {on && (crew.length > 0 || isShared) && <OnlyWhileOn>
+        <Setting name="Who may sort Triage" hint={!isShared ? undefined : unavailable && sorted_by === unavailable
+          ? 'This reviewer is unavailable. Choose another agent or select “Only me” to prevent review if they return.'
+          : 'The agent may accept an issue you would have declined.'}>
+          <Segments
+            label="Who may sort Triage"
+            off={off}
+            choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Me and one agent' : 'Me and one agent…' }]}
+            value={isShared ? 'agent' : 'me'}
+            onChange={(to) => {
+              setChoosing(to === 'agent')
+              if (to === 'me' && sorted_by !== null) set({ sorted_by: null })
+            }}
+          />
+          {isShared && (
+            <OnlyWhileOn>{(back) => (
+              <Picker
+                returnTo={back}
+                label="Which agent"
+                none="Choose one"
+                says={sorted_by === unavailable ? unavailable : undefined}
+                caret
                 off={off}
-                choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'One agent, too' : 'One agent, too…' }]}
-                value={isShared ? 'agent' : 'me'}
-                onChange={(to) => {
-                  setChoosing(to === 'agent')
-                  if (to === 'me' && sorted_by !== null) set({ sorted_by: null })
+                choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
+                value={sorted_by}
+                onChange={(name) => {
+                  setChoosing(false)
+                  set({ sorted_by: name })
                 }}
               />
-              {isShared && (
-                <OnlyWhileOn>{(back) => (
-                  <Picker
-                    returnTo={back}
-                    label="Which agent"
-                    none="Choose one"
-                    says={sorted_by === unavailable ? unavailable : undefined}
-                    caret
-                    off={off}
-                    choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
-                    value={sorted_by}
-                    onChange={(name) => {
-                      setChoosing(false)
-                      set({ sorted_by: name })
-                    }}
-                  />
-                )}</OnlyWhileOn>
-              )}
-            </OnlyWhileOn>}
-            {isShared && <p className="plan-quiet">{unavailable && sorted_by === unavailable
-              ? 'This reviewer is unavailable. Choose another agent or select “Only me” to prevent review if they return.'
-              : 'The agent may accept an issue you would have declined.'}</p>}
-          </>
-        )}
-        {no}
-      </div>
-    </SettingsLine>
+            )}</OnlyWhileOn>
+          )}
+        </Setting>
+      </OnlyWhileOn>}
+      {children}
+    </Section>
   )
 }
 
@@ -181,38 +162,42 @@ export function EstimatesLine({ off, ...of }: LineProps<Estimates>) {
   // One that isn't a step of this scale stays what it is until somebody chooses another one.
   const steps = [...new Set([...stepsOf({ ...now, longer: true, zero: false }).map(({ value }) => value), ...(split_above === null ? [] : [split_above])])].sort((a, b) => a - b)
   return (
-    <SettingsLine
-      name="Estimates"
-      beside={<About what="What an estimate is">Estimates compare the size of issues. They don’t measure hours.</About>}
-    >
-      <Segments label="Estimates" off={off} choices={scales} value={scale} onChange={(to) => { set({ scale: to }) }} />
+    <Section name="Estimates" about={<About what="What an estimate is">Estimates compare the size of issues. They don’t measure hours.</About>}>
+      <Setting id="team-estimates" name="Scale" hint={no}>
+        <Segments label="Scale" off={off} choices={scales} value={scale} onChange={(to) => { set({ scale: to }) }} />
+      </Setting>
       {scale !== 'off' && (
         // Any number has another button. The row goes with the old one, so the focus isn't lost.
-        <OnlyWhileOn row key={String(scale === 'any')}>{(back) => (<>
-          <span>Suggest splitting issues above</span>
-          {scale === 'any' ? <AnySplit returnTo={back} value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
-            <Picker
-              returnTo={back}
-              label="Suggest splitting above"
-              none=""
-              caret
-              width={130}
-              off={off}
-              choices={[{ id: NEVER, name: 'Never' }, ...steps.map((value) => ({ id: String(value), name: sizeName(value, now) }))]}
-              value={split_above === null ? NEVER : String(split_above)}
-              onChange={(id) => { set({ split_above: id === NEVER ? null : Number(id) }) }}
-            />
-          )}
-        </>)}</OnlyWhileOn>
+        <OnlyWhileOn key={String(scale === 'any')}>{(back) => (
+          <Setting name="Suggest splitting issues above">
+            {scale === 'any' ? <AnySplit returnTo={back} value={split_above} estimates={now} off={off} onChange={(to) => { set({ split_above: to }) }} /> : (
+              <Picker
+                returnTo={back}
+                label="Suggest splitting above"
+                none=""
+                caret
+                side="bottom end"
+                width={130}
+                off={off}
+                choices={[{ id: NEVER, name: 'Never' }, ...steps.map((value) => ({ id: String(value), name: sizeName(value, now) }))]}
+                value={split_above === null ? NEVER : String(split_above)}
+                onChange={(id) => { set({ split_above: id === NEVER ? null : Number(id) }) }}
+              />
+            )}
+          </Setting>
+        )}</OnlyWhileOn>
       )}
-      {scale !== 'off' && scale !== 'any' && (
-        <>
-          <OnlyWhileOn row><Switch label={`Add two larger sizes: ${larger(now)}`} off={off} isSelected={now.longer} onChange={(longer) => { set({ longer }) }} /></OnlyWhileOn>
-          <OnlyWhileOn row><Switch label="Allow 0" off={off} isSelected={now.zero} onChange={(zero) => { set({ zero }) }} /></OnlyWhileOn>
-        </>
-      )}
-      {no}
-    </SettingsLine>
+      {scale !== 'off' && scale !== 'any' && <OnlyWhileOn>
+        <Setting name={`Add two larger sizes: ${larger(now)}`}>
+          <Switch label={`Add two larger sizes: ${larger(now)}`} off={off} isSelected={now.longer} onChange={(longer) => { set({ longer }) }}>{''}</Switch>
+        </Setting>
+      </OnlyWhileOn>}
+      {scale !== 'off' && scale !== 'any' && <OnlyWhileOn>
+        <Setting name="Allow 0">
+          <Switch label="Allow 0" off={off} isSelected={now.zero} onChange={(zero) => { set({ zero }) }}>{''}</Switch>
+        </Setting>
+      </OnlyWhileOn>}
+    </Section>
   )
 }
 
@@ -248,60 +233,28 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
   const { now, set, no } = useSet(of)
   // Off is stored as null. Remember the last settings shown, including changes from another window.
   const lastOn = useLast(now.on ? now : undefined)
+  const CARRY = 'Move unfinished issues to the next cycle'
   return (
-    <SettingsLine name="Cycles" beside={<AboutCycles />}>
-      <div role="group" aria-label="Cycles">
-        <Row><Switch label="Cycles" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }}>{now.on ? 'On' : 'Off'}</Switch></Row>
-        {now.on && (
-          <OnlyWhileOn row>{(back) => (<>
-            <span>Cycle length</span>
-            <Picker returnTo={back} label="Cycle length" none="" caret width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
-            <span>Starts on</span>
-            <Picker returnTo={back} label="Start day" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
-            <span>Plan ahead</span>
-            <Picker returnTo={back} label="Cycles to plan ahead" none="" caret off={off}
-              choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}
-              value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
-            <Switch label="Move unfinished issues to the next cycle" off={off} isSelected={now.carry ?? true} onChange={(carry) => { set({ carry }) }} />
-          </>)}</OnlyWhileOn>
-        )}
-        {no}
-      </div>
-    </SettingsLine>
-  )
-}
-
-/** "6, one of them for your agents" */
-const templatesSaid = (count: number, forAgents: number) => `${number(count)}${forAgents === 0 ? '' : forAgents === count ? ', for your agents' : `, ${forAgents === 1 ? 'one' : number(forAgents)} of them for your agents`}`
-
-export function More({ templates, rules, repeats, claim, trash }: TeamMore) {
-  const all: { name: string; says: ReactNode; href: string }[] = [
-    ...(templates ? [{ name: 'Templates', says: templatesSaid(templates.count, templates.for_agents), href: templates.href }] : []),
-    ...(rules ? [{
-      name: 'Triage rules',
-      says: <>{number(rules.count)}{rules.turned_off > 0 && <> · <strong className="team-wrong">{rules.turned_off === 1 ? '1 is' : `${number(rules.turned_off)} are`} turned off</strong></>}</>,
-      href: rules.href,
-    }] : []),
-    ...(repeats ? [{ name: 'Recurring issues', says: number(repeats.count), href: repeats.href }] : []),
-    ...(claim ? [{ name: 'Claim timeout with activity updates', says: `${number(claim.quiet_minutes)} quiet ${claim.quiet_minutes === 1 ? 'minute' : 'minutes'}`, href: claim.href }] : []),
-    ...(trash ? [{ name: 'Trash', says: 'Move team to Trash…', href: trash.href }] : []),
-  ]
-  if (all.length === 0) return null
-  return (
-    <li className="team-more">
-      <MoreOptions count={all.length} about="You don’t need these.">
-        <ul>
-          {all.map(({ name, says, href }) => (
-            <li key={name}>
-              <Leads href={href} className="team-more-line">
-                <strong>{name}</strong>
-                <span>{says}</span>
-                <Icon name="chevron" size={13} color="mut" />
-              </Leads>
-            </li>
-          ))}
-        </ul>
-      </MoreOptions>
-    </li>
+    <Section name="Cycles" about={<AboutCycles />}>
+      <Setting id="team-cycles" name="Plan work in cycles" hint={no}>
+        <Switch label="Plan work in cycles" off={off} isSelected={now.on} onChange={(on) => { set(on ? { ...lastOn, on } : { on }) }}>{''}</Switch>
+      </Setting>
+      {now.on && <>
+        <OnlyWhileOn>{(back) => <Setting name="Cycle length">
+          <Picker returnTo={back} label="Cycle length" none="" caret side="bottom end" width={150} off={off} choices={weeks} value={now.weeks} onChange={(to) => { set({ weeks: to }) }} />
+        </Setting>}</OnlyWhileOn>
+        <OnlyWhileOn>{(back) => <Setting name="Start day">
+          <Picker returnTo={back} label="Start day" none="" caret side="bottom end" width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
+        </Setting>}</OnlyWhileOn>
+        <OnlyWhileOn>{(back) => <Setting name="Plan ahead">
+          <Picker returnTo={back} label="Cycles to plan ahead" none="" caret side="bottom end" off={off}
+            choices={Array.from({ length: 15 }, (_, i) => ({ id: i + 1, name: i === 0 ? '1 cycle' : `${String(i + 1)} cycles` }))}
+            value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
+        </Setting>}</OnlyWhileOn>
+        <OnlyWhileOn><Setting name={CARRY}>
+          <Switch label={CARRY} off={off} isSelected={now.carry ?? true} onChange={(carry) => { set({ carry }) }}>{''}</Switch>
+        </Setting></OnlyWhileOn>
+      </>}
+    </Section>
   )
 }

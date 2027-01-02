@@ -20,10 +20,11 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveAutomations } from '../rules/live.tsx'
-import { LiveTemplates, useTemplates } from '../templates/live.tsx'
+import { LiveTemplates } from '../templates/live.tsx'
 import { TriageSettings } from '../triage/live.tsx'
-import { CyclesLine, EstimatesLine, More } from './planning.tsx'
-import { Problem } from '../panes/sending.tsx'
+import { CyclesLine, EstimatesLine } from './planning.tsx'
+import { teamSettingsPageNames, type TeamSettingsPageId } from '../settings/table.ts'
+import { TeamPage } from './step.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
 import { GitSettings } from './git-settings.tsx'
@@ -44,26 +45,17 @@ import './settings.css'
 
 // The settings of a team, and adding one, with what the store has.
 
-/** The pages, in the order of their tabs. The list of screens names them too. */
-export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', fields: 'Custom fields', templates: 'Templates', proof: 'Proof', github: 'GitHub', automations: 'Automations' } as const
-
+/** The settings of one team: each page of `teamSettingsPages` in ../settings/table.ts. */
 export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   if (!team) return null
-  const tabs = Object.entries(teamPages).filter(([id]) => id !== 'templates').map(([id, name]) => ({
-    id,
-    name,
-    href: addressOf('/team/:team/settings/:page?', { team: team.prefix, ...(id !== 'general' && { page: id }) }),
-  }))
-  if (page === 'automations') return <LiveAutomations key={team.id} team={team} tabs={tabs} />
-  if (page === 'templates') return <TemplatesPage key={team.prefix} team={team} tabs={tabs} />
+  if (page === 'automations') return <LiveAutomations key={team.id} team={team} />
+  if (page === 'templates') return <TemplatesPage key={team.prefix} team={team} />
   return (
     <div className="screen">
       <div className="screen-inside">
         <Lost team={team} />
-        {page === 'fields' ? <LiveFields key={team.id} team={team} tabs={tabs} /> : <>
-        <PageHead title={`${team.name} settings`} tabs={tabs} page={page} />
-        <Page key={`${team.prefix} ${page}`} team={team} page={page} />
-        </>}
+        <PageHead title={teamSettingsPageNames[page] ?? 'General'} />
+        <Page key={`${team.prefix} ${page}`} team={team} page={page as TeamSettingsPageId} />
       </div>
     </div>
   )
@@ -97,16 +89,41 @@ function Lost({ team }: { team: TeamView }) {
   )
 }
 
-function Page({ team, page }: { team: TeamView; page: string }) {
-  if (page === 'labels') return <LabelsPage team={team} />
-  if (page === 'statuses') return <StatusesPage team={team} />
-  if (page === 'proof') return <ProofPage team={team} />
+function Page({ team, page }: { team: TeamView; page: TeamSettingsPageId }) {
+  if (page === 'planning') return <PlanningPage team={team} />
+  if (page === 'issue-fields') return (
+    <TeamPage place="team-issue-fields">
+      <StatusesPage team={team} />
+      <LabelsPage team={team} />
+      <LiveFields key={team.id} team={team} />
+    </TeamPage>
+  )
+  if (page === 'reviews') return <ProofPage team={team} />
   if (page === 'github') return <GitHubPage team={team} />
   return <GeneralPage team={team} />
 }
 
-function TemplatesPage({ team, tabs }: Pick<React.ComponentProps<typeof LiveTemplates>, 'team' | 'tabs'>) {
-  return <LiveTemplates team={team} tabs={tabs} counts={useCounts(team.prefix)} />
+function TemplatesPage({ team }: { team: TeamView }) {
+  return <LiveTemplates team={team} counts={useCounts(team.prefix)} />
+}
+
+function PlanningPage({ team }: { team: TeamView }) {
+  const edit = useNotedEdit()
+  const off = useNotNow()
+  const counts = useCounts(team.prefix)
+  return (
+    <TeamPage place="team-planning">
+      <TriageSettings team={team} counts={counts} />
+      <EstimatesLine off={off} value={team.estimates ?? { scale: 'off', longer: false, zero: false, split_above: null }}
+        onChange={(to, from) => edit([{ what: { team: team.prefix }, changes: [{ field: 'estimates', from: { ...from }, to: { ...to } }] }])} />
+      <CyclesLine off={off} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
+        onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
+          field: 'cycles',
+          from: was.on ? { weeks: was.weeks, weekday: was.weekday, ahead: was.ahead, carry: was.carry ?? true } : null,
+          to: on ? { weeks, weekday, ahead, carry: carry ?? true } : null,
+        }] }])} />
+    </TeamPage>
+  )
 }
 
 function ProofPage({ team }: { team: TeamView }) {
@@ -123,7 +140,9 @@ function ProofPage({ team }: { team: TeamView }) {
     const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
-  return <Proof reviewers={(pulls) => <ReviewSettings pulls={pulls} {...{ team, ofTeam, off, edit }} />} triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
+  // From a project's settings one comes to the reviews of that project.
+  const [at] = useChoice('project', '0', projects.map(({ id }) => String(id)))
+  return <Proof reviewers={<ReviewSettings key={at} at={Number(at)} {...{ team, ofTeam, off, edit }} />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {
@@ -134,31 +153,13 @@ function GeneralPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const go = useGo()
   const off = useNotNow()
-  const { answer, problem } = useTemplates(team.prefix)
-  const counts = useCounts(team.prefix)
   const [isAsking, setAsking] = useState(false)
   const close = () => {
     setAsking(false)
   }
   return (
     <>
-      <General planning={<>
-        <TriageSettings team={team} counts={counts} />
-        <EstimatesLine off={off} value={team.estimates ?? { scale: 'off', longer: false, zero: false, split_above: null }}
-          onChange={(to, from) => edit([{ what: { team: team.prefix }, changes: [{ field: 'estimates', from: { ...from }, to: { ...to } }] }])} />
-        <CyclesLine off={off} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
-          onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
-            field: 'cycles',
-            from: was.on ? { weeks: was.weeks, weekday: was.weekday, ahead: was.ahead, carry: was.carry ?? true } : null,
-            to: on ? { weeks, weekday, ahead, carry: carry ?? true } : null,
-          }] }])} />
-        {answer && <More templates={{
-          href: addressOf('/team/:team/settings/:page?', { team: team.prefix, page: 'templates' }),
-          count: answer.length,
-          for_agents: answer.filter(({ shape }) => shape.default_for === 'agents' || shape.default_for === 'both').length,
-        }} />}
-        {problem && <li><Problem>{problem}</Problem></li>}
-      </>} {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
+      <General {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
       {isAsking && (
         <PuttingInTrash
           what={{ kind: 'team', id: team.prefix }}

@@ -8,13 +8,13 @@ import type { AskView } from '../../wire/AskView.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
 import type { NameFolders } from '../../wire/NameFolders.ts'
 import { NO, WAYS, YES } from '../said/folders.ts'
-import { addressOf } from '../shell/screen.ts'
 import { ASKED, isAboutFolder, type FolderAskView } from '../waiting/folder.tsx'
-import { FoldersPage, type FoldersCardProps } from './folders-page.tsx'
-import { CrewScreen } from './head.tsx'
+import { settingHref } from '../settings/table.ts'
+import { Section } from '../settings/section.tsx'
+import { FoldersPage } from './folders-page.tsx'
 
-// "Names in folders" with what the store has: the page, the card on the page of the crew that
-// leads there, and what "Waiting on you" needs of it.
+// "Folders that name an agent" with what the store has: that part of Permissions, and what
+// "Waiting on you" needs of it.
 
 const FOLDERS = { window: 'name_folders' } as const satisfies Look
 /** An answer is a change of a question, and the switch one of the settings. The names are those of
@@ -22,10 +22,8 @@ const FOLDERS = { window: 'name_folders' } as const satisfies Look
 const byFolders: GoesBy = { parts: ['asks', 'prefs', 'crew'] }
 export const byAsks: GoesBy = { parts: ['asks', 'crew'] }
 
-const pageOfCrew = (page?: string) => addressOf('/crew/:page?', page === undefined ? {} : { page })
-
-/** Where the page is: the `foldersHref` of "Waiting on you". */
-export const foldersHref = pageOfCrew('folders')
+/** Where they stand: the `foldersHref` of "Waiting on you". */
+export const foldersHref = settingHref('ask-about-folders')
 
 /** Every folder that was asked about, and the questions that are open now. */
 function useFolders() {
@@ -56,9 +54,11 @@ export function LiveFolders({ waitingHref }: { waitingHref?: string | undefined 
   const { now, problem, open, isWaiting } = useFolders()
   if (!now || (isWaiting && problem === undefined)) {
     return (
-      <CrewScreen page="folders" behindHref={pageOfCrew()} isLoading={problem === undefined}>
-        {problem !== undefined && <div className="crew-empty"><Empty icon="folder" title="The folders can’t be shown now">{problem}</Empty></div>}
-      </CrewScreen>
+      <Section name="Folders that name an agent">
+        <div className="crew-empty" aria-busy={problem === undefined || undefined}>
+          {problem === undefined ? <p role="status">Loading folders…</p> : <Empty icon="folder" title="The folders can’t be shown now">{problem}</Empty>}
+        </div>
+      </Section>
     )
   }
   return (
@@ -67,16 +67,9 @@ export function LiveFolders({ waitingHref }: { waitingHref?: string | undefined 
       crew={[...crew, ...retired]}
       isOpen={isOpenIn(open, now)}
       questionHref={({ ask }) => waitingHref && `${waitingHref}?open=ask-${String(ask)}`}
-      crewHref={pageOfCrew()}
       {...{ off, useSend, useUnsaved }}
     />
   )
-}
-
-/** The `folders` of the page of the crew. Nothing until the server has answered. */
-export function useFoldersCard(): FoldersCardProps | undefined {
-  const { now, open } = useFolders()
-  return now && { ask: now.ask, folders: now.folders.length, waiting: now.folders.filter(isOpenIn(open, now)).length, href: foldersHref }
 }
 
 const MINUTE = 60_000

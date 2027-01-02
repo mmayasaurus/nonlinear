@@ -21,7 +21,7 @@ use nonlinear_wire::{
 const WAITING: &str = "The model is still reading. Try again in a moment.";
 #[cfg(target_os = "macos")]
 const MEMORY: &str = "The search model used more memory than you chose. Raise the amount in More options and try again.";
-const FAILED: &str = "The search model stopped. Try again in Finding.";
+const FAILED: &str = "The search model stopped. Try again in Settings > Search.";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Start {
@@ -180,7 +180,7 @@ impl Finder {
         if app.is_practice() || app.is_only_looked_at() || ctx.actor != nonlinear_core::Actor::Owner
         {
             return Err(Refusal::forbidden(
-                "Open Finding in your usual window to change this.",
+                "Open Settings > Search in your usual window to change this.",
             ));
         }
         let mut control = self.control();
@@ -197,7 +197,7 @@ impl Finder {
                 let prefs = app.store.finding()?;
                 if !prefs.enabled || prefs.engine.is_some() {
                     return Err(Refusal::invalid(
-                        "Turn on Finding and choose the two downloads first.",
+                        "Turn on Search and briefings and choose the two downloads first.",
                     ));
                 }
                 if self.lock().getting {
@@ -311,7 +311,7 @@ impl Finder {
                     let enabled = got.and_then(|()| {
                         settings = app.store.finding().map_err(|_| FAILED)?;
                         if !settings.enabled || settings.engine.is_some() {
-                            return Err("Your choice changed during the download. Check Finding before turning on search by meaning.");
+                            return Err("Your choice changed during the download. Check Settings > Search before turning on search by meaning.");
                         }
                         app.store.set_pref(&ctx, "finding.meaning", true.into()).map_err(|_| FAILED)
                     });

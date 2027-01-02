@@ -23,7 +23,7 @@ import { useSendingTold } from '../panes/sending.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { useKept, useSaid } from '../team/kept.ts'
 import { addressOf } from '../shell/screen.ts'
-import { MoreOptions, TeamStep, type TeamStepProps } from '../team/step.tsx'
+import { MoreOptions, TeamStep } from '../team/step.tsx'
 import { NotYet, useWritten, type StepWriting } from '../team/written.tsx'
 import { madeIdOf, madeRuleId, markMadeMoved, noteMadeRule, saveHandOnsInTurn, saveInTurn } from './in-turn.ts'
 import { cleaned, draftOf, isSame, NEW, read, textOf, textOfDraft, wordsOf } from './draft.ts'
@@ -36,7 +36,7 @@ import './rules.css'
 /** In the store all drafts of the rules of a team are about `rules-1`, with its number: one for each
     rule by its number, `new` for a new one, and `hand on`. A filter that is on the screen can
     become a rule by a draft called `new`, too: `textOfDraft` writes it. */
-export interface RulesProps extends RuleKnown, Pick<TeamStepProps, 'tabs'>, Pick<FromStore, 'useDrafts' | 'write'> {
+export interface RulesProps extends RuleKnown, Pick<FromStore, 'useDrafts' | 'write'> {
   live?: {
     resumeNew?: boolean
     editFirst?: RuleView | undefined
@@ -155,7 +155,7 @@ function useBegun({ team, rules, useDrafts, write }: RulesProps) {
 
 /** The rules of a team for what comes into Triage. */
 export function Rules(props: RulesProps) {
-  const { live, team, tabs, rules: given, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
+  const { live, team, rules: given, onSave, onTurn, onMove, tried, onTry, off, known, types, areas } = props
   const { send, stateOf } = useSendingTold()
   const { about, writing, madeId, begunOf } = useBegun(props)
   const [isOpen, setOpen] = useState(!!live?.editFirst || !!live?.resumeNew)
@@ -402,7 +402,7 @@ export function Rules(props: RulesProps) {
     {fresh?.isChanged ? 'Resume editing automation' : 'New automation'}
   </Button>
   return (
-    <TeamStep team={team} tabs={tabs} page={live ? 'automations' : undefined} name={live ? 'Automations' : 'Triage rules'} width={live ? 860 : 820} said={said} kept={kept}>
+    <TeamStep name={live ? 'Automations' : 'Triage rules'} width={live ? 860 : 820} said={said} kept={kept}>
       {live ? <>
         {live.extra}
         {rules.length === 0 && !fresh ? <WhileHere returnTo={() => add.current}>

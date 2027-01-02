@@ -377,11 +377,10 @@ const listedFolders: NameFolder[] = [
 
 /** `isClosed`: those without an answer aren't asked about any more, because the owner turned that
     off for a while. */
-function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false, crewHref = '#crew', askHref = '#ask-' }: {
+function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false, askHref = '#ask-' }: {
   from?: NameFolder[]
   asks?: boolean
   isClosed?: boolean
-  crewHref?: string
   askHref?: string
 }) {
   const [all, setAll] = useState<NameFolders>({ ask: first, folders: from })
@@ -427,7 +426,7 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
   })
   if (isElsewhere) return elsewhere
   return (
-    <div className="one-screen-fills">
+    <div className="one-screen-fills"><div className="prefs-scroll"><div className="prefs-column">
       <FoldersPage
         {...store}
         off={off}
@@ -435,14 +434,13 @@ function FoldersNow({ from = listedFolders, asks: first = true, isClosed = false
         crew={crew}
         isOpen={({ id }) => open.includes(id)}
         questionHref={(folder) => `${askHref}${String(folder.ask)}`}
-        crewHref={crewHref}
       />
-    </div>
+    </div></div></div>
   )
 }
 
-/** The same page beside the list of the settings, as `settings-side.tsx` shows it. */
-export function FoldersInSettings({ isEmpty = false, ...where }: { crewHref: string; askHref: string; isEmpty?: boolean }) {
+/** The same part as the page Permissions shows it. */
+export function FoldersInSettings({ isEmpty = false, ...where }: { askHref: string; isEmpty?: boolean }) {
   const [store] = useState(madeUp)
   return <Made value={{ store, isElsewhere: false, off: undefined, lose: () => undefined }}><FoldersNow {...where} {...(isEmpty && { from: [] })} /></Made>
 }
@@ -959,7 +957,7 @@ function ProofNow() {
   return (
     <div className="screen">
       <div className="screen-inside">
-        <PageHead title={`Settings of ${team.name}`} />
+        <PageHead title="Reviews" />
         <Proof {...store} off={off} team={team} projects={projects} types={['research']} />
       </div>
     </div>

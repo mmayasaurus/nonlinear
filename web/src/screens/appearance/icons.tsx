@@ -1,65 +1,40 @@
-import { RadioButton, RadioField, RadioGroup } from 'react-aria-components/RadioGroup'
 import { Icon } from '../../icons/icon.tsx'
 import { IconsProvider, type IconSet } from '../../icons/ink.tsx'
-import { useOff } from '../../parts/off.tsx'
 import { Segments } from '../../parts/segments.tsx'
+import { Section, Setting } from '../settings/section.tsx'
 import type { WholeLook } from '../yours/made-of.ts'
-import { SidePicture } from './preview.tsx'
 
-const sets: readonly { id: IconSet; name: string; says: string }[] = [
-  { id: 'pencil', name: 'Pencil', says: 'Thin, hand-drawn lines' },
-  { id: 'stamp', name: 'Stamp', says: 'Bold, filled shapes' },
-  { id: 'yarn', name: 'Yarn', says: 'Soft thread with a running stitch' },
+const sets: readonly { id: IconSet; name: string }[] = [
+  { id: 'pencil', name: 'Pencil' },
+  { id: 'stamp', name: 'Stamp' },
+  { id: 'yarn', name: 'Yarn' },
 ]
 
-/** The three icon sets, each on a sidebar, and the height of a row. */
+/** The three icon sets, each with a few of its icons, and the height of a row. */
 export function IconsAndRows({ look, onLook, off }: { look: WholeLook; onLook: (look: WholeLook) => void; off?: string | undefined }) {
-  const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
-    <div className="looks-icons">
-      <RadioGroup
-        {...whileOff}
-        isReadOnly={isOff}
-        aria-label="Icons"
-        data-setting="icons"
-        orientation="horizontal"
-        className="looks-sets"
-        value={look.icons}
-        onChange={(now) => {
-          const set = sets.find(({ id }) => id === now)?.id
-          if (set) onLook({ ...look, icons: set })
-        }}
-      >
-        {sets.map(({ id, name, says }) => (
-          <RadioField key={id} value={id} aria-describedby={describedBy} className="looks-set-field">
-            <RadioButton className="looks-set">
-              {({ isSelected }) => (
-                <>
-                  <span className="looks-set-head">
-                    <span><strong>{name}</strong><span className="looks-quiet looks-small">{says}</span></span>
-                    {isSelected && <span className="looks-this"><Icon name="check" size={17} />This one</span>}
-                  </span>
-                  <IconsProvider set={id}><SidePicture /></IconsProvider>
-                </>
-              )}
-            </RadioButton>
-          </RadioField>
-        ))}
-        {why}
-      </RadioGroup>
-      <div className="looks-rows" data-setting="row-height">
-        <strong>Row height</strong>
+    <Section name="Icons and row height">
+      <Setting id="icons" name="Icons">
+        <Segments
+          label="Icons"
+          value={look.icons}
+          onChange={(icons) => { onLook({ ...look, icons }) }}
+          choices={sets.map(({ id, name }) => ({
+            id, name,
+            icon: <IconsProvider set={id}><span className="looks-icon-set"><Icon name="inbox" size={17} /><Icon name="board" size={17} /><Icon name="docs" size={17} /></span></IconsProvider>,
+          }))}
+          off={off}
+        />
+      </Setting>
+      <Setting id="row-height" name="Row height" hint="Compact rows show about a third more issues.">
         <Segments
           label="Row height"
           value={look.rows}
-          onChange={(to) => {
-            onLook({ ...look, rows: to })
-          }}
+          onChange={(rows) => { onLook({ ...look, rows }) }}
           choices={[{ id: 'roomy', name: 'Roomy' }, { id: 'compact', name: 'Compact' }]}
           off={off}
         />
-        <span className="looks-quiet">Compact rows show about a third more issues.</span>
-      </div>
-    </div>
+      </Setting>
+    </Section>
   )
 }

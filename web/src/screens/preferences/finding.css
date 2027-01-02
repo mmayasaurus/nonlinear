@@ -1,20 +1,4 @@
 @layer screens {
-  .finding-model {
-    padding: 18px 20px;
-    margin: 12px 0 20px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    display: grid;
-    gap: 10px;
-    font-size: 14px;
-    overflow-wrap: anywhere;
-
-    h2 { font-size: 15px; font-weight: 600; }
-    p { color: var(--mut); }
-    ul { list-style: none; padding: 0; }
-    li { padding: 10px 0; border-top: 1px solid var(--line); }
-  }
-
   .finding-row,
   .finding-amount {
     display: flex;
@@ -25,9 +9,4 @@
   .finding-row { justify-content: space-between; }
   .finding .prefs-hint + .picker,
   .finding .prefs-hint + .prefs-hint { margin-block: 8px; }
-
-  @container prefs (max-width: 600px) {
-    .finding .prefs-line { flex-direction: column; align-items: stretch; gap: 6px; }
-    .finding .prefs-line > h2 { width: auto; }
-  }
 }

@@ -22,4 +22,4 @@ When an agent still holds the issue behind an `screen:/inbox` update, you can le
 - If no agent holds the issue right now, press `button:Open` to open the issue and leave a comment there instead.
 - Unsent words stay saved as a draft on the issue. If the inbox line disappears before you send, your draft appears at the top of `screen:/inbox` and on the issue’s page.
 - A sent comment cannot be undone with `key:undo`; open the issue to edit it or move it to Trash.
-- Choose whether `key:send` or Enter sends replies under **Send with** in `screen:/preferences/general`.
+- Choose whether `key:send` or Enter sends replies under **Send with** in `screen:/settings/general`.

@@ -9,6 +9,7 @@ import type { ChatRow } from '../../wire/ChatRow.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { isLimited } from '../crew/agent-draft.ts'
 import { About } from '../said/about.tsx'
+import { Section } from '../settings/section.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import { programs } from '../crew/words.ts'
 import type { Fill } from '../../wire/Fill.ts'
@@ -25,13 +26,13 @@ export interface Level {
 }
 
 const names = {
-  above: 'Default', app: 'As in its own app', read: 'Read only', off: 'Off',
+  above: 'Default', app: 'Use the AI program’s settings', read: 'Read only', off: 'Off',
   follow: 'Follow chat permissions', always: 'Always', never: 'Never',
 }
 const labels = { memory: 'Memory', rules: 'Rule files', ask: 'Ask before saving memories' }
 export type Choice = keyof typeof names
 type Field = keyof typeof labels
-const codex = 'Codex keeps one memory for your whole account on this Mac, so something it learns in one project can come up in another. You can turn it off for a project, but a project can’t have its own.'
+const codex = 'Codex shares memories across projects on this Mac for the same account. You can turn memory off for a project. You can’t give it separate memories.'
 const claude = 'Claude Code keeps a separate memory for each repository.'
 
 export function useChange(key: string, value: JsonValue, message = 'Chat settings changed.') {
@@ -213,7 +214,7 @@ export function ContextControl({ level: { project, chat, program }, works, field
   const choices: { id: Choice; name: string }[] = []
   const effective = (value: Choice) => value === 'read' && !canRead ? 'off' : value
   if (inherited) {
-    choices.push({ id: 'above', name: `Default from ${inherited.source} · ${names[effective(inherited.value)]}` })
+    choices.push({ id: 'above', name: `Default · ${names[effective(inherited.value)]}, from ${inherited.source}` })
   }
   if (field === 'ask') {
     for (const id of ['follow', 'always', 'never'] as const) choices.push({ id, name: names[id] })
@@ -223,7 +224,7 @@ export function ContextControl({ level: { project, chat, program }, works, field
     choices.push({ id: 'off', name: names.off })
   }
   const label = labels[field]
-  const mode = works ? 'Work in a project' : 'Just talk'
+  const mode = works ? 'Project chats' : 'Chats without a project'
   return (
     <>
       <div className="context-setting">
@@ -270,15 +271,15 @@ export function ContextDefaults({ control, ...level }: Level & { control?: Compo
   if (level.program && level.program !== 'claude' && level.program !== 'codex') return <p>Memory and rule files aren’t available for this model in Nonlinear.</p>
   return (
     <div className="chat-context">
-      <h3>Work in a project</h3>
+      <h3>Project chats</h3>
       <Pair level={level} works control={control} />
-      {level.program === undefined && <p>In project chats, only Codex supports read-only memory. Other programs turn memory off if you choose Read only. Only Claude Code can ask before saving memories.</p>}
+      {level.program === undefined && <p>In project chats, Read only works only with Codex. Other programs turn memory off instead. Only Claude Code can ask before saving memories.</p>}
       {level.project !== undefined && <p>{claude}</p>}
       {(level.project !== undefined || level.program === 'codex') && <SharedMemory />}
-      {level.agent !== undefined && <p>Default follows the project or team. If neither has a setting, it follows the default for all agents.</p>}
+      {level.agent !== undefined && <p>Default uses the choice and source shown here. Choose another value for this agent.</p>}
       {level.project === undefined && (
         <>
-          <h3>Just talk</h3>
+          <h3>Chats without a project</h3>
           <Pair level={level} works={false} control={control} />
         </>
       )}
@@ -289,12 +290,12 @@ export function ContextDefaults({ control, ...level }: Level & { control?: Compo
 
 export function CrewContext({ control }: { control?: ComponentType<SettingProps> }) {
   return (
-    <section className="crew-context" data-setting="chat-context">
-      <h2>Memory and rules for all agents</h2>
-      <ContextDefaults control={control} />
-      {!control && <MemoryByAI />}
-      {!control && <LongChat />}
-    </section>
+    <Section name="Memory and rule files" setting="chat-context" bare>
+      <div className="crew-context">
+        <ContextDefaults control={control} />
+        {!control && <MemoryByAI />}
+      </div>
+    </Section>
   )
 }
 
@@ -313,14 +314,14 @@ export function ChatContext({ row, fill }: { row: ChatRow; fill?: Fill | undefin
     <section aria-label="Chat settings" className="chat-context">
       {(crew.length > 0 || missing) && (
         <div className="context-setting">
-          <span>Use settings from</span>
-          <Picker label="Use settings from" search={crew.length >= 12 ? 'Find an agent' : undefined} off={off} caret none="No agent" value={which} onChange={change} onOpenChange={onOpenChange}
+          <span>Use this agent’s settings</span>
+          <Picker label="Use this agent’s settings" search={crew.length >= 12 ? 'Find an agent' : undefined} off={off} caret none="No agent" value={which} onChange={change} onOpenChange={onOpenChange}
             choices={[{ id: 0, name: 'No agent' }, ...(missing ? [{ id: which, name: 'Retired agent', isDisabled: true }] : []), ...crew.map(({ id, name }) => ({ id, name }))]} />
           <Refused what="Not changed.">{refused}</Refused>
         </div>
       )}
       {!missing && reminder}
-      {program !== 'claude' && program !== 'codex' ? <p>Memory and rule files aren’t available for this model in Nonlinear.</p> : <section className="chat-context" aria-label="Memory and rules">
+      {program !== 'claude' && program !== 'codex' ? <p>Memory and rule files aren’t available for this model in Nonlinear.</p> : <section className="chat-context" aria-label="Memory and rule files">
       {missing ? <p>This agent is no longer available. Memory and rule files are off. Choose another agent or No agent to change these settings.</p> :
         <Pair level={{ project: row.work?.project, agent, ai: row.ai, chat: row.id, program }} works={!!row.work} />}
       {program === 'claude' && <p>{claude}</p>}

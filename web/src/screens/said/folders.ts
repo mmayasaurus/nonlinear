@@ -5,7 +5,7 @@ import type { FromStore } from '../panes/store.ts'
 import { counted } from './said.ts'
 
 // A folder can have a file that says which agent works there, and the owner is asked once whether
-// that counts. This is what "Waiting on you" and "Names in folders" both need for it.
+// that counts. This is what "Waiting on you" and "Folders that name an agent" both need for it.
 
 /** The two answers, and what each does, as `crates/core/src/name_folders.rs` has them: the server
     takes no other words. A question brings them along as its choices. They are here for what

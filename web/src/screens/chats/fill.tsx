@@ -2,7 +2,6 @@ import { useRef } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import { Choices } from '../../parts/choices.tsx'
 import { Switch } from '../../parts/tick.tsx'
-import { MoreOptions } from '../team/step.tsx'
 import { Goes } from './keeps-focus.tsx'
 import { StaysHere } from './handoff.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -131,6 +130,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   const equivalent = of && !invalid ? (percent ? many(Math.ceil(n * of / 100), 'token') : `${number(Math.round(n * 100 / of))}% full`) : null
   const choices = [{ id: 'remind', name: 'Remind me' }, { id: 'auto', name: 'Refresh context automatically' }, { id: 'off', name: 'Do nothing' }] as const
   const selection = current === 'off' ? 'off' : auto ? 'auto' : 'remind'
+  const summary = current === 'off' ? 'Do nothing' : `${auto ? 'Refresh context automatically' : 'Remind me'} at ${savedUnit === 'percent' ? `${number(saved)}% full` : many(saved, 'token')}`
   const times = 'long chat after'
   const pending = writing.drafts[times]
   const ownTiming = auto !== undefined && !inherited
@@ -164,11 +164,10 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
       <div ref={options} className="long-options">
       <div className="long-choice">
         {parent
-          ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default from ${parent.source}` }, ...choices]}
+          ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default · ${summary}, from ${parent.source}` }, ...choices]}
               value={inherited ? 'above' : selection} caret off={finish} onOpenChange={onOpenChange} onChange={pick} none="Default" />
           : <Segments label={longLabel} choices={choices} value={selection} off={finish} onChange={pick} />}
-        {inherited && <span>{current === 'off' ? 'Do nothing' : `${auto ? 'Refresh context automatically' : 'Remind me'} at ${savedUnit === 'percent' ? `${number(saved)}% full` : many(saved, 'token')}`}
-          {current !== 'off' && equivalent && !draft && ` (${equivalent})`}</span>}
+        {inherited && <span>{summary}{current !== 'off' && equivalent && !draft && ` (${equivalent})`}</span>}
       </div>
       {auto && <><p className="long-stays"><StaysHere /></p><p>Writing a handoff takes an extra reply or two. After that, messages usually use fewer tokens.</p></>}
       {((!inherited && current !== 'off') || draft) && (
@@ -198,7 +197,7 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
           onChange={(id) => { save({ ...auto, after: id === 'after' ? 2 : 0 }, raw) }}
           choices={[
             { id: 'now', name: 'As soon as it’s that full' },
-            { id: 'after', name: 'Only after the program shortened it', end: <div className="long-count">
+            { id: 'after', name: 'After the AI has shortened the conversation', end: <div className="long-count">
               <Field label="Times the context must be shortened" inputRef={timesField} hideLabel inputMode="numeric" look="medium" width={48} off={whileAway(off)}
                 value={amount} onChange={(next) => { writing.write(times, next, JSON.stringify(raw)) }} />
               times
@@ -215,10 +214,8 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
           {wrong && <p role="alert">Enter a positive whole number.</p>}
           {stale && <p role="alert">The setting changed in another window. Cancel to see it.</p>}
         </div></Goes>}
-        {ownTiming && <MoreOptions count={1} about="">
-          <Switch label="Show me the handoff first" isSelected={auto.preview} off={finish}
-            onChange={(preview) => { save({ ...auto, preview }, raw) }} />
-        </MoreOptions>}
+        {ownTiming && <Switch label="Show me the handoff first" isSelected={auto.preview} off={finish}
+          onChange={(preview) => { save({ ...auto, preview }, raw) }} />}
       </div>}
       {current !== 'off' && !invalid && (percent ? n < 20 : of && n < of / 5) && <p>This low setting may trigger frequent reminders or refreshes.</p>}
       {!!auto?.after && !unavailable && program && reportsShortening === false && <p><Words>{program}</Words> doesn’t report when it shortens the context. Choose “As soon as it’s that full.”</p>}

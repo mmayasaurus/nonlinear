@@ -45,7 +45,7 @@ const TIMES: u32 = 40;
 const OFFERED_ONCE: &str = "\
 Nonlinear has asked once whether the Mac should tell you when an agent needs you.
 As long as this file is here, it doesn't ask again by itself. You can turn notices
-on in Preferences.
+on in Settings.
 ";
 
 // The events that the page hears. Each is a `CustomEvent` with something in `detail`.
@@ -529,7 +529,7 @@ impl Notices {
     }
 
     /// The owner has been told once that the Mac can do this. After "Not now" it stands in
-    /// Preferences.
+    /// Settings.
     fn has_offered(&self) {
         self.known().missed = None;
         if let Err(error) = self.offered.keep(OFFERED_ONCE) {

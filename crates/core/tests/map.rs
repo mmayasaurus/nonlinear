@@ -95,7 +95,7 @@ fn a_map_starts_at_the_named_page_and_counts_only_visible_links() {
     assert!(show.page_map(&map()).contains(nonlinear_wire::OUTSIDE));
     common::keep(&b, "finding.enabled", json!(false)).unwrap();
     let error = b.store.page_map(&reader, None, true).unwrap_err();
-    assert!(error.to_string().contains("Preferences"), "{error}");
+    assert!(error.to_string().contains("Settings"), "{error}");
 }
 
 #[test]

@@ -6,7 +6,7 @@ import type { PracticeReport } from '../src/wire/PracticeReport.ts'
 import { expect, test } from './nonlinear.ts'
 
 test('Practice before the first copy, without a key', async ({ openWindow, nonlinear }) => {
-  const page = await openWindow({ path: '/preferences', mayComplain: true })
+  const page = await openWindow({ path: '/settings', mayComplain: true })
   await page.getByRole('link', { name: 'Copy from Linear…' }).click()
   await expect(page.getByText('No key saved yet.')).toBeVisible()
   await expect(page.getByRole('main').locator('input, textarea')).toHaveCount(0)
@@ -21,7 +21,7 @@ test('Practice before the first copy, without a key', async ({ openWindow, nonli
     expect(await nonlinear.call({ window })).toBeNull()
   }
   await expect(nonlinear.call({ window: 'practice_teams' })).rejects.toThrow(/key first/)
-  await expect(nonlinear.call({ window: 'practice_open' })).rejects.toThrow(/Create a practice copy in Preferences first\./)
+  await expect(nonlinear.call({ window: 'practice_open' })).rejects.toThrow(/Create a practice copy in Settings first\./)
   await expect(nonlinear.call({ window: 'practice_discard' })).rejects.toThrow(/No unfinished copy found\. Check Practice again\./)
   for (const window of [{ practice_throw_away: { since: 1 } }, { practice_agents: { since: 1, on: true } }]) {
     await expect(nonlinear.call({ window })).rejects.toThrow(/The practice copy changed\. Review it again before deciding\./)
@@ -30,7 +30,7 @@ test('Practice before the first copy, without a key', async ({ openWindow, nonli
   const unfinished = nonlinear.folder + ' Practice, unfinished'
   mkdirSync(unfinished, { mode: 0o700 })
   writeFileSync(join(unfinished, 'run.json'), JSON.stringify({ teams: ['TST'], choices: null, replaces: null }))
-  const other = await openWindow({ path: '/preferences/practice', mayComplain: true })
+  const other = await openWindow({ path: '/settings/practice', mayComplain: true })
   await expect(other.getByRole('button', { name: 'Resume' })).toBeVisible()
   await page.reload()
   await page.getByRole('button', { name: 'Discard practice copy…' }).click()
@@ -42,7 +42,7 @@ test('Practice before the first copy, without a key', async ({ openWindow, nonli
 test.use({ issues: 20 })
 
 test('fill, check, open, compare and throw away a practice copy', async ({ openWindow, nonlinear, browser }) => {
-  const page = await openWindow({ path: '/preferences/practice', mayComplain: true })
+  const page = await openWindow({ path: '/settings/practice', mayComplain: true })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const since = Date.now()
   const folder = nonlinear.folder + ' Practice'
@@ -139,7 +139,7 @@ test('fill, check, open, compare and throw away a practice copy', async ({ openW
   await inside.addInitScript((key) => {
     Object.defineProperty(window, 'givenKey', { configurable: true, get() { Reflect.deleteProperty(window, 'givenKey'); return key } })
   }, copy.key)
-  await inside.goto(`http://127.0.0.1:${String(copy.port)}/preferences`)
+  await inside.goto(`http://127.0.0.1:${String(copy.port)}/settings`)
   await inside.getByRole('link', { name: 'Compare 20' }).click()
   await expect(inside.getByRole('heading', { name: '1 of 20' })).toBeVisible()
   await expect(inside.getByRole('heading', { name: /An issue with the number/ })).toBeVisible()

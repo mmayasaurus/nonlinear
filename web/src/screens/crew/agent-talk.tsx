@@ -37,7 +37,7 @@ export interface AgentTalkProps {
 }
 
 const steps: readonly Talk[] = ['off', 'little', 'more', 'free']
-const EVERYBODY = 'Agents may write to everybody at once'
+const EVERYBODY = 'Allow agents to message everyone at once'
 
 /** "Talk between agents": how much they may write to each other, because that uses their plans. */
 export function AgentTalk({ view, crew, backHref, writing, saving, onChange, off }: AgentTalkProps) {

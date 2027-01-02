@@ -41,7 +41,7 @@ function calls(page: Page, words: string) {
 /** Until the server has these words as a draft. */
 const isKept = (nonlinear: Nonlinear, words: string) => expect.poll(() => drafts(nonlinear)).toContain(words)
 
-const page = { statuses: '/team/TST/settings/statuses', labels: '/team/TST/settings/labels' }
+const page = { statuses: '/team/TST/settings/issue-fields', labels: '/team/TST/settings/issue-fields' }
 const asReview = (of: Page) => of.locator('.choice-line').filter({ hasText: 'In review' }).click()
 const intoTrash = async (of: Page, name: string) => {
   await button(of, `More about ${name}`).click()
@@ -776,7 +776,7 @@ test.describe('words whose place has gone', () => {
 })
 
 test('“Change anyway” at the proof keeps what somebody chose for another type', async ({ nonlinear, openWindow }) => {
-  const [one, other] = [await openWindow({ path: '/team/TST/settings/proof' }), await openWindow({ path: '/team/TST/settings/proof', mayComplain: true })]
+  const [one, other] = [await openWindow({ path: '/team/TST/settings/reviews' }), await openWindow({ path: '/team/TST/settings/reviews', mayComplain: true })]
   const rules = async () => (await basics(nonlinear)).teams[0]?.proof_rules
   const held = await hold(other, 'proof_rules')
   await line(other, 'Chores').getByRole('radio', { name: 'You' }).click()

@@ -1,3 +1,4 @@
+import { SETTINGS, settingsHref } from '../settings/table.ts'
 import { usePaneActive } from '../../parts/panes/active.ts'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { StartModel } from './big-start.tsx'
@@ -247,7 +248,7 @@ export function useSharedChatsData() {
     return { more: built, startTookByModel: took }
   }, [models, macModelsAnswer, macEnginesAnswer])
 
-  const accountsHref = isBuilt('/crew/:page?', 'accounts') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined
+  const accountsHref = isBuilt(SETTINGS, 'accounts') ? settingsHref('accounts') : undefined
   const onSignIn = useCallback(
     (place: ChatPlace) => {
       if ('account' in place) {

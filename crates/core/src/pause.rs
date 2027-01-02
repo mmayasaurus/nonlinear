@@ -206,7 +206,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let after: State = serde_json::from_value(event.after["state"].clone())?;
     if current(tx, &serde_json::to_string(&what)?)? != after {
         return Err(CoreError::Invalid(
-            "The pause changed. Check the current pauses in Crew and accounts.".into(),
+            "The pause changed. Check the current pauses in Crew.".into(),
         ));
     }
     set(tx, &what, before)?;

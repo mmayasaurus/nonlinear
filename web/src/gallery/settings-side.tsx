@@ -7,139 +7,31 @@ import { PageHead } from '../parts/page-head.tsx'
 import { toast, Toasts } from '../parts/toast.tsx'
 import { Backups } from '../screens/backups/backups.tsx'
 import { AccountsPage } from '../screens/crew/accounts-page.tsx'
-import { SampleCrewContext, useSampleChatPreferences } from './crew-context.tsx'
-import { WhoIsThere } from '../screens/crew/who-is-there.tsx'
+import { useSampleChatPreferences } from './crew-context.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
-import { crewSearch } from '../screens/crew/settings-search.ts'
-import type { CrewLinks } from '../screens/crew/types.ts'
-import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { Preferences } from '../screens/preferences/general.tsx'
 import { PreferencesColumn, PreferencesHead } from '../screens/preferences/head.tsx'
 import { permissionChoices } from '../screens/preferences/permissions.tsx'
 import { PreferencesLook } from '../screens/preferences/look.tsx'
-import { preferencesSearch } from '../screens/preferences/settings-search.ts'
+import { Notifications } from '../screens/preferences/notifications.tsx'
+import { SETTINGS, settingsPageNames } from '../screens/settings/table.ts'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
-import type { OnShiftAgent, SettingHit, SettingsGroup, SettingsOther } from '../screens/shell/settings-find.ts'
+import { buildSettingsGroups, type OnShiftAgent, type SettingHit } from '../screens/shell/settings-find.ts'
 import { SettingsSide } from '../screens/shell/settings-side.tsx'
 import { useSmallWindow } from '../screens/shell/sidebar.tsx'
 import { usualLook, useLook, type Look, type RowHeight } from '../theme/look.ts'
 import type { Snapshot } from '../wire/Snapshot.ts'
-import { accounts, hookPlaces, members, retired, saidOf } from './crew-samples.ts'
-import { FoldersInSettings } from './screens-waiting.tsx'
+import { accounts, hookPlaces, members } from './crew-samples.ts'
 import { ToolsInSettings } from './tools.tsx'
 import '../screens/shell/shell.css'
 
-// Visual gallery for `SettingsSide` (stage 1 `today` and future split `prefs` / `crew` layouts,
-// `find=night`, and small-window scrolling). Frame behavior (Esc, going back, focusing found
+// The list at the left of Settings with its pages. `at=` is the page, `find=` what is searched for. Frame behavior (Esc, going back, focusing found
 // settings, reload) is tested directly on `shell.tsx`.
 
 const asked = new URLSearchParams(window.location.search)
 
-const chatPages = [
-  { id: 'permissions', name: 'Permissions', href: '/preferences/permissions', ...preferencesSearch.permissions },
-  { id: 'chats', name: 'Chats', href: '/preferences/chats', ...preferencesSearch.chats },
-] as const
-
-const todayGroups: readonly SettingsGroup[] = [
-  {
-    title: 'Preferences',
-    pages: [
-      { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
-      { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
-      ...chatPages,
-      { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
-      { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
-    ],
-  },
-  {
-    title: 'Crew and accounts',
-    pages: [
-      { id: 'crew', name: 'Crew', href: '/crew', ...crewSearch.crew },
-      { id: 'accounts', name: 'AI accounts', href: '/crew/accounts', ...crewSearch.accounts },
-      { id: 'hooks', name: 'Hooks', href: '/crew/hooks', ...crewSearch.hooks },
-      { id: 'folders', name: 'Agent names in folders', href: '/crew/folders', behind: { name: 'Crew', href: '/crew' }, ...crewSearch.folders },
-      { id: 'tools', name: 'Tools and skills', href: '/crew/tools', ...crewSearch.tools },
-    ],
-  },
-]
-
-const splitPrefsGroups: readonly SettingsGroup[] = [
-  {
-    title: 'You',
-    pages: [
-      { id: 'profile', name: 'Your profile', href: '/preferences/profile' },
-      { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
-      { id: 'notices', name: 'Notices', href: '/preferences/notices' },
-      ...chatPages,
-    ],
-  },
-  {
-    title: 'This Mac',
-    pages: [
-      { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
-      { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
-      { id: 'saved', name: 'Where work is saved', href: '/preferences/saved' },
-      { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
-      { id: 'versions', name: 'New versions', href: '/preferences/versions' },
-    ],
-  },
-  {
-    title: 'Phones and people',
-    pages: [
-      {
-        id: 'phones',
-        name: 'Phones',
-        href: '/preferences/phones',
-        settings: [
-          { id: 'night', name: 'Notices at night', way: 'Notices at night', words: ['sleep', 'bedtime'] },
-          { id: 'urgent-night', name: 'Urgent still comes through', way: 'Notices at night' },
-        ],
-      },
-      { id: 'getsthere', name: 'How it gets there', href: '/preferences/getsthere' },
-      { id: 'people', name: 'People', href: '/preferences/people' },
-      { id: 'seewhat', name: 'Who can see what', href: '/preferences/seewhat' },
-    ],
-  },
-]
-
-const splitCrewGroups: readonly SettingsGroup[] = [
-  {
-    title: 'Crew',
-    pages: [
-      { id: 'crew', name: 'Who is there', href: '/crew', ...crewSearch.crew },
-      { id: 'folders', name: 'Agent names in folders', href: '/crew/folders', behind: { name: 'Who is there', href: '/crew' }, ...crewSearch.folders },
-      { id: 'does', name: 'Who does what', href: '/crew/does' },
-      { id: 'ways', name: 'Ways of working', href: '/crew/ways' },
-      { id: 'rules', name: 'Rules', href: '/crew/rules' },
-    ],
-  },
-  {
-    title: 'Accounts',
-    pages: [
-      {
-        id: 'accounts',
-        name: 'AI accounts',
-        href: '/crew/accounts',
-        ...crewSearch.accounts,
-        settings: [
-          ...(crewSearch.accounts.settings ?? []),
-          { id: 'quiet-hours', name: 'Quiet hours', way: 'More options', words: ['night', 'agents'] },
-        ],
-      },
-      { id: 'keys', name: 'API keys', href: '/crew/keys' },
-      { id: 'own', name: 'Your own models', href: '/crew/own' },
-    ],
-  },
-  {
-    title: 'Tools',
-    pages: [
-      { id: 'tools', name: 'Tools and skills', href: '/crew/tools', ...crewSearch.tools },
-      { id: 'worktrees', name: 'Worktrees', href: '/crew/worktrees' },
-    ],
-  },
-]
-
-const splitSearchGroups: readonly SettingsGroup[] = [...splitPrefsGroups, ...splitCrewGroups]
+/** The list as the window builds it from the table. */
+const groups = buildSettingsGroups([{ address: SETTINGS, name: 'Settings', settings: true, pages: settingsPageNames, screen: () => null }])
 
 const liveAgents: readonly OnShiftAgent[] = [
   { id: 1, name: 'agent-a', portrait: 'sheep-white', state: 'Working', color: 'mut', loud: false, href: '/crew?agent=1' },
@@ -153,14 +45,6 @@ const snapshots: Snapshot[] = [
   { at: now - 20 * 60_000, dir: 'backups/1', bytes: 24_000_000 },
   { at: now - 80 * 60_000, dir: 'backups/2', bytes: 24_000_000 },
 ]
-
-const crewLinks: CrewLinks = {
-  issue: (id) => `/issue/${id}`,
-  pull: ({ number }) => `https://example.com/pull/${String(number)}`,
-  agent: (id) => `/crew?agent=${String(id)}`,
-  questions: ({ name }) => `/waiting?agent=${name}`,
-  accounts: '/crew/accounts',
-}
 
 const emptyDrafting: Drafting = {
   drafts: {},
@@ -180,9 +64,7 @@ export function SettingsSideGallery() {
   })
   useLook(look)
 
-  const initialView = asked.get('view') === 'prefs' ? 'prefs' : asked.get('view') === 'crew' ? 'crew' : 'today'
-  const [view, setView] = useState<'today' | 'prefs' | 'crew'>(initialView)
-  const [where, setWhere] = useState<string>(initialView === 'crew' ? '/crew' : '/preferences')
+  const [where, setWhere] = useState<string>(asked.get('at') ?? '/settings')
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
   const [permission, setPermission] = useState<(typeof permissionChoices)[number]['id']>('ask')
@@ -210,8 +92,6 @@ export function SettingsSideGallery() {
   }, [])
 
   const go = (to: string) => {
-    if (to.startsWith('/preferences') && view === 'crew') setView('prefs')
-    if (to.startsWith('/crew') && view === 'prefs') setView('crew')
     setWhere(to)
   }
 
@@ -219,20 +99,10 @@ export function SettingsSideGallery() {
     if (!fromLink) go(hit.href)
   }
 
-  const groups: readonly SettingsGroup[] =
-    view === 'prefs' ? splitPrefsGroups : view === 'crew' ? splitCrewGroups : todayGroups
-  const searchGroups: readonly SettingsGroup[] | undefined = view === 'today' ? undefined : splitSearchGroups
-  const title = view === 'prefs' ? 'Preferences' : view === 'crew' ? 'Crew and accounts' : undefined
-  const other: SettingsOther | undefined =
-    view === 'prefs'
-      ? { icon: 'crew', name: 'Crew and accounts', href: '/crew' }
-      : view === 'crew'
-        ? { icon: 'display', name: 'Preferences', href: '/preferences' }
-        : undefined
   const showFoot = !asked.has('nofoot')
 
   const renderPage = () => {
-    if (where === '/preferences') {
+    if (where === '/settings') {
       const save = () => {
         if (draft !== null && draft.trim() !== '') setName(draft.trim())
         setDraft(null)
@@ -253,16 +123,10 @@ export function SettingsSideGallery() {
           atLogin={atLogin}
           onAtLogin={setAtLogin}
           non={{ path: '~/.local/bin/non', linked: true, problem: null }}
-          tells={tells}
-          onTell={(what, on) => {
-            setTells(on ? [...tells, what] : tells.filter((one) => one !== what))
-          }}
-          mac="allowed"
-          onMac={nothing}
         />
       )
     }
-    if (where === '/preferences/look') {
+    if (where === '/settings/appearance') {
       return (
         <PreferencesLook
           saving="saved"
@@ -274,10 +138,10 @@ export function SettingsSideGallery() {
         />
       )
     }
-    if (where === '/preferences/permissions') return (
+    if (where === '/settings/permissions') return (
       <div className="prefs">
         <PreferencesHead on="permissions" />
-        <PreferencesColumn label="Preferences, Permissions" place="permissions">
+        <PreferencesColumn label="Settings, Permissions" place="permissions">
           <div className="permissions" data-setting="permissions">
             <h2>What agents can do without asking</h2>
             <Choices label="All chats" look="steps" choices={permissionChoices} value={permission} onChange={setPermission} />
@@ -285,8 +149,8 @@ export function SettingsSideGallery() {
         </PreferencesColumn>
       </div>
     )
-    if (where === '/preferences/chats') return chatPreferences
-    if (where === '/preferences/backups') {
+    if (where === '/settings/chats') return chatPreferences
+    if (where === '/settings/backups') {
       return (
         <Backups
           snapshots={snapshots}
@@ -305,38 +169,19 @@ export function SettingsSideGallery() {
         />
       )
     }
-    if (where === '/crew' || where.startsWith('/crew?')) {
-      const agent = new URLSearchParams(where.split('?')[1] ?? '').get('agent')
-      const chosen = members.find((one) => String(one.crew.id) === agent)
-      return (
-        <WhoIsThere
-          contextSettings={<SampleCrewContext />}
-          members={members}
-          retired={retired}
-          accounts={accounts}
-          links={crewLinks}
-          writing={emptyDrafting}
-          chosen={chosen?.crew.id ?? null}
-          beside={chosen && <WorkStrip member={chosen} links={crewLinks} saidOf={saidOf} onClose={() => { setWhere('/crew') }} />}
-          onAdd={() => {
-            toast({ text: 'Add an agent.' })
-          }}
-          onChange={nothing}
-          onShowSignOn={nothing}
-          onRetire={nothing}
-          onBringBack={nothing}
-          folders={{ ask: true, folders: 5, waiting: 1, href: '/crew/folders' }}
-        />
-      )
-    }
-    if (where === '/crew/folders') return <FoldersInSettings crewHref="/crew" askHref="/waiting?ask=" />
-    if (where === '/crew/accounts') {
+    if (where === '/settings/notifications') return (
+      <Notifications saving="saved" mac="allowed" onMac={nothing} tells={tells} onTell={(what, on) => {
+        setTells(on ? [...tells, what] : tells.filter((one) => one !== what))
+      }} />
+    )
+    if (where === '/settings/accounts') {
       return (
         <AccountsPage
           accounts={accounts}
           crew={members.map(({ crew }) => crew)}
           writing={emptyDrafting}
           askedAt={now}
+          activity={<HooksPage places={hookPlaces} onAdd={nothing} onTakeAway={nothing} onLookAgain={nothing} />}
           onAdd={() => {
             toast({ text: 'Add an account.' })
           }}
@@ -348,17 +193,7 @@ export function SettingsSideGallery() {
         />
       )
     }
-    if (where === '/crew/hooks') {
-      return (
-        <HooksPage
-          places={hookPlaces}
-          onAdd={nothing}
-          onTakeAway={nothing}
-          onLookAgain={nothing}
-        />
-      )
-    }
-    if (where === '/crew/tools') return <ToolsInSettings more={Number(asked.get('more') ?? 0)} />
+    if (where === '/settings/tools') return <ToolsInSettings more={Number(asked.get('more') ?? 0)} />
     const found = groups.flatMap((group) => group.pages).find((page) => page.href === where)
     const heading = found?.name ?? 'Settings'
     return (
@@ -377,11 +212,9 @@ export function SettingsSideGallery() {
         <div className="window">
           <div className="window-body">
             <SettingsSide
-              title={title}
+              title="Settings"
               groups={groups}
-              searchGroups={searchGroups}
               current={where.split('?')[0] ?? where}
-              other={other}
               initialQuery={asked.get('find') ?? ''}
               onBack={() => {
                 toast({ text: 'Back to app.' })

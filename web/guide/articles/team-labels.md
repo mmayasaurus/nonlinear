@@ -1,8 +1,6 @@
 ---
 title: "Settings of a team: Labels"
 chapter: Issues and the board
-screens: [/team/:team/settings/labels]
-does: [add-or-make-a-label, change-labels]
 related: [team-settings, team-proof, issues]
 words: [tags, categories, label groups, merge labels, join labels, colors]
 files: [web/src/screens/team/live.tsx, web/src/screens/team/labels.tsx, web/src/screens/team/join.tsx, web/src/screens/team/label-groups.ts]
@@ -10,7 +8,7 @@ gallery: []
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen manages all `word:label|labels` and label groups available in a team, including shared labels marked **For every team**.
+**Labels** in `screen:/team/:team/settings/issue-fields` manages all `word:label|labels` and label groups available in a team, including shared labels marked **For every team**.
 
 ## Good to know
 

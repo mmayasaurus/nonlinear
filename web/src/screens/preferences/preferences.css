@@ -9,12 +9,6 @@
     container: prefs / inline-size;
   }
 
-  .prefs-switches:focus-visible {
-    outline: 2px solid var(--acc);
-    outline-offset: 4px;
-    border-radius: 6px;
-  }
-
   .prefs-saved,
   .prefs-saved strong {
     display: flex;
@@ -36,34 +30,9 @@
     overflow: auto;
   }
   .prefs-column {
-    max-width: 860px;
+    max-width: 920px;
     margin: 0 auto;
     padding: 26px 40px 40px;
-  }
-
-  .prefs-line {
-    display: flex;
-    align-items: center;
-    gap: 20px;
-    padding: 13px 0;
-
-    & + & {
-      border-top: 1px solid var(--line);
-    }
-    &:has(.prefs-hint) {
-      align-items: flex-start;
-
-      > h2 {
-        padding-top: 6px;
-      }
-    }
-    > h2 {
-      flex: none;
-      width: 150px;
-      font-family: inherit;
-      font-size: 14px;
-      font-weight: 600;
-    }
   }
   .prefs-value {
     flex: 1;
@@ -94,30 +63,6 @@
     }
   }
 
-  .prefs-switches {
-    display: grid;
-    justify-items: start;
-    margin-left: -6px;
-  }
-  .prefs-notice {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-  }
-  .prefs-switches-two {
-    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
-    column-gap: 8px;
-
-    .switch-field {
-      flex: 0 1 auto;
-      min-width: 0;
-    }
-
-    .switch {
-      white-space: normal;
-    }
-  }
-
   .prefs-non {
     display: flex;
     flex-wrap: wrap;
@@ -141,23 +86,6 @@
   .prefs-works-not {
     color: var(--ink);
     font-weight: 600;
-  }
-
-  .prefs-mac {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px 11px;
-    margin-bottom: 8px;
-    padding: 10px 12px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--card);
-    --ko: var(--card);
-
-    p {
-      flex: 1 1 220px;
-    }
   }
 
   .prefs-font {
@@ -281,9 +209,6 @@
   @container prefs (max-width: 800px) {
     .prefs-column {
       padding: 8px 24px 24px;
-    }
-    .prefs-line {
-      padding: 9px 0;
     }
     .prefs-themes {
       grid-template-columns: repeat(2, 1fr);
@@ -486,12 +411,7 @@
     .prefs-column {
       padding-inline: 14px;
     }
-    .prefs-line {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
-    }
-    .prefs-line > h2, .prefs-value {
+    .prefs-value {
       width: 100%;
     }
     .prefs-value .segments {

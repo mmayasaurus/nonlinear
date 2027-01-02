@@ -92,12 +92,13 @@
     }
   }
 
-  .prefs .long-chat {
-    margin: 0;
+  :is(.prefs, .team-page) .long-chat {
+    margin-block: 0;
 
     h3 {
-      font-size: 17px;
-      margin-bottom: 14px;
+      font-size: 16px;
+      line-height: 22px;
+      margin-bottom: 11px;
     }
 
     .long-options {

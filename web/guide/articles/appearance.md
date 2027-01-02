@@ -1,7 +1,7 @@
 ---
-title: "Preferences: Appearance"
-chapter: Preferences and backups
-screens: [/preferences/look]
+title: Appearance
+chapter: Settings and backups
+screens: [/settings/appearance]
 does: [pick-a-theme]
 related: [preferences, backups, shortcuts]
 words: [theme, dark mode, light mode, font, typeface, row height, compact, look]
@@ -10,7 +10,7 @@ gallery: [prefs?show=PreferencesLook]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen controls how Nonlinear looks on your Mac: its color theme, light or dark mode, typeface, and how tall rows are in issue lists. Open **Preferences** in the sidebar and choose **Appearance**.
+This screen controls how Nonlinear looks on your Mac: its color theme, light or dark mode, typeface, and how tall rows are in issue lists. Open **Settings** in the sidebar and choose **Appearance**.
 
 ## Good to know
 

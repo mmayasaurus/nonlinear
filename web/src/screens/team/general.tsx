@@ -1,13 +1,13 @@
 import { Switch } from '../../parts/tick.tsx'
 import { Button } from '../../parts/button.tsx'
-import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { SavedText } from '../panes/saved-text.tsx'
 import type { FromStore } from '../panes/store.ts'
+import { Section, Setting } from '../settings/section.tsx'
 import { isBeingSaved } from './name-in-place.tsx'
+import { TeamPage } from './step.tsx'
 
 export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved' | 'edit'> {
-  planning?: React.ReactNode
   team: TeamView
   /** Asks first. */
   onTrash: () => void
@@ -15,21 +15,20 @@ export interface GeneralProps extends Pick<FromStore, 'useField' | 'useUnsaved' 
 }
 
 /** A team's name, what its issues begin with, and the way into the trash. */
-export function General({ planning, team, onTrash, off, useField, useUnsaved, edit }: GeneralProps) {
+export function General({ team, onTrash, off, useField, useUnsaved, edit }: GeneralProps) {
   const what = { team: team.prefix }
   const name = useField(what, 'name', team.name)
   const isSaving = isBeingSaved(useUnsaved(what))
   return (
-    <div className="project-settings">
-      <Settings label={`${team.name} settings`} place="team-general">
-        <SettingsLine name="Name">
+    <TeamPage place="team-general">
+      <Section label={`${team.name} settings`}>
+        <Setting id="team-name" name="Name">
           <SavedText label="Name" writing={name} must="Enter a team name. The previous name stays until you do." width={300} off={off} isSaving={isSaving} />
-        </SettingsLine>
-        <SettingsLine name="Issue ID prefix">
-          <div><span className="team-begins">{team.prefix}</span></div>
-          <p className="opened-note">This prefix is permanent. Issues, branches, and pull requests already use it.</p>
-        </SettingsLine>
-        <SettingsLine name="Issue links">
+        </Setting>
+        <Setting id="team-prefix" name="Issue ID prefix" hint="This prefix is permanent. Issues, branches, and pull requests already use it.">
+          <span className="team-begins">{team.prefix}</span>
+        </Setting>
+        <Setting id="team-links" name="Treat issue mentions as links" hint="When off, mentions appear only under “Mentioned in” on the issue.">
           <Switch
             label="Treat issue mentions as links"
             isSelected={team.related_by_name}
@@ -39,15 +38,14 @@ export function General({ planning, team, onTrash, off, useField, useUnsaved, ed
                 // The window says what couldn't be saved.
               })
             }}
-          />
-          <p className="opened-note">When off, mentions appear only under “Mentioned in” on the issue.</p>
-        </SettingsLine>
-        {planning}
-        <SettingsLine name="Trash">
-          <div><Button icon="trash" off={off} onPress={onTrash}>Move team to Trash…</Button></div>
-          <p className="opened-note">Its projects, issues, and files move to Trash with it. You can restore the team.</p>
-        </SettingsLine>
-      </Settings>
-    </div>
+          >{''}</Switch>
+        </Setting>
+      </Section>
+      <Section>
+        <Setting id="team-trash" name="Trash" hint="Its projects, issues, and files move to Trash with it. You can restore the team.">
+          <Button icon="trash" off={off} onPress={onTrash}>Move team to Trash…</Button>
+        </Setting>
+      </Section>
+    </TeamPage>
   )
 }

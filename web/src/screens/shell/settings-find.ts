@@ -1,43 +1,13 @@
-import type { IconName } from '../../icons/icons.ts'
 import { matches, normalize } from '../../parts/find-words.ts'
 import { plain } from '../../parts/plain.ts'
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
-import { crewSearch } from '../crew/settings-search.ts'
 import { doingFor } from '../crew/words.ts'
-import { preferencesSearch } from '../preferences/settings-search.ts'
-import { addressOf, agentPage, type Built } from './screen.ts'
+import { outside, settingById, settingsHref, settingsPages, SETTINGS, projectSettings, teamSettingById, teamSettingsHref, teamSettingsPages, type TeamSettingsPageId, type OutsideEntry, type SettingEntry, type SettingsPage } from '../settings/table.ts'
+import { agentPage, type Built } from './screen.ts'
 
 // Data and search logic for the settings left list. Kept separate from the React view so every
 // search, return-path, and live-agent rule can be tested cleanly without a browser.
-
-/** One setting on a page, searchable in "Find a setting". */
-export interface SettingEntry {
-  /** Stable identifier for the setting, used to find and focus it on the page. */
-  id: string
-  /** Name shown in search results, e.g. "Your name", "Theme", "Back up now". */
-  name: string
-  /** Optional sub-place inside the page, shown after the page name in results. */
-  way?: string | undefined
-  /** Extra words people may type to find this setting. */
-  words?: readonly string[] | undefined
-  /** The part of the page that it is on, as the address says it: `?part=fonts`. */
-  choices?: string | undefined
-  /** Optional element label on the page to focus, when it differs from `name`. */
-  focusLabel?: string | undefined
-  /** Plain-English message shown if this setting isn't on the page today (e.g. no backups yet). */
-  ifMissing?: string | undefined
-}
-
-/** Searchable metadata standing beside one page of a settings area. */
-export interface SettingsPageMeta {
-  /** The page that this one stands behind, by its name in `pages`. It has no entry of its own in
-      the list then: a line on that page leads to it, and so does the search. While it is open,
-      the entry of that page is the one that is marked. */
-  behindPage?: string
-  words?: readonly string[]
-  settings?: readonly SettingEntry[]
-}
 
 /** One page in a group of the settings list. */
 export interface SettingsPageItem {
@@ -58,24 +28,18 @@ export interface SettingsGroup {
   pages: readonly SettingsPageItem[]
 }
 
-/** A link at the bottom of the list that leads to the other settings area (for split lists). */
-export interface SettingsOther {
-  icon: IconName
-  name: string
-  href: string
-}
-
 /** One search result shown above the settings list. */
 export interface SettingHit {
   key: string
-  kind: 'page' | 'setting'
+  /** `app`: it stands in the app and not in Settings. */
+  kind: 'page' | 'setting' | 'app'
   name: string
   way: string
+  /** The address of its page. */
   href: string
-  settingId?: string | undefined
+  /** What the address says behind that: the setting. */
   choices?: string | undefined
-  focusLabel?: string | undefined
-  ifMissing?: string | undefined
+  settingId?: string | undefined
 }
 
 /** One agent on shift shown in the foot strip of the settings list. */
@@ -97,54 +61,41 @@ export interface ReturnPlace {
   step: number | undefined
 }
 
-/** Searchable words and settings beside each area's pages, in the order shown in SettingsToday. */
-export const pageCatalog: Readonly<Record<string, Readonly<Record<string, SettingsPageMeta>>>> = {
-  '/preferences/:page?': preferencesSearch,
-  '/crew/:page?': crewSearch,
-}
-
-const catalogOrder = Object.keys(pageCatalog)
-
 /** Whether a built screen uses the settings left list instead of the main sidebar. */
 export function isSettingsScreen(screen: Built): boolean {
   return screen.settings === true
 }
 
-/** Builds the settings groups from every built screen marked `settings: true`. */
+/** The pages of the list, in their groups, as far as the window has them. */
 export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] {
-  const rank = (address: string) => {
-    const at = catalogOrder.indexOf(address)
-    return at < 0 ? catalogOrder.length : at
-  }
-  const screens = offered
-    .filter(isSettingsScreen)
-    .map((screen, order) => ({ screen, order }))
-    .sort((a, b) => rank(a.screen.address) - rank(b.screen.address) || a.order - b.order)
-
-  const groups: SettingsGroup[] = []
-  for (const { screen } of screens) {
-    if (!screen.pages) continue
-    const entries = Object.entries(screen.pages)
-    if (entries.length === 0) continue
-    const [first] = entries[0] ?? []
-    const meta = pageCatalog[screen.address] ?? {}
-    const hrefOf = (id: string) => addressOf(screen.address, id === first ? {} : { page: id })
-    const behind = (id: string | undefined) => {
-      const name = id === undefined ? undefined : screen.pages?.[id]
-      return id === undefined || name === undefined ? undefined : { name, href: hrefOf(id) }
+  const here = offered.find(({ address }) => address === SETTINGS)
+  if (!here) return []
+  const all = Object.entries(settingsPages as Readonly<Record<string, SettingsPage>>).filter(([id]) => here.pages && Object.hasOwn(here.pages, id))
+  const hrefOf = (id: string) => settingsHref(id as keyof typeof settingsPages)
+  const groups: { title: string; pages: SettingsPageItem[] }[] = []
+  for (const [id, { name, group: title, behind, words, settings }] of all) {
+    const before = behind === undefined ? undefined : all.find(([other]) => other === behind)
+    const page: SettingsPageItem = {
+      id, name, href: hrefOf(id), settings,
+      ...(before && { behind: { name: before[1].name, href: hrefOf(before[0]) } }),
+      ...(words && { words }),
     }
-    const pages: SettingsPageItem[] = entries.map(([id, name]) => ({
-      id,
-      name,
-      href: hrefOf(id),
-      ...(meta[id]?.behindPage !== undefined && { behind: behind(meta[id].behindPage) }),
-      ...(meta[id]?.words && { words: meta[id].words }),
-      ...(meta[id]?.settings && { settings: meta[id].settings }),
-    }))
-    groups.push({ title: typeof screen.name === 'string' ? screen.name : '', pages })
+    const group = groups.find((one) => one.title === title)
+    if (group) group.pages.push(page)
+    else groups.push({ title, pages: [page] })
   }
   return groups
 }
+
+/** The list of one team's settings, under the team's name. */
+export const buildTeamGroups = ({ name, prefix }: { name: string; prefix: string }): SettingsGroup[] => [{
+  title: name,
+  pages: Object.entries(teamSettingsPages).map(([id, page]) => ({ id, ...page, href: teamSettingsHref(prefix, id as TeamSettingsPageId) })),
+}]
+
+/** What people look for in Settings and what stands in the app, if the window has it. */
+export const buildOutside = (offered: readonly Built[]): OutsideEntry[] =>
+  outside.filter(({ screen }) => offered.some(({ address }) => address === screen))
 
 /** The entry of the list that is marked while this page is open: its own, or that of the page
     that it stands behind. */
@@ -152,72 +103,53 @@ export function entryFor(groups: readonly SettingsGroup[], current: string): str
   return groups.flatMap(({ pages }) => pages).find(({ href }) => href === current)?.behind?.href ?? current
 }
 
-/** Finds pages and settings matching all typed words, direct name matches first. */
-export function findSettings(groups: readonly SettingsGroup[], query: string): SettingHit[] {
+/** Finds pages and settings matching all typed words, direct name matches first. `app`: what
+    stands in the app, from `buildOutside`. */
+export function findSettings(groups: readonly SettingsGroup[], query: string, app: readonly OutsideEntry[] = []): SettingHit[] {
   const needle = normalize(query)
   if (needle === '') return []
   const words = needle.split(' ')
   const ranked: { rank: number; order: number; hit: SettingHit }[] = []
-  let order = 0
-
+  const rankOf = (name: string, way: string, own: string, all: string) =>
+    !matches(all, words) ? undefined
+      : normalize(name).startsWith(needle) ? 0
+        : matches(name, words) ? 1
+          : matches(way, words) ? 2
+            : matches(own, words) ? 3
+              : 4
+  const add = (rank: number | undefined, hit: SettingHit) => {
+    if (rank !== undefined) ranked.push({ rank, order: ranked.length, hit })
+  }
   for (const group of groups) {
     for (const page of group.pages) {
       const pageOwn = [page.name, ...(page.words ?? [])].join(' ')
-      const pageAll = [pageOwn, group.title].join(' ')
-      if (matches(pageAll, words)) {
-        const rank = normalize(page.name).startsWith(needle)
-          ? 0
-          : matches(page.name, words)
-            ? 1
-            : matches(pageOwn, words)
-              ? 3
-              : 4
-        ranked.push({
-          rank,
-          order: order++,
-          hit: { key: `page:${page.href}`, kind: 'page', name: page.name, way: page.behind ? `${group.title}, ${page.behind.name}` : group.title, href: page.href },
-        })
-      }
-
-      for (const setting of page.settings ?? []) {
-        const way =
-          setting.way !== undefined
-            ? `${page.name}, ${setting.way}`
-            : group.title !== '' && group.title !== page.name
-              ? `${group.title}, ${page.name}`
-              : page.name
-        const settingOwn = [setting.name, setting.way ?? '', ...(setting.words ?? [])].join(' ')
-        const settingAll = [settingOwn, page.name, ...(page.words ?? []), group.title].join(' ')
-        if (!matches(settingAll, words)) continue
-        const rank = normalize(setting.name).startsWith(needle)
-          ? 0
-          : matches(setting.name, words)
-            ? 1
-            : matches(setting.way ?? '', words)
-              ? 2
-              : matches(settingOwn, words)
-                ? 3
-                : 4
-        ranked.push({
-          rank,
-          order: order++,
-          hit: {
-            key: `setting:${page.href}#${setting.id}`,
-            kind: 'setting',
-            name: setting.name,
-            way,
-            href: page.href,
-            settingId: setting.id,
-            ...(setting.choices !== undefined && { choices: setting.choices }),
-            ...(setting.focusLabel !== undefined && { focusLabel: setting.focusLabel }),
-            ...(setting.ifMissing !== undefined && { ifMissing: setting.ifMissing }),
-          },
+      add(rankOf(page.name, '', pageOwn, `${pageOwn} ${group.title}`),
+        { key: `page:${page.href}`, kind: 'page', name: page.name, way: page.behind ? page.behind.name : group.title, href: page.href })
+      for (const { id, name, section, words: others = [] } of page.settings ?? []) {
+        const own = [name, section ?? '', ...others].join(' ')
+        add(rankOf(name, section ?? '', own, [own, pageOwn, group.title].join(' ')), {
+          key: `setting:${id}`, kind: 'setting', name, href: page.href, settingId: id, choices: choicesFor(id),
+          way: section === undefined || section === name ? page.name : `${page.name}, ${section}`,
         })
       }
     }
   }
-
+  for (const { id, name, section, screen, words: others = [] } of app) {
+    const own = [name, section ?? '', ...others].join(' ')
+    add(rankOf(name, '', own, own), {
+      key: `app:${id}`, kind: 'app', name, href: screen, way: `${section === undefined ? '' : `${section} · `}Opens in the app`,
+      ...(section !== undefined && { settingId: id, choices: choicesFor(id) }),
+    })
+  }
   return ranked.sort((a, b) => a.rank - b.rank || a.order - b.order).map(({ hit }) => hit)
+}
+
+const choicesFor = (id: string) => `?${new URLSearchParams({ setting: id }).toString()}`
+
+/** What the window looks for on the page of a setting. */
+export function targetOf(id: string): SettingTarget | undefined {
+  const setting: SettingEntry | undefined = settingById(id) ?? teamSettingById(id) ?? projectSettings.find((one) => one.id === id)
+  return setting && { id, name: setting.name, focusLabel: setting.focusLabel, ifMissing: setting.ifMissing }
 }
 
 /** Validates a `ReturnPlace` stored in the current history entry's state. */
@@ -409,7 +341,7 @@ export function focusSetting(
   const wanted = plain(target.focusLabel ?? target.name)
   if (wanted === '') return false
 
-  // 1. Sections / regions / lists whose aria-label matches (all Preferences Setting rows and Backups/Hooks sections).
+  // 1. Sections / regions / lists whose aria-label matches (each row and section).
   for (const el of container.querySelectorAll<HTMLElement>('section[aria-label], ul[aria-label], div[aria-label]')) {
     if (plain(el.getAttribute('aria-label') ?? '') === wanted) return focus(el)
   }

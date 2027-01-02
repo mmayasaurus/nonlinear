@@ -53,7 +53,7 @@ test('each says what it belongs to, and where it is written on', () => {
   // The fields of a form are one draft, and nobody reads them as they are kept.
   expect(said(draft('crew', 'api key', '{"companyId":"other","customName":"My service","address":""}'))).toMatchObject([{ title: 'A new API key', words: 'My service' }])
   expect(said({ ...draft('crew', 'model 4', '{"more":"--gpu-share 80"}'), from: 'model-a' })).toEqual([
-    { title: 'Model settings', words: 'model-a', at: { screen: '/crew/:page?', parts: { page: 'models' } } },
+    { title: 'Model settings', words: 'model-a', at: { screen: '/settings/:page?', parts: { page: 'models' } } },
   ])
   // Of what was picked there the name says enough.
   expect(said(draft('crew', 'agent 3 teams', 'only TST'), draft('crew', 'agent 3 name', 'agent-x'))).toMatchObject([{ title: 'A change to agent-a', words: 'agent-x' }])
@@ -120,9 +120,9 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     draft('add-team', 'name', 'Website'),
     draft('add-team', 'prefix', 'WEB'),
   )).toEqual([
-    { title: 'A new status in Test', words: 'Blocked', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'statuses' } } },
-    { title: 'A new label in Test', words: 'Small', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'labels' } } },
-    { title: 'Another name for the group Size in Test', words: 'Fit', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'labels' } } },
+    { title: 'A new status in Test', words: 'Blocked', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'issue-fields' }, choices: { setting: 'team-statuses' } } },
+    { title: 'A new label in Test', words: 'Small', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'issue-fields' }, choices: { setting: 'team-labels' } } },
+    { title: 'Another name for the group Size in Test', words: 'Fit', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'issue-fields' }, choices: { setting: 'team-labels' } } },
     { title: 'A new team', words: 'Website\nWEB', at: { screen: '/teams/new' } },
   ])
 
@@ -143,9 +143,9 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
   // Statuses, labels, and notices keep their own place; drafts a page can't show keep Copy it.
   const withLabel = { ...known, labels: [{ id: 4, team: 'TST', group: null, name: 'Bug', color: null, pick_one: false }] }
   expect(keptThings([draft('status-1', 'name', 'Ready'), draft('status-99', 'name', 'Old'), draft('label-4', 'name', 'Fault'), draft('label-99', 'name', 'Gone')]).map((thing) => saidOf(thing, withLabel, begins))).toEqual([
-    { title: 'The name of Status todo', words: 'Ready', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'statuses' } } },
+    { title: 'The name of Status todo', words: 'Ready', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'issue-fields' }, choices: { setting: 'team-statuses' } } },
     { title: 'The name of a status', words: 'Old', isGone: true },
-    { title: 'The name of Bug', words: 'Fault', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'labels' } } },
+    { title: 'The name of Bug', words: 'Fault', at: { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'issue-fields' }, choices: { setting: 'team-labels' } } },
     { title: 'The name of a label', words: 'Gone', isGone: true },
   ])
 
@@ -180,7 +180,7 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     ['Next', { screen: '/team/:team/issues', parts: { team: 'TST' } }],
     ['Later', { screen: '/project/:project/:page?', parts: { project: 7, page: 'issues' } }],
     ['Open', { screen: '/view/:view', parts: { view: '2' } }],
-    ['Size', { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'fields' } }],
+    ['Size', { screen: '/team/:team/settings/:page?', parts: { team: 'TST', page: 'issue-fields' }, choices: { setting: 'team-fields' } }],
   ])
 
   // Chat drafts group message text with waiting file picks (without exposing blob hashes) and lead to their own chat.
@@ -192,8 +192,8 @@ test('each destination keeps the draft’s page and scope, and leaves Copy it wh
     { words: 'Look here\na.rs, lines 1 to 2', isGone: true },
   ])
   expect(said(draft('rule-new', 'words', 'Be brief'), draft('rule-4', 'words', 'Be kind'))).toEqual([
-    { title: 'A new rule for agents', words: 'Be brief', at: { screen: '/crew/:page?', parts: { page: 'rules' } } },
-    { title: 'Changes to a rule for agents', words: 'Be kind', at: { screen: '/crew/:page?', parts: { page: 'rules' } } },
+    { title: 'A new rule for agents', words: 'Be brief', at: { screen: '/settings/:page?', parts: { page: 'rules' } } },
+    { title: 'Changes to a rule for agents', words: 'Be kind', at: { screen: '/settings/:page?', parts: { page: 'rules' } } },
   ])
   expect(said(draft('TST-1', 'code quotes', quote))[0]).toMatchObject({
     words: 'a.rs, lines 1 to 2', at: { screen: '/rooms', choices: { room: 'TST-1' } },

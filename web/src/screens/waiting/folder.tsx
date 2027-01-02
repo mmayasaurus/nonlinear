@@ -10,7 +10,6 @@ import { Refused } from '../../parts/refused.tsx'
 import { bringIntoSight } from '../../parts/scrolled.ts'
 import type { AskView } from '../../wire/AskView.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
-import { crewPages } from '../crew/settings-search.ts'
 import { Opened } from '../panes/panes.tsx'
 import type { FromStore } from '../panes/store.ts'
 import { AsNamed, FolderFacts } from '../said/folder-name.tsx'
@@ -123,8 +122,8 @@ export function FolderAsk(props: FolderAskProps) {
         {foldersHref === undefined
           ? `You can ${can} while this question is under “Closed”.`
           : isOpen
-            ? 'You can change your answer at any time, under Crew and accounts.'
-            : `You can ${can} here at any time. To see all folders and past answers, open Crew and accounts, choose ${crewPages.crew}, then press “Manage folders…”.`}
+            ? 'You can change your answer at any time in Settings > Permissions > Folders that name an agent.'
+            : `You can ${can} here at any time. All folders and past answers are in Settings > Permissions > Folders that name an agent.`}
       </p>
     </Opened>
   )

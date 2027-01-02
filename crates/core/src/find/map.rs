@@ -13,7 +13,7 @@ impl Store {
             let settings = super::settings(conn)?;
             if !settings.enabled || !settings.map {
                 return Err(CoreError::Invalid(
-                    "The page map is off. The owner can turn it on in Preferences under Finding."
+                    "The page map is off. The owner can turn it on in Settings under Search."
                         .into(),
                 ));
             }

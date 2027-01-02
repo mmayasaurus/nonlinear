@@ -649,7 +649,7 @@ pub(crate) fn failed_for(non: &str, error: ClientError, command: &Command) -> Fa
             (None, Command::SignOn { .. } | Command::SignOff) => format!("{non} whoami"),
             (None, Command::Ask { .. }) => format!("{non} ask list"),
             (_, Command::Pause { .. } | Command::Resume { .. }) => {
-                "Crew and accounts in the app".into()
+                "Crew in the app".into()
             }
             _ => format!("{non} search WORDS, using words from your original request"),
         };

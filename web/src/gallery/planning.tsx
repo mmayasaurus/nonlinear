@@ -9,9 +9,7 @@ import { CycleOver, type CycleOverProps as OverProps } from '../screens/cycles/o
 import { Roadmap } from '../screens/initiatives/roadmap.tsx'
 import { usualView, type View } from '../screens/issues/view.ts'
 import type { PlannedProject, Scope } from '../screens/planning/made-of.ts'
-import { Field } from '../parts/field.tsx'
 import { PageHead } from '../parts/page-head.tsx'
-import { SettingsLine } from '../parts/settings.tsx'
 import { EstimatePick, TooBig } from '../screens/estimates/size.tsx'
 import { PlanFacts } from '../screens/issue/plan-facts.tsx'
 import { Issues } from '../screens/issues/issues.tsx'
@@ -22,7 +20,7 @@ import type { RunningVote } from '../wire/RunningVote.ts'
 import type { VoteResult } from '../wire/VoteResult.ts'
 import { ComeBack } from '../screens/repeats/come-back.tsx'
 import { Repeats, type RepeatsProps } from '../screens/repeats/repeats.tsx'
-import { TeamGeneral, TeamPlanning, type TeamPlanningProps } from '../screens/team/planning.tsx'
+import { TeamPlanning, type TeamPlanningProps } from '../screens/team/planning.tsx'
 import { VoteOver } from '../screens/votes/over.tsx'
 import { VoteRuns } from '../screens/votes/running.tsx'
 import { Overview } from '../screens/project/overview.tsx'
@@ -431,17 +429,14 @@ function SizedList() {
 
 const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, starts_on: null, due_on: null }, steps: [], all: 0, begun: 0, done: 0 }
 
-const teamTabs = ['General', 'Statuses', 'Labels', 'Proof', 'GitHub'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` }))
-
-type TeamGiven = Pick<TeamPlanningProps, 'triage' | 'estimates' | 'cycles' | 'more'> & { off?: string | null | undefined }
+type TeamGiven = Pick<TeamPlanningProps, 'triage' | 'estimates' | 'cycles'> & { off?: string | null | undefined }
 const team: TeamGiven = {
   triage: { on: true, agents_wait: true, sorted_by: null },
   estimates: fibonacci,
   cycles: { on: true, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false },
-  more: { templates: { count: 6, for_agents: 1, href: '#templates' }, rules: { count: 4, turned_off: 1, href: '#rules' }, repeats: { count: 4, href: '#recurring' }, claim: { quiet_minutes: 30, href: '#claim' }, trash: { href: '#trash' } },
 }
 
-/** The first page of a team's settings. Its name and its letters are here already, and only stand around it. */
+/** "Planning" in a team's settings. */
 function OneTeam(first: Partial<TeamGiven>) {
   const [{ off: isOff, ...given }, change] = useOthers<TeamGiven>({ ...team, off, ...first })
   const away = isOff ?? undefined
@@ -451,11 +446,8 @@ function OneTeam(first: Partial<TeamGiven>) {
   }
   return (
     <div className="screen"><div className="screen-inside">
-      <PageHead title="Settings of Test" tabs={teamTabs} page="general" />
-      <TeamGeneral label="Settings of Test">
-        <SettingsLine name="Name"><div><Field label="Name" hideLabel look="medium" width={300} defaultValue="Test" /></div></SettingsLine>
-        <TeamPlanning {...given} crew={crew} off={away} onTriage={save('triage')} onEstimates={save('estimates')} onCycles={save('cycles')} />
-      </TeamGeneral>
+      <PageHead title="Planning" />
+      <TeamPlanning {...given} crew={crew} off={away} onTriage={save('triage')} onEstimates={save('estimates')} onCycles={save('cycles')} />
     </div></div>
   )
 }
@@ -468,7 +460,6 @@ function OneRepeats(first: Partial<Pick<RepeatsProps, 'repeats' | 'templates'>>)
       {...given}
       {...{ today, off }}
       team={{ name: 'Test' }}
-      tabs={teamTabs}
       onLook={(repeat, day) => {
         called('onLook', JSON.stringify(repeat.every), repeat.each, day)
         // Made up. Only the core knows the calendar.
@@ -544,7 +535,7 @@ const states: Record<string, () => ReactNode> = {
   VoteApart: () => <Sized result={apart} />,
   VoteFew: () => <Sized result={{ too_few: { said: [{ who: 'agent-a', size: 3, why: '' }], of: 3 } }} />,
   TeamPlanning: () => <OneTeam />,
-  TeamPlanningOff: () => <OneTeam triage={{ on: false, agents_wait: false, sorted_by: null }} estimates={{ ...fibonacci, scale: 'off' }} cycles={{ on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false }} more={{ rules: { count: 1, turned_off: 0, href: '#rules' } }} />,
+  TeamPlanningOff: () => <OneTeam triage={{ on: false, agents_wait: false, sorted_by: null }} estimates={{ ...fibonacci, scale: 'off' }} cycles={{ on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false }} />,
   Recurring: () => <OneRepeats />,
   RecurringNone: () => <OneRepeats repeats={[]} />,
   RecurringNew: () => <OneComeBack />,

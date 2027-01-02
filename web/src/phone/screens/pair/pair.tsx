@@ -44,7 +44,7 @@ export function Scan({ sees, isRefused, problem, paste, onPhoto }: ScanProps) {
         <video ref={show} className="scan-sees" autoPlay muted playsInline aria-hidden="true" />
         <div className="scan-says">
           <h1>Scan the code on your Mac</h1>
-          <p>On your Mac, open Preferences, then Phones, then Add a phone.</p>
+          <p>On your Mac, open Settings, then Phones and other devices, then Add a phone.</p>
         </div>
         <div className="scan-frame" aria-hidden="true"><span /><span /><span /><span /></div>
       </div>

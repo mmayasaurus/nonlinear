@@ -22,6 +22,7 @@ import { inPicker, modelOf } from '../chats/words.ts'
 import { keyPickerSection } from '../keys/chat-keys.ts'
 import { PriceHeading, PriceNote } from '../keys/model-price.tsx'
 import { formatLimit, formatMoney } from '../keys/money.ts'
+import { Section, Setting } from '../settings/section.tsx'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { placeAfterDrop } from './kinds.ts'
 import type { ProofProps } from './proof.tsx'
@@ -46,13 +47,16 @@ function remaining(row: KeyRow) {
 const byModel = ({ name, place }: ModelView): Reviewer => ({ model: { name, place } })
 const first: ReviewRule = { project: null, on: false, count: 1, order: [], take_next: true }
 
-export function ReviewSettings({ team, ofTeam, off, edit, pulls }: Pick<ProofProps, 'team' | 'ofTeam' | 'off' | 'edit'> & { pulls: React.ReactNode }) {
+/** `at`: the project whose reviews somebody wants to see. */
+export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofProps, 'team' | 'ofTeam' | 'off' | 'edit'> & { at?: number | undefined }) {
   const { projects } = useBasics()
-  const [scope, choose] = useState(0)
+  const [scope, choose] = useState(at)
   const project = scope || null
   const rules = team.reviewers?.rules ?? []
   const own = rules.find((one) => one.project === project)
-  const rule = own ?? rules.find((one) => one.project === null) ?? first
+  const ofAll = rules.find((one) => one.project === null) ?? first
+  const rule = own ?? ofAll
+  const inherited = `Default · ${ofAll.on ? 'On' : 'Off'}, from ${team.name}`
   const missing = rules.flatMap(({ project: id }) => id !== null && ofTeam && !ofTeam.some((one) => one.id === id)
     ? [{ id, name: projects.find((one) => one.id === id)?.name ?? `Project ${String(id)}`, note: 'No longer on this team' }] : [])
   const gone = missing.some((one) => one.id === project)
@@ -66,22 +70,19 @@ export function ReviewSettings({ team, ofTeam, off, edit, pulls }: Pick<ProofPro
   }
   const heading = 'Review before pull requests'
   return (
-    <>
-      {!rule.on && pulls}
-      <section className="before-pulls" aria-label={heading}>
-        <div className="review-line">
-          <h2>{heading}</h2>
-          <Picker label="Review settings for" none="Whole team" caret value={scope} onChange={choose}
-            choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project settings' : 'Team settings' })), ...missing]} />
-          {!gone && <Switch label={heading} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>}
-        </div>
-        {project !== null && (own ? <WhileHere returnTo={(area) => area.querySelector('button')}>
-          <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : 'Use team settings'}</Button>
-        </WhileHere>
-          : <p>This project uses the team’s settings until you change them here.</p>)}
-        {rule.on && !gone && <List key={scope} rule={rule} set={set} off={off} />}
-      </section>
-    </>
+    <Section name={heading} setting="team-review-first" end={
+      <Picker label="Review settings for" none="Whole team" caret side="bottom end" value={scope} onChange={choose}
+        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Its own settings' : inherited })), ...missing]} />
+    }>
+      {!gone && <Setting name="Require a review before opening a pull request" hint="Each review uses the reviewer’s AI plan or API key.">
+        <Switch label={heading} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
+      </Setting>}
+      {project !== null && (own ? <WhileHere className="before-pulls" returnTo={(area) => area.querySelector('button, [role=switch]')}>
+        <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : inherited}</Button>
+      </WhileHere>
+        : <p className="before-pulls">{inherited}. Change it here to give this project its own settings.</p>)}
+      {rule.on && !gone && <div className="before-pulls"><List key={scope} rule={rule} set={set} off={off} /></div>}
+    </Section>
   )
 }
 
@@ -148,7 +149,6 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
         <Segments label="Number of reviews" off={off} value={custom === undefined ? String(count) : 'other'}
           choices={[...[1, 2, 3, ...(count > 3 ? [count] : [])].map((n) => ({ id: String(n), name: String(n) })), { id: 'other', name: 'Custom…' }]}
           onChange={(id) => { if (id === 'other') type(''); else { type(undefined); set({ count: Number(id) }) } }} />
-        <span>Reviews can use your AI plan or a paid key.</span>
       </div>
       {custom !== undefined && <WhileHere returnTo={(area) => area.querySelector<HTMLElement>('.segment[data-selected]')}>
         <div data-keeps-escape="" onKeyDown={(event) => {
@@ -184,10 +184,10 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
         })}
       </GridList>}</LongList></WhileHere> : <p>No reviewers yet. Add a reviewer or you’ll need to skip the review for each commit.</p>}
       <div className="review-line">
-        <Switch label="Ask the next reviewer if one is unavailable" isSelected={rule.take_next} off={off} onChange={(take_next) => { set({ take_next }) }} />
+        <Switch label="Use the next available reviewer" isSelected={rule.take_next} off={off} onChange={(take_next) => { set({ take_next }) }} />
         <Button ref={add} icon="plus" off={off} onPress={() => { open(order.length) }}>Add reviewer…</Button>
       </div>
-      <p>Reviewers are asked in order. They can’t edit the change. The writer can’t review it.</p>
+      <p>Reviewers are asked in order. They can read the change, issue and requirements. They can’t edit the change. The agent that wrote it can’t review it.</p>
       {at !== undefined && <Dialog title={at === editing?.before.length ? 'Add reviewer' : 'Change reviewer'} isOpen width={602} onClose={() => { open() }}
         actions={<><Button onPress={() => { open() }}>Cancel</Button>
           <Button look="primary" off={off} isDisabled={!canAdd} onPress={() => {
@@ -213,7 +213,7 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
           {selected?.detail}
           {stale && <p role="alert">The reviewer list changed. Close this dialog and choose again.</p>}
           {!stale && selected && !canAdd && <p>This reviewer is already on the list.</p>}
-          <p>Reviewers receive the change, the issue and its requirements. If you add a paid reviewer, you’ll pay for reviews up to the key’s spending limits.</p>
+          <p>Reviewers receive the change, the issue and its requirements. A paid reviewer can spend up to the API key’s limit.</p>
         </div>
       </Dialog>}
       {keyDialog}

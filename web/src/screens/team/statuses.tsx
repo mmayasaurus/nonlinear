@@ -8,6 +8,7 @@ import { Dialog } from '../../parts/dialog.tsx'
 import { letGoOfNo, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
+import { TextLink } from '../../parts/link.tsx'
 import { Opens } from '../../parts/numbers.tsx'
 import { isOnItsWay } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
@@ -19,6 +20,8 @@ import type { TeamView } from '../../wire/TeamView.ts'
 import { useStillSays } from '../panes/still-says.ts'
 import { aboutOf, type FromStore } from '../panes/store.ts'
 import { counted } from '../said/said.ts'
+import { Section } from '../settings/section.tsx'
+import { teamSettingsHref } from '../settings/table.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import { hasToShow, meansOf, newKinds, placeAfterDrop } from './kinds.ts'
 import { isBeingSaved, NameInPlace } from './name-in-place.tsx'
@@ -76,9 +79,8 @@ export function Statuses(props: StatusesProps) {
     },
   })
   return (
-    <div className="settings" data-place="team-statuses">
-      <div>
-        <p className="settings-intro">Issues move through these statuses from top to bottom. Renaming or reordering them preserves their behavior.</p>
+    <>
+      <Section name="Statuses" setting="team-statuses" place="team-statuses" bare note="Issues move through these statuses from top to bottom. Renaming or reordering them preserves their behavior.">
         <div className="team-list" ref={list}>
           <GridList
             {...moving}
@@ -96,9 +98,9 @@ export function Statuses(props: StatusesProps) {
           </div>
         </div>
         <p className="settings-foot">To do, In progress, Needs a check and Done are always shown. Without them an issue would have nowhere to go.</p>
-      </div>
+      </Section>
       {isAdding && <Adding {...props} onClose={() => { setAdding(false) }} />}
-    </div>
+    </>
   )
 }
 
@@ -107,6 +109,8 @@ function Row({ onIssues, team, status, issues, off, edit, useField, useUnsaved }
   const writing = useField({ status: id }, 'name', name)
   const isSaving = isBeingSaved(useUnsaved({ status: id }))
   const [isOpen, setOpen] = useState(false)
+  const triages = team.statuses.filter((one) => one.kind === 'triage')
+  const triage = (triages.find((one) => !one.hidden) ?? triages[0])?.id
   return (
     <GridListItem id={id} textValue={name} className="team-line">
       <MoveGrip name={name} className="team-grip" />
@@ -119,7 +123,10 @@ function Row({ onIssues, team, status, issues, off, edit, useField, useUnsaved }
         <Opens label={`${counted(issues, 'issue')} with ${name}: show the issues`} onPress={() => { onIssues(status) }}>{counted(issues, 'issue')}</Opens>
       )}</span>
       <span className="team-line-shown">
-        {hasToShow(status, team.statuses) ? 'Always shown' : (
+        {hasToShow(status, team.statuses) ? 'Always shown' : id === triage ? (
+          // Its one switch is in Planning.
+          <TextLink href={teamSettingsHref(team.prefix, 'planning', { setting: 'team-triage' })}>{hidden ? 'Off' : 'On'}<span className="unseen">. Change Triage in Planning</span></TextLink>
+        ) : (
           <Switch
             label={`${name} is shown`}
             isSelected={!hidden}

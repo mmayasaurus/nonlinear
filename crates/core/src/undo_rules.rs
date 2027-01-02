@@ -498,10 +498,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
 
 const CLOSED: &str = "Closing a notice can't be undone.";
 const NEW: &str = "You can't undo creating an item. Move it to Trash instead.";
-const ACCOUNT: &str = "You can’t undo adding an account. Remove it in \"AI accounts\" instead.";
+const ACCOUNT: &str = "You can’t undo adding an account. Remove it in Settings > AI accounts instead.";
 const GONE_ACCOUNT: &str = "Removing an account can't be undone.";
-const HOOKS: &str = "You can't undo changes to another program’s settings here. Add or remove \
-                     hooks in Crew and accounts.";
+const HOOKS: &str = "You can't undo changes to another program’s settings here. Change \
+                     activity updates in Settings > AI accounts.";
 pub(crate) const IMPORTED: &str =
     "An import can't be undone. Check the original and make another copy.";
 const SETTING: &str = "Undo doesn't apply to settings. Choose the previous value again.";

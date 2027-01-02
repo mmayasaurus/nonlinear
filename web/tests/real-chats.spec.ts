@@ -255,7 +255,7 @@ test('renaming, moving to trash with undo, and reopening after reload work end t
 
 test('two windows share a long chat reminder and keep one line per crossing', async ({ nonlinear, openWindow }) => {
   await installStandInModel(nonlinear)
-  const prefs = await openWindow({ causes: BROKEN_OFF, path: '/preferences/chats' })
+  const prefs = await openWindow({ causes: BROKEN_OFF, path: '/settings/chats' })
   const at = prefs.getByRole('textbox', { name: 'Context used', exact: true })
   await expect(at).toHaveValue('80')
   await button(prefs, /Measure by/).click()
@@ -300,13 +300,13 @@ test('the chat names the account and stops before using paid credits', async ({ 
   await expect(page.getByText('reply', { exact: true })).toBeVisible()
   await expect(page.locator('.chat-foot')).toContainText('Codex · 5 hours · 64% left')
   await button(page, /^Model: model-1/).click()
-  const context = page.getByRole('region', { name: 'Memory and rules' })
+  const context = page.getByRole('region', { name: 'Memory and rule files' })
   await expect(context).toContainText('Not in Nonlinear yet')
   await expect(context).toContainText('Memories stay off until you turn them on in Codex.')
   const memory = context.getByRole('button', { name: / Memory$/ })
   await expect(memory).toHaveAccessibleName('Default from all agents · Off Memory')
   await memory.click()
-  await expect(page.getByRole('option', { name: 'As in its own app' })).toHaveCount(0)
+  await expect(page.getByRole('option', { name: 'Use the AI program’s settings' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Read only' }).click()
   await expect(memory).toHaveAccessibleName('Read only Memory')
   await expect(context.getByRole('button', { name: / Rule files$/ })).toHaveAccessibleName('Default from all agents · Off Rule files')
@@ -582,16 +582,16 @@ test('a conversation beside a page keeps both drafts and the saved Chats arrange
 test('the owner can cancel a start and put a model away without losing it', async ({ nonlinear, openWindow }) => {
   const { modelId } = await installStandInModel(nonlinear)
   await nonlinear.call({ window: { chats: { mac_stop: { model: modelId } } } })
-  const page = await openWindow({ path: '/crew/models' })
+  const page = await openWindow({ path: '/settings/models' })
   await button(page, 'Start').click()
   await button(page, 'Not now').click()
   await expect(button(page, 'Start')).toBeVisible()
-  const more = page.getByRole('list', { name: 'On this Mac' }).getByRole('button', { name: 'More options', exact: true })
+  const more = page.getByRole('list', { name: 'On this Mac' }).getByRole('button', { name: 'Model settings…', exact: true })
   const options = page.getByRole('textbox', { name: 'Other Splash options' })
   await more.click()
   await options.fill('--gpu-share 80')
   await button(page, 'Close').click()
-  for (const leave of ['Escape', 'Your own models']) {
+  for (const leave of ['Escape', 'Local models']) {
     // The button comes back under a pointer that rests, and takes no press until that moves.
     await page.mouse.move(3, 3)
     await button(page, 'Continue editing').click()
@@ -600,7 +600,7 @@ test('the owner can cancel a start and put a model away without losing it', asyn
     else await button(page, leave).click()
   }
   await button(page, 'Continue editing').click()
-  await button(page, 'Back to the usual').click()
+  await button(page, 'Reset to starting values').click()
   await button(page, 'Close').click()
   await more.click()
   await expect(options).toHaveValue('')
@@ -610,8 +610,8 @@ test('the owner can cancel a start and put a model away without losing it', asyn
   await expect(options).toHaveValue('--gpu-share 80')
   await expect(button(page, 'Save')).toBeDisabled()
   await button(page, 'Close').click()
-  await button(page, 'Put away').click()
-  await button(page, 'Bring back').click()
+  await button(page, 'Hide model').click()
+  await button(page, 'Show model').click()
   await expect(button(page, 'Start')).toBeVisible()
   await button(page, 'Add a model').click()
   await expect(button(page, 'Choose model file…')).toBeVisible()
@@ -650,8 +650,8 @@ test('only a chosen copy appears in Chats and its words stay read-only', async (
 
 test('a time limit only applies to chats begun here if the owner chooses that too', async ({ openWindow }) => {
   // Reloading closes the stream and can interrupt the refresh after saving.
-  const page = await openWindow({ path: '/crew/conversations', causes: [/^failed: \/v1\/(changes|call)$/] })
-  const include = page.getByRole('checkbox', { name: 'Also chats that began here' })
+  const page = await openWindow({ path: '/settings/chats', causes: [/^failed: \/v1\/(changes|call)$/] })
+  const include = page.getByRole('checkbox', { name: 'Include chats started in Nonlinear' })
   await expect(include).not.toBeChecked()
   await button(page, /For good/).click()
   await page.getByRole('option', { name: 'Another number of days' }).click()
@@ -716,12 +716,11 @@ test('Tab crosses the chat strip without activating the pane that owns it', asyn
 
 test('automatic refresh previews one handoff in two windows and continues in place', async ({ nonlinear, openWindow }) => {
   nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
-  const prefs = await openWindow({ path: '/preferences/chats' })
+  const prefs = await openWindow({ path: '/settings/chats' })
   const choice = prefs.getByRole('radiogroup', { name: 'When a conversation gets long' })
   const automatic = choice.getByRole('radio', { name: 'Refresh context automatically', exact: true })
   await automatic.click()
   await expect(automatic).toBeChecked()
-  await button(prefs, /More options/).click()
   const preview = prefs.getByRole('switch', { name: 'Show me the handoff first' })
   await preview.press('Space')
   await expect(preview).toBeChecked()

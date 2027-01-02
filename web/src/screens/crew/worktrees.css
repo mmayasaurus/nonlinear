@@ -17,14 +17,6 @@
       }
     }
 
-    .worktree-quiet {
-      display: grid;
-      justify-items: start;
-      gap: 8px;
-      padding-block: 12px;
-      border-top: 1px solid var(--line);
-    }
-
     section > h2 {
       display: flex;
       align-items: center;

@@ -11,7 +11,7 @@ import type { ChatRow } from '../../wire/ChatRow.ts'
 import { OwnTime, readOwnTime } from '../crew/own-time.tsx'
 import { focusSetting } from '../shell/settings-find.ts'
 import { useWords } from '../shell/router.tsx'
-import { addressOf } from '../shell/screen.ts'
+import { settingsHref } from '../settings/table.ts'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -36,7 +36,7 @@ export const permissionChoices = [
 ] as const
 const mode = (value: JsonValue): keyof typeof names => typeof value === 'number' ? value > clockNow() ? 'go' : 'ask' : value === 'go' || value === 'risky' ? value : 'ask'
 const message = 'Permissions changed.'
-const defaultLabel = (value: JsonValue, source: string) => `${names[mode(value)]} (default from ${source})`
+const defaultLabel = (value: JsonValue, source: string) => `Default · ${names[mode(value)]}, from ${source}`
 
 function ProjectChoices({ project, ais, off, mark }: { project: ProjectView; ais: string[]; off: string | undefined; mark?: boolean }) {
   const { name, color, id } = project
@@ -80,8 +80,8 @@ function ByAI({ ais, off }: { ais: string[]; off: string | undefined }) {
     <Group name="By AI" count={custom.length} unit="AI">{ais.map((name) => <PermissionLine key={name} level={{ ai: name }} name={name} off={off} />)}</Group>
     <p>These permissions apply to each AI across all your accounts.</p>
     <div className="context-setting">
-      <span>When a project and an AI don’t match</span>
-      <Picker label="When a project and an AI don’t match" look="plain" caret width={290} none="Use the stricter one"
+      <span>When project and AI permissions differ</span>
+      <Picker label="When project and AI permissions differ" look="plain" caret width={290} none="Use the stricter one"
         off={off ?? setting.off} value={value} onOpenChange={setting.onOpenChange} onChange={setting.change}
         choices={[{ id: 'strict', name: 'Use the stricter one' }, { id: 'project', name: 'Use the project’s setting' }, { id: 'ai', name: 'Use the AI’s setting' }]} />
     </div>
@@ -135,13 +135,14 @@ export function ProjectPermission({ project }: { project: ProjectView }) {
   return <ProjectChoices project={project} ais={ais} off={off} />
 }
 
-function Group({ name, children, count, unit }: { name: string; children: ReactNode; count?: number; unit?: string }) {
-  return <section className="permission-group"><header><h3>{name}</h3>
-    {!!count && <span>{String(count)} {unit}{count === 1 ? ' overrides' : 's override'} the default</span>}
+function Group({ name, children, count, unit, setting }: { name: string; children: ReactNode; count?: number; unit?: string; setting?: string }) {
+  return <section className="permission-group" data-setting={setting} tabIndex={-1}><header><h3>{name}</h3>
+    {!!count && <span>{String(count)} {unit}{count === 1 ? ' uses its own settings' : 's use their own settings'}</span>}
   </header><div>{children}</div></section>
 }
 
-export function Permissions() {
+/** Settings, Permissions. `folders`: the last part, "Folders that name an agent". */
+export function Permissions({ folders }: { folders?: ReactNode }) {
   const [open, show] = useState(false)
   const { projects, teams, crew } = useBasics()
   const prefs = usePreferences()
@@ -157,15 +158,12 @@ export function Permissions() {
   const { ais, showByAI, off } = useAIs()
   const [group] = useWords('group')
   const panel = useRef<HTMLDivElement>(null)
-  const options = useRef<HTMLDetailsElement>(null)
   const focused = useRef('')
   useEffect(() => {
     if (!group) focused.current = ''
     if (!group || focused.current === group || !panel.current || off === 'Loading…') return
-    if (options.current && /^(team|agent)\./.test(group)) options.current.open = true
-    const id = group === 'ai' ? 'by-ai' : base + group
-    if (focusSetting(panel.current, { id, name: '' })) focused.current = group
-  }, [group, off, showByAI])
+    if (focusSetting(panel.current, { id: base + group, name: '' })) focused.current = group
+  }, [group, off])
   const all = base + 'all'
   // Trash retains revoked settings for recovery. Match the server’s live snapshot.
   const exceptions = { project: new Set<number>(), team: new Set<number>(), agent: new Set<number>() }
@@ -196,29 +194,29 @@ export function Permissions() {
   return (
     <div className="prefs">
       <PreferencesHead on="permissions" />
-      <PreferencesColumn label="Preferences, Permissions" place="permissions">
-        <div className="permissions" ref={panel} data-setting="permissions">
+      <PreferencesColumn label="Settings, Permissions" place="permissions">
+        <div className="permissions" ref={panel}>
           <div className="context-setting">
             <h2>What agents can do without asking</h2>
             <Button off={off ?? apply.off ?? loading ?? (count === 0 ? 'There are no exceptions to replace.' : undefined)}
               onPress={() => { apply.change(raw, saved) }}>Apply to all…</Button>
           </div>
-          {off && <p role="status">Project permissions · {off}</p>}
+          {off && <p role="status">Permissions · {off}</p>}
           <Refused what="Permissions unchanged.">{apply.refused ?? setting.refused}</Refused>
-          <Choices label="All chats" look="steps" choices={permissionChoices} value={mode(raw)} off={off ?? setting.off}
-            onChange={(next) => { if (next === 'go') show(true); else setting.change(next, raw) }} />
+          <div data-setting="permissions"><Choices label="All chats" look="steps" choices={permissionChoices} value={mode(raw)} off={off ?? setting.off}
+            onChange={(next) => { if (next === 'go') show(true); else setting.change(next, raw) }} /></div>
           <Duration value={raw} open={() => { show(true) }} off={off} />
-          {open && <PermissionChoice scope={all} title="What your agents can do" raw={raw} close={() => { show(false) }} />}
-          <p>Go ahead is also called Bypass permissions or Full Access.</p>
+          {open && <PermissionChoice scope={all} title="Permissions for all chats" raw={raw} close={() => { show(false) }} />}
+          <p>Some AI programs call Go ahead “Bypass permissions” or “Full Access.”</p>
           <p>Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after Go ahead ends. It can also read files outside the folder. It always asks for extra access.</p>
           {showByAI && <ByAI ais={ais} off={off} />}
-          {projects.length > 0 && <Group name="Projects" count={exceptions.project.size} unit="project">
+          {projects.length > 0 && <Group name="Projects" setting="permission-projects" count={exceptions.project.size} unit="project">
             <LongList label="Projects" rows={projects} {...list('project')}>{(shown) => shown.map((project) => (
               <ProjectChoices key={project.id} project={project} ais={ais} off={off} mark />
             ))}</LongList>
           </Group>}
           <Refused what="Couldn’t load chats.">{problem}</Refused>
-          <Group name="Chats" count={overrides.length} unit="chat">
+          <Group name="Chats" setting="permission-chats" count={overrides.length} unit="chat">
             {!!answer?.chats.length && <LongList label="Chats" rows={answer.chats} keep={({ id }) => overrides.includes(id)} onMore={more}
             {...(answer.total !== undefined && { total: answer.total })}>{(shown) => shown.map((row) => {
             const agent = prefs.get(`chat-context.agent.${String(row.id)}`) ?? row.lead_crew
@@ -226,20 +224,18 @@ export function Permissions() {
               level={{ chat: row.id, ai: row.ai, agent: typeof agent === 'number' && agent > 0 ? agent : undefined, project: row.work?.project }} />
           })}</LongList>}
           </Group>
-          <details ref={options}>
-            <summary>More options <span>By team or by agent</span></summary>
-            <Group name="Teams">
-              <LongList label="Teams" rows={teams} {...list('team')}>{(shown) => shown.map(({ id, name }) => (
-                <PermissionLine key={id} name={name} level={{ team: id }} off={off} />
-              ))}</LongList>
-            </Group>
-            {crew.length > 0 && <Group name="Agents">
-              <LongList label="Agents" rows={crew} {...list('agent')}>{(shown) => shown.map(({ id, name }) => (
-                <PermissionLine key={id} name={name} level={{ agent: id }} off={off} />
-              ))}</LongList>
-            </Group>}
-          </details>
+          {teams.length > 0 && <Group name="Teams" setting="permission-teams" count={exceptions.team.size} unit="team">
+            <LongList label="Teams" rows={teams} {...list('team')}>{(shown) => shown.map(({ id, name }) => (
+              <PermissionLine key={id} name={name} level={{ team: id }} off={off} />
+            ))}</LongList>
+          </Group>}
+          {crew.length > 0 && <Group name="Agents" setting="permission-agents" count={exceptions.agent.size} unit="agent">
+            <LongList label="Agents" rows={crew} {...list('agent')}>{(shown) => shown.map(({ id, name }) => (
+              <PermissionLine key={id} name={name} level={{ agent: id }} off={off} />
+            ))}</LongList>
+          </Group>}
         </div>
+        {folders && <div className="permission-folders">{folders}</div>}
       </PreferencesColumn>
     </div>
   )
@@ -332,12 +328,12 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
     else setting.change(value, before, close)
   }
   return (
-    <Dialog isOpen stays={setting.isSaving} onClose={cancel} width={448} title={all ? 'What your agents can do' : title}
+    <Dialog isOpen stays={setting.isSaving} onClose={cancel} width={448} title={all ? 'Permissions for all chats' : title}
       actions={<><Button off={setting.off} onPress={cancel}>Cancel</Button><Button look="primary" off={setting.off ?? invalid} onPress={save}>{keep ? 'Keep' : selected === 'go' ? 'Turn on' : 'Done'}</Button></>}>
       <div className="permissions" inert={setting.isSaving}>
         {chat && <Segments label="Applies to" choices={[{ id: 'here', name: 'This chat' }, { id: 'all', name: 'All chats' }]}
           value={all ? 'all' : 'here'} onChange={(id) => { setAll(id === 'all') }} />}
-        <Choices label="Permissions" hideLabel look="steps" choices={permissionChoices.map((one) => one.id === 'go' ? { ...one, note: 'Also called Bypass permissions or Full Access.' } : one)} value={selected} onChange={all ? chooseAll : chooseHere} />
+        <Choices label="Permissions" hideLabel look="steps" choices={permissionChoices.map((one) => one.id === 'go' ? { ...one, note: 'Some AI programs call this “Bypass permissions” or “Full Access.”' } : one)} value={selected} onChange={all ? chooseAll : chooseHere} />
         {selected === 'go' && <>
           <Segments<Length> label="Duration" choices={[
             ...deadline === undefined ? [] : [{ id: 'keep' as const, name: deadline <= now ? 'Go ahead ended' : 'Until ' + when(deadline, now, dayAt(deadline) === dayAt(now) ? 'time' : 'at') }],
@@ -357,7 +353,7 @@ function PermissionChoice({ scope, title, raw, parent, chat, close }: {
             : !own && parent ? <p><Words>{defaultLabel(inherited, parent.source)}</Words></p>
               : <p>All chats · {names[mode(opened.all)]}</p>}
           {!all && own && <Button look="text" off={setting.off} onPress={() => { setting.change('above', before, close) }}>Use default · {names[mode(inherited)]}</Button>}
-          <Button look="text" href={addressOf('/preferences/:page?', { page: 'permissions' }) + group}>{group ? 'Show the default in Permissions' : 'Show all permissions'}</Button>
+          <Button look="text" href={settingsHref('permissions') + group}>{group ? 'Show the default in Permissions' : 'Show all permissions'}</Button>
         </>}
         <Refused what="Permissions unchanged.">{setting.refused}</Refused>
       </div>
@@ -376,9 +372,9 @@ function useChatPermission(row: ChatRow) {
 export function ChatPermissionDialog({ row, close }: { row: ChatRow; close: () => void }) {
   const { key, raw, name, parent, blocked } = useChatPermission(row)
   if (blocked) return <Dialog title="Permissions" isOpen close="Close" onClose={close} width={448}>
-    <p>{names.ask} ({blocked}). {blocked === 'retired agent' ? 'In chat settings, choose another agent under “Use settings from”.' : 'Restore the project to change permissions.'}</p>
+    <p>{names.ask} ({blocked}). {blocked === 'retired agent' ? 'In chat settings, choose another agent under “Use this agent’s settings”.' : 'Restore the project to change permissions.'}</p>
   </Dialog>
-  return <PermissionChoice scope={key} title={name ? `What ${name} can do` : 'What your agent can do'} raw={raw} parent={parent} chat close={close} />
+  return <PermissionChoice scope={key} title={name ? `Permissions for ${name}` : 'Permissions'} raw={raw} parent={parent} chat close={close} />
 }
 
 export function ChatPermission({ row, open, notice }: { row: ChatRow; open: () => void; notice?: ReturnTo }) {
@@ -393,7 +389,7 @@ export function ChatPermission({ row, open, notice }: { row: ChatRow; open: () =
   if (notice) return expired && <Goes returnTo={notice}><div className="chat-ask">
     <strong>Go ahead ended</strong><span>{names.ask}{work.source && <> · <Words>{work.source}</Words></>}</span>
     {own ? <Button size="snug" off={setting.off} onPress={() => { setting.change('above', raw) }}>Use default</Button>
-      : <Button size="snug" href={addressOf('/preferences/:page?', { page: 'permissions' })}>Permissions</Button>}
+      : <Button size="snug" href={settingsHref('permissions')}>Permissions</Button>}
     <Refused what="Permissions unchanged.">{setting.refused}</Refused>
   </div></Goes>
   const elsewhere = !go && own && mode(parent?.raw ?? null) === 'go'

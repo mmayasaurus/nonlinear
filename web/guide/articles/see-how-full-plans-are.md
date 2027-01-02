@@ -22,5 +22,5 @@ Check how much capacity remains on each AI plan before starting more work, and o
 
 - Press the `button:i` next to **Tokens** for definitions of **Read again**, **Nobody in the crew**, and **Not counted**.
 - Press `button:Stop counting` anytime to turn token counting off; what was already counted stays and reappears if you turn it back on.
-- Compact plan-limit lines also appear under each account on `screen:/crew/accounts`.
-- If an account runs on a paid key instead of a plan, there is no limit bar to show—press `button:Sign in with your plan` to open `screen:/crew/accounts` and switch it.
+- Compact plan-limit lines also appear under each account on `screen:/settings/accounts`.
+- If an account runs on a paid key instead of a plan, there is no limit bar to show—press `button:Sign in with your plan` to open `screen:/settings/accounts` and switch it.

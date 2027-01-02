@@ -166,7 +166,7 @@ export function keyNeedsSecret(row: Pick<KeyRow, 'settings'>): boolean {
 }
 
 export const serviceFormNames: Readonly<Record<ServiceForm, string>> = {
-  chat: 'Chat Completions',
+  chat: 'OpenAI Chat Completions',
   responses: 'Responses',
   messages: 'Messages',
 }
@@ -175,7 +175,7 @@ export const hostChoiceInfo: Readonly<Record<WhichHosts, { name: string; note: s
   no_training: { name: 'Only hosts that don’t train', note: 'Used for all chats and projects.' },
   public_projects: { name: 'Any host for public projects', note: 'Plain chats still stay private.' },
   any: { name: 'Any host', note: 'Some hosts may train on what you send.' },
-  keep_nothing: { name: 'Only zero-retention hosts', note: 'Nothing you send is kept. Fewer models may fit.' },
+  keep_nothing: { name: 'Only hosts that keep none of your data', note: 'Nothing you send is kept. Fewer models may fit.' },
 }
 
 export interface ChatSpendSummary {

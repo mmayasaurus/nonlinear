@@ -1,7 +1,7 @@
 ---
 title: Chats
 chapter: Working with agents
-screens: [/chats, /chat/:chat, /crew/models, /crew/conversations, /preferences/chats]
+screens: [/chats, /chat/:chat, /settings/models, /settings/chats]
 related: [chat-messages, chat-suggestions, ai-accounts]
 words: [context used, handoff, reminder, conversation, models, bring in, keep conversations, llama.cpp, Ollama, LM Studio, prompt, streaming, side by side, tabs, sidebar, quote, code]
 files: [web/src/screens/chats/fill.tsx, crates/core/src/fill.rs, web/src/screens/chats/live.tsx, web/src/screens/crew/own-models.tsx, web/src/screens/chats/bring-in.tsx, web/src/screens/chats/keep.tsx, web/src/screens/chats/many.tsx, web/src/screens/chats/chat.tsx, web/src/screens/chats/write.tsx, web/src/screens/chats/said.tsx, web/src/parts/side-tabs/live-chat-sidebar.tsx, crates/wire/src/chats.rs, crates/server/src/chats.rs]
@@ -15,11 +15,11 @@ Open `screen:/chats` from the sidebar, `key:chats` or `key:command`. Choose a mo
 ## Good to know
 
 - Nonlinear asks programs to answer without tools. In the trial app, you can choose **Work in a project** and set [Permissions](guide:permissions).
-- Nonlinear reminds you when context is 80% full. In `screen:/preferences/chats`, adjust **Remind me** or choose **Do nothing** or **Refresh context automatically**.
+- Nonlinear reminds you when context is 80% full. In `screen:/settings/chats`, adjust **Remind me** or choose **Do nothing** or **Refresh context automatically**.
 - To refresh now, click the percentage or token count below the message box, then **Refresh context…**. The agent writes a handoff without tools. Review or correct it and choose **Refresh context now**. You keep the same chat and permissions. Refreshing never extends **Go ahead**.
-- In `screen:/crew/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
+- In `screen:/settings/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
 - `button:Bring in conversations…` copies files or pasted text without changing originals. Choose `button:Go on from here…` to start a draft.
-- Set a time limit in `screen:/crew/conversations`. Preview what moves to [Trash](guide:trash), optionally including chats begun here.
+- Under **Chat history** in `screen:/settings/chats`, choose how long to keep imported chats. Preview what moves to [Trash](guide:trash), optionally including chats started in Nonlinear.
 - Pick a model on the start screen or choose `button:New chat` or `button:Every model…`. If your program doesn’t support chats, check prices and spending limits before choosing **Connect with an API key**.
 - Click the model name to adjust effort, change instructions or switch models. After a failed reply, try `button:Go on with another model…` if available.
 - Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Continue` or `button:Ask again`.

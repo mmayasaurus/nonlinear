@@ -74,6 +74,7 @@ const all = [
       { words: 'Search everything', does: [{ id: 'search', area: 'anywhere', keys: ['/'] }] },
       // While somebody types, this is the field's own: it takes back what was typed.
       { words: 'Undo last change', does: [{ id: 'undo', area: 'anywhere', keys: ['⌘Z'] }] },
+      { words: 'Settings', does: [{ id: 'settings', area: 'anywhere', keys: ['⌘,'], typing: true }] },
       { words: 'Show shortcuts', does: [{ id: 'shortcuts', area: 'anywhere', keys: ['?'] }] },
       { words: 'Show or hide the main sidebar', does: [{ id: 'main-sidebar', area: 'anywhere', keys: ['⌃⌘S'], typing: true }] },
       { words: 'Open guide for this screen', does: [{ id: 'guide', area: 'anywhere', keys: ['⌘?'], typing: true }] },
@@ -90,7 +91,7 @@ const all = [
       { words: 'All issues', does: [{ id: 'all', area: 'go', keys: ['A'] }] },
       { words: 'Projects', does: [{ id: 'projects', area: 'go', keys: ['P'] }] },
       { words: 'Chats', does: [{ id: 'chats', area: 'go', keys: ['H'] }] },
-      { words: 'Crew and accounts', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
+      { words: 'Crew', does: [{ id: 'crew', area: 'go', keys: ['C'] }] },
     ],
   },
   {
@@ -194,9 +195,10 @@ export const keyGroups = groups.filter(({ waits }) => !waits)
 const bindings = groups.flatMap(({ lines }) => lines.flatMap(({ does }) => does))
 
 /** These are the Mac's, the menu's of the app or the web view's. None may become ours. ⌘Z and
-    ⌘A are in that menu too, for texts. They are ours only where nobody types. */
+    ⌘A are in that menu too, for texts. They are ours only where nobody types. ⌘, is in it as well, and
+     leads to Settings there and here. */
 export const taken: readonly string[] = [
-  '⌘Q', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘,', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
+  '⌘Q', '⌘H', '⌥⌘H', '⌘M', '⌘C', '⌘X', '⌘V', '⇧⌘Z', '⌘`', '⌘Tab', '⌘Space', '⌃⌘F', '⌃⌘Space',
   '⌘N', '⌘O', '⌘G', '⌘R', '⌘L', '⌘[', '⌘]', '⌘+', '⌘-', '⌘0', '⌘.',
 ]
 
@@ -331,11 +333,11 @@ export function capsFor(id: Does): string[] {
 /** The key that sends in a specific field. */
 export type SendKey = 'command' | 'enter'
 
-/** Preference value for "Send with" in Preferences, General. `usual`: ⌘Enter in comments,
+/** The value of "Send with" in Settings, General. `usual`: ⌘Enter in comments,
     replies, answers and verdict send-backs, Enter in rooms and chats. */
 export type SendWith = 'usual' | SendKey
 
-/** Preference key for "Send with" in Preferences, General. */
+/** The key of "Send with" in Settings, General. */
 export const SEND_WITH_PREF = 'send_with'
 
 export const isSendWith = (value: unknown): value is SendWith => value === 'usual' || value === 'command' || value === 'enter'

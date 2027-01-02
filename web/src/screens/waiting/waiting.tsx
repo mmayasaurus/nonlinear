@@ -80,7 +80,7 @@ export interface WaitingProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
   player?: (file: AttachmentView, issue: IssueView) => ReactNode
   /** Behind the issue of a check: "with pull request 27, which is merged". */
   pull?: (issue: string) => string | undefined
-  /** Where the page "Names in folders" is. Without it nothing leads there. */
+  /** Where "Folders that name an agent" is. Without it nothing leads there. */
   foldersHref?: string | undefined
   /** Where "Go to the board" leads while nothing waits. Without it there is no such button. */
   boardHref?: string | undefined

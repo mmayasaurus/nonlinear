@@ -514,7 +514,7 @@ pub(crate) fn describe(side: &Value) -> String {
         return format!("When a conversation gets long · {who} · {choice}");
     }
     let choice = match value.as_str().unwrap_or(fallback) {
-        "app" => "As in its own app",
+        "app" => "Use the AI program’s settings",
         "read" => "Read only",
         "off" => "Off",
         "always" => "Always",
@@ -523,9 +523,9 @@ pub(crate) fn describe(side: &Value) -> String {
         _ => "Default",
     };
     let kind = if *mode == "work" {
-        "Work in a project"
+        "Project chats"
     } else {
-        "Just talk"
+        "Chats without a project"
     };
     format!("{label} · {kind} · {who} · {choice}")
 }

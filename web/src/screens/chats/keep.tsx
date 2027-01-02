@@ -3,10 +3,10 @@ import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import { SettingsLine } from '../../parts/settings.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
-import { CrewScreen } from '../crew/head.tsx'
+import { Section } from '../settings/section.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Goes } from './keeps-focus.tsx'
@@ -61,16 +61,22 @@ export function KeepConversations() {
   useEffect(() => {
     if (trash.refused) checkAgain()
   }, [trash.refused])
-  return <CrewScreen page="conversations" isLoading={current === undefined && unavailable === undefined}>
-    <Settings label="On this Mac" place="keep-conversations"
-      intro="Choose how long to keep copies you marked for a time limit. Original files and conversations you brought in for good stay as they are."
-      foot={<>
+  return <Section name="Chat history" bare
+    end={<Button ref={refreshButton} look="text" onPress={refresh} isDisabled={trash.isSaving}>Refresh</Button>}
+    note="Choose how long to keep temporary copies of imported chats. Original files and chats you kept for good stay as they are.">
+    <ul className="settings-list" aria-label="Chat history" aria-busy={(current === undefined && unavailable === undefined) || undefined}>
+      {current && <><SettingsLine name="How long to keep conversations" action={<span data-setting="keep-conversations"><Picker look="field" none="Choose…" label="Keep conversations" value={chosen} choices={times} onChange={(value) => { trash.changed(); setChoice(value) }} off={off} /></span>} />
+      {chosen === 'custom' && <SettingsLine name="Days" action={<Field label="Days" hideLabel value={number} onChange={(value) => { trash.changed(); setCustom(value) }}
+        error={invalid ? 'Enter a whole number of days, at least one.' : undefined} off={off} />} />}
+      <SettingsLine name="Include chats started in Nonlinear" action={<Tick label="Include chats started in Nonlinear" hideLabel isSelected={include} onChange={(value) => { trash.changed(); setAlso(value) }} off={off} />} />
+      </>}
+    </ul>
+    <div className="settings-foot">
         <Refused what="Couldn’t check the conversations.">{refreshError ?? problem ?? unavailable}</Refused>
         <Refused what="Couldn’t save how long to keep conversations.">{trash.refused}</Refused>
         {seen && !invalid && <p role="status">{counted(seen.count, 'conversation')} {seen.count === 1 ? 'uses' : 'use'} {sizeInWords(seen.bytes)} of text. {seen.due.length} would move to Trash.</p>}
         {seen?.paused && <p role="status">This time limit was restored. Nothing moves until you confirm it.</p>}
         <p>Nonlinear checks every day. Project lead chats and chats with drafts, waiting messages or linked canvases stay here. You can restore a chat from Trash.</p>
-        <Button ref={refreshButton} look="quiet" onPress={refresh} isDisabled={trash.isSaving}>Refresh</Button>
         {!invalid && current && seen && current.revision === seen.revision && (changed || seen.paused || seen.due.length > 0) &&
           <Goes returnTo={() => refreshButton.current}><Button look="primary" off={off} isPending={trash.isSaving} onPress={() => {
             trash.send({ window: { chats: { keep_conversations: { seen } } } }, (events) => {
@@ -80,12 +86,6 @@ export function KeepConversations() {
               setCustom(undefined)
             })
           }}>{seen.due.length > 0 ? 'Save and move ' + String(seen.due.length) + ' to Trash' : 'Save'}</Button></Goes>}
-      </>}>
-      {current && <><SettingsLine name="How long to keep conversations" action={<span data-setting="keep-conversations"><Picker look="field" none="Choose…" label="Keep conversations" value={chosen} choices={times} onChange={(value) => { trash.changed(); setChoice(value) }} off={off} /></span>} />
-      {chosen === 'custom' && <SettingsLine name="Days" action={<Field label="Days" hideLabel value={number} onChange={(value) => { trash.changed(); setCustom(value) }}
-        error={invalid ? 'Enter a whole number of days, at least one.' : undefined} off={off} />} />}
-      <SettingsLine name="Also chats that began here" action={<Tick label="Also chats that began here" hideLabel isSelected={include} onChange={(value) => { trash.changed(); setAlso(value) }} off={off} />} />
-      </>}
-    </Settings>
-  </CrewScreen>
+    </div>
+  </Section>
 }

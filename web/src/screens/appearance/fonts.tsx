@@ -13,6 +13,8 @@ import { Chosen, Menu, MenuItem } from '../../parts/menu.tsx'
 import { useOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
 import { codeFonts, fonts } from '../../theme/fonts.ts'
+import { More, Section, Setting } from '../settings/section.tsx'
+import { foldedIn } from '../settings/table.ts'
 import type { FontRef, Job, OwnFont, WholeLook } from '../yours/made-of.ts'
 import { Rename } from '../yours/rename.tsx'
 import { problemOf } from './font-file.ts'
@@ -52,12 +54,11 @@ export interface FontsProps {
   onOneFont: () => void
   onName?: ((id: number, name: string) => void) | undefined
   onTrash?: ((font: OwnFont) => void) | undefined
-  isSmall: boolean
   off?: string | undefined
 }
 
 /** A font for the whole app, and another one for each part that is to have its own. */
-export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFont, onName, onTrash, isSmall, off }: FontsProps) {
+export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFont, onName, onTrash, off }: FontsProps) {
   const [job, setJob] = useState<Job>('app')
   const [isOpen, setOpen] = useState(false)
   const list = useRef<HTMLDivElement>(null)
@@ -86,19 +87,17 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
     ...(one === 'app' ? fonts.filter(({ id }) => id === 'mac').map(({ id, name }) => ({ id, name, family: 'var(--stack-mac)', isAfter: true })) : []),
     ...own.map((font) => ({ id: idOf({ own: font.id }), name: font.name, family: stackOf({ own: font.id }, own, 'var(--font-app)') ?? '', isMine: true, isAfter: true })),
   ]
-  const listFor = (one: Job, close?: () => void) => (
+  const listFor = (one: Job, close: () => void) => (
     <FontList
       ref={list}
       title={`Font for ${forJob[one]}`}
       choices={choicesFor(one)}
       value={chosenFor(one)}
       off={off}
-      autoFocus={close !== undefined}
       onChange={(id) => {
         choose(one, id)
-        close?.()
+        close()
       }}
-      onLeave={() => button.current?.focus()}
     />
   )
   const opener = (one: Job) => {
@@ -106,14 +105,12 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
     return (
       <Opener
         label={`Font for ${forJob[one]}: ${its?.name ?? ''}`}
-        state={isSmall ? { 'aria-expanded': one === job && isOpen } : { 'aria-current': one === job || undefined }}
+        isOpen={one === job && isOpen}
         off={off}
         onPress={(at) => {
           button.current = at
           setJob(one)
-          if (isSmall) setOpen(true)
-          // The list is beside it. The keys go on there.
-          else requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus())
+          setOpen(true)
         }}
       >
         <span style={its?.family === undefined ? undefined : { fontFamily: its.family }} data-same={chosenFor(one) === SAME || undefined}>
@@ -123,73 +120,58 @@ export function Fonts({ look, onLook, own, onAddFont, isAdding, refused, onOneFo
     )
   }
   const isChanged = parts.some(({ job: one }) => look.fonts[one] !== undefined)
-  const add = (words: string, icon: 'plus' | undefined, isQuiet = false) => (
-    <AddFont words={words} icon={icon} isQuiet={isQuiet} isAdding={isAdding} off={off} onFiles={adding.take} />
+  const add = (words: string, icon: 'plus' | undefined) => (
+    <AddFont words={words} icon={icon} isAdding={isAdding} off={off} onFiles={adding.take} />
   )
   const whole = useRef<HTMLDivElement>(null)
   const bad = adding.bad.length > 0 && <Bad key={adding.bad.map(({ file }) => file).join(' ')} files={adding.bad} again={add(adding.bad.length > 1 ? 'Choose other files…' : 'Choose another file…', undefined)} />
   return (
     <div className="looks-fonts">
-      <div className="looks-fonts-main">
-        <div ref={whole} data-setting="font" className="looks-whole-app">
-          <span className="looks-aa" aria-hidden="true">Aa</span>
-          <span>
-            <strong>Whole app</strong>
-            <span className="looks-quiet">{chosenFor('app') === fonts[0].id ? 'Designed for readability. Compare 0 and O, or 1 and l.' : 'Applies wherever you haven’t chosen a different font below.'}</span>
-          </span>
-          {opener('app')}
+      <Section name="Fonts">
+        <div ref={whole}>
+          <Setting id="font" name="Whole app" hint={chosenFor('app') === fonts[0].id ? 'Designed for readability. Compare 0 and O, or 1 and l.' : 'Applies wherever you haven’t chosen a different font below.'}>
+            {opener('app')}
+          </Setting>
         </div>
-        <h2>Fonts by area</h2>
-        <p className="looks-quiet">Each area uses the app font unless you choose another.</p>
-        <ul className="looks-parts" aria-label="Fonts by area">
-          {parts.map(({ job: one, name, words }) => (
-            <li key={one}>
-              <strong>{name}</strong>
-              <span className="looks-part-words" data-job={one}>{words}</span>
-              {opener(one)}
-            </li>
-          ))}
-        </ul>
-        <div className="looks-fonts-foot">
-          <Button
-            look="quiet"
-            icon="undo"
-            isDisabled={!isChanged}
-            off={off}
-            onPress={() => {
-              // It turns itself off. The one font that is left is chosen up there.
-              whole.current?.querySelector('button')?.focus()
-              onOneFont()
-            }}
-          >
-            Use one font everywhere
-          </Button>
-          {isSmall && add('Add a font file…', 'plus', true)}
-        </div>
-        {isSmall && bad}
-        {own.length > 0 && onName && onTrash && <Mine own={own} onName={onName} onTrash={onTrash} off={off} />}
-      </div>
-      {isSmall ? (
-        <Popup label={`Font for ${forJob[job]}`} anchor={button} isOpen={isOpen} onOpenChange={setOpen} side="bottom end" width={300} returnTo={() => button.current}>
-          {(close) => listFor(job, close)}
-        </Popup>
-      ) : (
-        <div className="looks-fonts-side">
-          <div className="pop looks-list-here">{listFor(job)}</div>
-          {job === 'code' ? (
-            <CodeSample />
-          ) : (
-            <>
-              {bad || (
-                <Drop isDisabled={off !== undefined || isAdding} onFiles={adding.take}>
-                  {add('Add a font file…', 'plus')}
-                </Drop>
-              )}
-              {bad ? <p className="looks-quiet looks-small">Only add fonts you may use.{!adding.someWent && ' Nothing has changed.'}</p> : <Together />}
-            </>
-          )}
-        </div>
+        <More count={parts.length} about="Headings, sidebar, lists, docs, buttons, code" holds={foldedIn('appearance', 'Fonts')}>
+          <ul className="looks-parts" aria-label="Fonts by area" data-setting="fonts-by-area">
+            {parts.map(({ job: one, name, words }) => (
+              <li key={one}>
+                <strong>{name}</strong>
+                <span className="looks-part-words" data-job={one}>{words}</span>
+                {opener(one)}
+              </li>
+            ))}
+          </ul>
+          <div className="looks-fonts-foot">
+            <Button
+              look="quiet"
+              icon="undo"
+              isDisabled={!isChanged}
+              off={off}
+              onPress={() => {
+                // It turns itself off. The one font that is left is chosen up there.
+                whole.current?.querySelector('button')?.focus()
+                onOneFont()
+              }}
+            >
+              Use one font everywhere
+            </Button>
+          </div>
+          <div className="looks-samples"><Together /><CodeSample /></div>
+        </More>
+      </Section>
+      {bad}
+      {!bad && (
+        <Drop isDisabled={off !== undefined || isAdding} onFiles={adding.take}>
+          {add('Add a font file…', 'plus')}
+        </Drop>
       )}
+      {bad && <p className="looks-quiet looks-small">Only add fonts you may use.{!adding.someWent && ' Nothing has changed.'}</p>}
+      {own.length > 0 && onName && onTrash && <Mine own={own} onName={onName} onTrash={onTrash} off={off} />}
+      <Popup label={`Font for ${forJob[job]}`} anchor={button} isOpen={isOpen} onOpenChange={setOpen} side="bottom end" width={300} returnTo={() => button.current}>
+        {(close) => listFor(job, close)}
+      </Popup>
       <p role="status" className="unseen">{isAdding ? 'Adding font…' : ''}</p>
     </div>
   )
@@ -256,14 +238,11 @@ interface FontListProps {
   choices: readonly Choice[]
   value: string
   onChange: (id: string) => void
-  /** Esc. */
-  onLeave: () => void
-  autoFocus: boolean
   off: string | undefined
 }
 
 /** The fonts to choose from, each in its own letters. */
-function FontList({ ref, title, choices, value, onChange, onLeave, autoFocus, off }: FontListProps) {
+function FontList({ ref, title, choices, value, onChange, off }: FontListProps) {
   const { isOff, whileOff, describedBy, why } = useOff(off)
   const firstAfter = choices.find(({ isAfter }) => isAfter)?.id
   return (
@@ -271,9 +250,6 @@ function FontList({ ref, title, choices, value, onChange, onLeave, autoFocus, of
       ref={ref}
       className="looks-font-list"
       {...whileOff}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && !autoFocus) onLeave()
-      }}
     >
       <p className="pop-head" aria-hidden="true"><Words>{title}</Words></p>
       <ListBox
@@ -285,7 +261,7 @@ function FontList({ ref, title, choices, value, onChange, onLeave, autoFocus, of
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[value]}
-        autoFocus={autoFocus}
+        autoFocus
         escapeKeyBehavior="none"
         onSelectionChange={(keys) => {
           const [now] = keys === 'all' ? [] : [...keys]
@@ -313,14 +289,14 @@ function FontList({ ref, title, choices, value, onChange, onLeave, autoFocus, of
 
 interface OpenerProps {
   label: string
-  /** It opens a list, or it says which part the list beside it is about. */
-  state: { 'aria-expanded': boolean } | { 'aria-current': true | undefined }
+  /** Its list is open. */
+  isOpen: boolean
   onPress: (at: HTMLButtonElement) => void
   off: string | undefined
   children: ReactNode
 }
 
-function Opener({ label, state, onPress, off, children }: OpenerProps) {
+function Opener({ label, isOpen, onPress, off, children }: OpenerProps) {
   const at = useRef<HTMLButtonElement>(null)
   const { isOff, whileOff, describedBy, why } = useOff(off)
   return (
@@ -330,7 +306,7 @@ function Opener({ label, state, onPress, off, children }: OpenerProps) {
         {...whileOff}
         className="looks-opener"
         aria-label={label}
-        {...state}
+        aria-expanded={isOpen}
         isPending={isOff}
         {...(describedBy !== undefined && { 'aria-describedby': describedBy })}
         onPress={() => {
@@ -345,7 +321,7 @@ function Opener({ label, state, onPress, off, children }: OpenerProps) {
   )
 }
 
-function AddFont({ words, icon, isQuiet, isAdding, off, onFiles }: { words: string; icon: 'plus' | undefined; isQuiet: boolean; isAdding: boolean; off: string | undefined; onFiles: Takes }) {
+function AddFont({ words, icon, isAdding, off, onFiles }: { words: string; icon: 'plus' | undefined; isAdding: boolean; off: string | undefined; onFiles: Takes }) {
   return (
     <FileTrigger
       acceptedFileTypes={['.ttf', '.otf']}
@@ -354,7 +330,7 @@ function AddFont({ words, icon, isQuiet, isAdding, off, onFiles }: { words: stri
         onFiles([...(files ?? [])])
       }}
     >
-      <Button look={isQuiet ? 'quiet' : 'secondary'} isPending={isAdding} off={off} {...(icon && { icon })}>{words}</Button>
+      <Button isPending={isAdding} off={off} {...(icon && { icon })}>{words}</Button>
     </FileTrigger>
   )
 }

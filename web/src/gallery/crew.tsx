@@ -13,10 +13,10 @@ import { AccountsPage } from '../screens/crew/accounts-page.tsx'
 import { AgentForm, type AgentFormProps, type ChangedMeanwhile } from '../screens/crew/agent-form.tsx'
 import { AgentRetire } from '../screens/crew/agent-retire.tsx'
 import { AgentSignOn } from '../screens/crew/agent-sign-on.tsx'
-import { SampleCrewContext } from './crew-context.tsx'
 import { agentLine, lineOrNext } from '../screens/crew/crew-page.tsx'
 import { WhoIsThere } from '../screens/crew/who-is-there.tsx'
 import { HooksChange } from '../screens/crew/hooks-change.tsx'
+import { CrewScreen } from '../screens/crew/head.tsx'
 import { HooksPage } from '../screens/crew/hooks-page.tsx'
 import type { CrewLinks, HookAnswer } from '../screens/crew/types.ts'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
@@ -119,7 +119,7 @@ function useMadeUpDrafts(): Drafting {
   }
 }
 
-/** "Crew and accounts" with made-up agents: `gallery.html?only=crew#crew/1`, `#accounts`,
+/** "Crew", and the AI part of Settings, with made-up agents: `gallery.html?only=crew#crew/1`, `#accounts`,
     `#hooks`, and `#strips` for the strip alone. More of what can be so: `&paid=1` (Codex runs
     on a paid key), `&paidfirst=1` (and stands first), `&noplan=1` (no account has a plan),
     `&unknown=1` (Codex doesn't say), `&missing=1` (Antigravity isn't on this Mac),
@@ -378,7 +378,6 @@ function Window({ place }: { place: string }) {
   return (
     <Frame>
         <WhoIsThere
-          contextSettings={<SampleCrewContext />}
           {...crew}
           onMove={(agents, target, done) => {
             setCrew(({ members, retired }) => ({
@@ -405,7 +404,6 @@ function Window({ place }: { place: string }) {
           onRetire={(one) => { setOpen({ what: 'retire', crew: one, returnTo: lineOrNext(one.id) }) }}
           onBringBack={back}
           bringingBack={bringingBack}
-          folders={{ ask: true, folders: 5, waiting: 1, href: '/gallery.html?only=CrewFolders' }}
         />
         {open?.what === 'form' && !open.crew && (
           <OwnServer key="new">
@@ -733,7 +731,7 @@ function Hooks({ off }: { off: string | undefined }) {
   const close = () => { setOpen(null) }
   return (
     <>
-      <HooksPage
+      <CrewScreen page="accounts"><div className="settings" data-place="hooks"><div><HooksPage
         places={places}
         off={off}
         onAdd={(place) => { ask('add', place) }}
@@ -742,7 +740,7 @@ function Hooks({ off }: { off: string | undefined }) {
           did('look again', id)
           setPlaces((now) => now.map((one) => (one.id === id ? { ...one, trouble: null } : one)))
         }}
-      />
+      /></div></div></CrewScreen>
       {open && (
         <OwnServer key={open.place.id}>
           {({ isSaving, refused, send, drop }) => (

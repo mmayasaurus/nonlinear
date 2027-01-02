@@ -8,16 +8,13 @@ import { TextLink } from '../../parts/link.tsx'
 import { LongList, PageRows } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
-import { WaitHours } from '../team/wait-hours.tsx'
 import { useAnswer, useBasics, useStore } from '../../store/hooks.tsx'
 import type { Stay } from '../../wire/Stay.ts'
 import type { Worktree } from '../../wire/Worktree.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { Problem } from '../panes/sending.tsx'
 import { counted, sizeInWords } from '../said/said.ts'
 import { addressOf } from '../shell/screen.ts'
-import { setWorkRepo, useGitChange, useGitWork } from '../team/git-work.ts'
-import { MoreOptions } from '../team/step.tsx'
+import { gitSettingsHref } from '../team/git-work.ts'
 import { CrewScreen } from './head.tsx'
 import { askAgain, useAskedOnReturn } from './live-asks.ts'
 import './worktrees.css'
@@ -25,16 +22,16 @@ import './worktrees.css'
 const worktrees = { window: 'worktrees' } as const
 
 const groups = [
-  { name: 'Can go', icon: 'check', color: 'done' },
-  { name: 'Stays', icon: 'pause', color: 'check' },
-  { name: 'Can’t tell', icon: 'help', color: 'mut' },
+  { name: 'Can be removed', icon: 'check', color: 'done' },
+  { name: 'Keep', icon: 'pause', color: 'check' },
+  { name: 'Couldn’t verify', icon: 'help', color: 'mut' },
 ] as const
 
 type Shown = Omit<Worktree, 'seal'>
 
 function groupOf({ verdict }: Shown) {
-  if (verdict === 'can_go') return 'Can go'
-  return verdict.stays.some((why) => typeof why === 'object' && 'cant_tell' in why) ? 'Can’t tell' : 'Stays'
+  if (verdict === 'can_go') return 'Can be removed'
+  return verdict.stays.some((why) => typeof why === 'object' && 'cant_tell' in why) ? 'Couldn’t verify' : 'Keep'
 }
 
 export function LiveWorktrees() {
@@ -45,7 +42,7 @@ export function LiveWorktrees() {
   return (
     <WorktreesPage answer={answer} problem={problem} check={() => { askAgain(store, worktrees) }}>
       {repos.length > 0 && <LongList label="Repositories" rows={repos}>
-        {(shown) => shown.map((repo) => <div key={repo} data-key={repo}><QuietFor name={repo} /></div>)}
+        {(shown) => shown.map((repo) => <div key={repo} data-key={repo}><Repository name={repo} /></div>)}
       </LongList>}
     </WorktreesPage>
   )
@@ -63,13 +60,13 @@ export function WorktreesPage({ answer, problem, check, children }: {
   const now = useClock((time) => time)
   const current = answer?.map((row): Shown => {
     if (row.verdict !== 'can_go' || row.valid_until === undefined || now <= row.valid_until) return row
-    return { ...row, verdict: { stays: [{ cant_tell: 'GitHub’s last answer is over five minutes old. Check again.' }] } }
+    return { ...row, verdict: { stays: [{ cant_tell: 'GitHub’s last answer is over five minutes old. Choose Refresh.' }] } }
   })
   return (
     <CrewScreen
       page="worktrees"
       isLoading={!answer && !problem}
-      action={<Button compactIcon="redo" again onPress={check}>Check again</Button>}
+      action={<Button compactIcon="redo" again onPress={check}>Refresh</Button>}
     >
       <Scroller className="worktrees" label="Worktrees" place="worktrees">
         {problem ? <Empty icon="folder" title="Couldn’t check worktrees">{problem}</Empty>
@@ -82,7 +79,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
               <div ref={list}>
                 <div className="worktree-options">
                   <p>{counted(answer.length, 'worktree')}. Checking these folders leaves them all in place.</p>
-                  {children && <MoreOptions count={1} about="How long a worktree waits before it counts as quiet">{children}</MoreOptions>}
+                  {children && <><p>Each repository has its own folders and its own quiet time.</p>{children}</>}
                 </div>
                 {groups.map(({ name, icon, color }) => {
                   const rows = (current ?? []).filter((row) => groupOf(row) === name)
@@ -103,22 +100,12 @@ export function WorktreesPage({ answer, problem, check, children }: {
   )
 }
 
-function QuietFor({ name }: { name: string }) {
+/** The way to the folders of a repository and to how long its worktrees must be quiet. */
+function Repository({ name }: { name: string }) {
   const { teams } = useBasics()
   const team = teams.find(({ repos }) => repos.some((repo) => repo.toLowerCase() === name.toLowerCase()))
-  const { answer, problem } = useGitWork(team?.prefix)
-  const { off, change, refused } = useGitChange()
-  const repo = answer?.repos.find((one) => one.name.toLowerCase() === name.toLowerCase())
-  if (!team || problem || (answer && !repo)) return <Problem>{problem ?? 'Check this repository in your team’s GitHub settings.'}</Problem>
-  return (
-    <div className="worktree-quiet">
-      <strong><AsNamed>{name}</AsNamed></strong>
-      {repo && <WaitHours quiet hours={repo.quiet_hours} off={off} onChoose={(hours, then) => {
-        change(setWorkRepo(repo, { quiet_hours: hours }), then)
-      }} />}
-      <Problem>{refused}</Problem>
-    </div>
-  )
+  const own = team?.repos.find((repo) => repo.toLowerCase() === name.toLowerCase())
+  return team && own ? <TextLink href={gitSettingsHref(team.prefix, own)}><Words>{name}</Words></TextLink> : <AsNamed>{name}</AsNamed>
 }
 
 function Tree({ tree }: { tree: Shown }) {
@@ -146,7 +133,7 @@ function Tree({ tree }: { tree: Shown }) {
 const states = {
   main: 'This is the main folder.',
   locked: 'This worktree is locked.',
-  submodules: 'This worktree has submodules.',
+  submodules: 'This worktree contains linked repositories (submodules).',
   no_branch: 'No branch is checked out.',
   not_merged: 'No confirmed merge into the default branch.',
 }

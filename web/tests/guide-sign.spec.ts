@@ -9,8 +9,8 @@ test('each screen has one quiet sign at the edge, and opening the guide leaves i
     ['/trash', '.thrown-head'],
     ['/history', '.past-head'],
     ['/issue/TST-1/history', '.past-head'],
-    ['/preferences', '.page-head'],
-    ['/preferences/look', '.page-head'],
+    ['/settings', '.page-head'],
+    ['/settings/appearance', '.page-head'],
     ['/welcome', '.start-page'],
     ['/nothing-here', '.nowhere'],
   ] as const

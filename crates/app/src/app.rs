@@ -63,7 +63,10 @@ const A_LIST: Duration = Duration::from_secs(5);
 const STOP_ALL: &str = "/crew?stop=ask";
 const WAITING_ON_YOU: &str = "/waiting";
 /// Appearance takes this for the wish to have the built-in look again, and offers an undo.
-const BUILT_IN_LOOK: &str = "/preferences/look?look=built-in";
+const BUILT_IN_LOOK: &str = "/settings/appearance?look=built-in";
+
+/// Where "Settings…" in the Mac's menu leads.
+const SETTINGS: &str = "/settings";
 const NEW_ISSUE: &str = "/new";
 const INBOX: &str = "/inbox";
 const AN_ISSUE: &str = "/issue/";
@@ -1297,6 +1300,7 @@ impl Nonlinear {
                     INBOX,
                     NEW_ISSUE,
                     BUILT_IN_LOOK,
+                    SETTINGS,
                 ]
                 .contains(&address)
                     || address
@@ -1588,6 +1592,7 @@ impl Nonlinear {
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
             Entry::StopAll => self.go(STOP_ALL, None),
             Entry::BuiltInLook => self.go(BUILT_IN_LOOK, None),
+            Entry::Settings => self.go(SETTINGS, None),
             Entry::Guide => self.open_guide(),
             Entry::Licenses => {
                 let me = Arc::clone(self);

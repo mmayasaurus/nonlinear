@@ -26,7 +26,7 @@ export function LiveBackups() {
     return (
       <div className="prefs">
         <PreferencesHead on="backups" />
-        <PreferencesColumn label="Preferences, Backups" place="preferences-backups">
+        <PreferencesColumn label="Settings, Backups" place="preferences-backups">
           <p className="backups-elsewhere">
             This is a copy, so it has no backups. You’ll find your backups here in the other Nonlinear window.
           </p>

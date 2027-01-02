@@ -10,7 +10,7 @@ import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectR
 import { toEndOfLine } from './keys.ts'
 import { breaks, noPlan, plan } from './real-parts.ts'
 
-// "Crew and accounts" on a real server with a real database. The AI programs are small ones of
+// "Crew" on a real server with a real database. The AI programs are small ones of
 // this test, in a home folder that is made up. No real program is started, and no real settings
 // are opened.
 
@@ -109,7 +109,7 @@ for (const what of ['agent', 'account'] as const) {
   test(`typing after a fault while adding an ${what} keeps the warning before another is added`, async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
     const agent = what === 'agent'
-    const page = await openWindow({ path: agent ? '/crew' : '/crew/accounts', mayComplain: true })
+    const page = await openWindow({ path: agent ? '/crew' : '/settings/accounts', mayComplain: true })
     const sent = sentBy(page)
     const call = agent ? 'add_crew' : 'add_account'
     await button(page, `Add an ${what}`).click()
@@ -169,8 +169,8 @@ test.describe('the crew', () => {
     await expect(ask(project)).toContainText('Follow chat permissions')
     await button(project, 'Undo').click()
     await expect(ask(project)).toContainText('Default from all agents · Always')
-    await menu(all, 'agent-a', 'Memory and rules…')
-    await expect(all.getByRole('heading', { name: 'Memory and rules', exact: true })).toBeVisible()
+    await menu(all, 'agent-a', 'Memory and rule files…')
+    await expect(all.getByRole('heading', { name: 'Memory and rule files', exact: true })).toBeVisible()
     await expect(ask(all)).toContainText('Default from all agents · Always')
     await button(all, / Memory, Work in a project$/).click()
     await all.getByRole('option', { name: 'Off', exact: true }).click()
@@ -182,7 +182,7 @@ test.describe('the crew', () => {
 
     await nonlinear.call({ window: { add_account: { label: 'GLM', program: 'codex', own_key: true, usual: false } } })
     await nonlinear.call({ owner: { add_crew: { name: 'agent-c', family: 'GLM', portrait: null, strengths: '', account_label: 'GLM', teams: [] } } })
-    await menu(other, 'agent-c', 'Memory and rules…')
+    await menu(other, 'agent-c', 'Memory and rule files…')
     await expect(other.getByText('Codex shares one memory across all projects.')).toBeVisible()
     await expect(ask(other)).toHaveCount(0)
   })
@@ -437,7 +437,7 @@ test.describe('the crew', () => {
   test('only what was changed is sent, and what somebody else changed is asked about', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
     const { id = 0, strengths = '' } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await page.getByRole('link', { name: 'Crew', exact: true }).click()
     const another = (from: string, to: string) => nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from, to }] }] })
     await menu(page, 'agent-a', 'Edit')
@@ -477,7 +477,7 @@ test.describe('the crew', () => {
     await expect(goodAt(page)).toHaveValue('Theirs again')
     // That question is over, also for a window whose form is gone.
     await page.goBack()
-    await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Activity from each program' })).toBeVisible()
     await rested(page)
     await expect(page.locator('.not-saved-bar, .dialog-frame')).toHaveCount(0)
     await page.goForward()
@@ -522,7 +522,7 @@ test.describe('the crew', () => {
 
   test('a no that comes when the page is gone is said at the edge, and the words are kept', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await page.getByRole('link', { name: 'Crew', exact: true }).click()
     await button(page, 'Add an agent').click()
     await nameField(page).fill('agent-n')
@@ -530,7 +530,7 @@ test.describe('the crew', () => {
     await button(page, 'Add agent-n').click()
     await expect.poll(() => late.held.length).toBe(1)
     await page.goBack()
-    await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Activity from each program' })).toBeVisible()
     await late.no('There is no room for another one.')
     // It has words in it, so it stays in the list until somebody has decided.
     await button(page, 'Review change').click()
@@ -659,7 +659,7 @@ test.describe('the crew', () => {
     await retire()
     await takeBackInTheList()
     await expect.poll(() => agentNamed(nonlinear, 'agent-b')).toBeDefined()
-    await page.getByRole('link', { name: 'Crew and accounts' }).click()
+    await page.getByRole('link', { name: 'Crew' }).click()
     await retire()
     await button(page, 'Reactivate agent-b').click()
     await expect(row(page, 'agent-b')).toBeVisible()
@@ -676,7 +676,7 @@ test.describe('the crew', () => {
       programs(nonlinear)
       const id = await file(nonlinear.call, 'Dye the wool')
       const titleNow = async () => (await nonlinear.call({ view: { id } })).title
-      const page = await openWindow({ path: what === 'agent' ? '/crew' : '/crew/accounts', mayComplain: true })
+      const page = await openWindow({ path: what === 'agent' ? '/crew' : '/settings/accounts', mayComplain: true })
       await button(page, `Add an ${what}`).first().click()
       if (what === 'agent') {
         await nameField(page).fill('agent-n')
@@ -740,7 +740,7 @@ test.describe('the crew', () => {
 
   test('two values that come up when the page is gone are asked about by the window', async ({ nonlinear, openWindow }) => {
     const { id = 0, strengths = '' } = (await agentNamed(nonlinear, 'agent-a')) ?? {}
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await page.getByRole('link', { name: 'Crew', exact: true }).click()
     await menu(page, 'agent-a', 'Edit')
     await goodAt(page).fill('Mine')
@@ -748,7 +748,7 @@ test.describe('the crew', () => {
     await button(page, 'Save').click()
     await expect.poll(() => late.held.length).toBe(1)
     await page.goBack()
-    await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Activity from each program' })).toBeVisible()
     await nonlinear.call({ edit: [{ what: { crew: id }, changes: [{ field: 'strengths', from: strengths, to: 'Theirs' }] }] })
     await late.go()
     await late.end()
@@ -1040,12 +1040,12 @@ test.describe('the crew', () => {
 
   test('a form that is opened again while it is saved sends nothing twice, and closes with the yes', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await page.getByRole('link', { name: 'Crew', exact: true }).click()
     const sent = sentBy(page)
     const leaveAndComeBack = async () => {
       await page.goBack()
-      await expect(page.getByRole('list', { name: 'Hooks' })).toBeVisible()
+      await expect(page.getByRole('list', { name: 'Activity from each program' })).toBeVisible()
       await page.goForward()
       await expect(row(page, 'agent-b')).toBeVisible()
       await rested(page)
@@ -1245,7 +1245,7 @@ test.describe('the crew', () => {
 test.describe('AI accounts', () => {
   test('each program says how it is signed in, and a sign-in is followed', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts' })
+    const page = await openWindow({ path: '/settings/accounts' })
     await expect(line(page, 'Claude')).toContainText('Signed in with a plan')
     await expect(line(page, 'Codex')).toContainText('Uses a paid key')
     await expect(line(page, 'Antigravity')).toContainText('isn’t on this Mac')
@@ -1272,7 +1272,7 @@ test.describe('AI accounts', () => {
 
   test('whoever stays in the window sees by itself that a sign-in is done', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts' })
+    const page = await openWindow({ path: '/settings/accounts' })
     const sent = sentBy(page)
     await expect(line(page, 'Codex')).toContainText('Uses a paid key')
     // Nothing is asked by the clock before that.
@@ -1284,8 +1284,8 @@ test.describe('AI accounts', () => {
 
   test('another account: a folder of its own, its sign-in at once, and in the other window too', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
-    const other = await openWindow({ path: '/crew/accounts' })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
+    const other = await openWindow({ path: '/settings/accounts' })
     await expect(line(other, 'Claude')).toBeVisible()
     await button(page, 'Add an account').click()
     await button(page, 'Next').click()
@@ -1336,7 +1336,7 @@ test.describe('AI accounts', () => {
 
   test('a program that takes its time holds nothing else up', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts' })
+    const page = await openWindow({ path: '/settings/accounts' })
     await expect(line(page, 'Claude')).toBeVisible()
     await page.getByRole('link', { name: 'Crew', exact: true }).click()
     await expect(row(page, 'agent-a')).toBeVisible()
@@ -1350,7 +1350,7 @@ test.describe('AI accounts', () => {
 
   test('an open sign-in belongs to the window: another tab doesn’t end it, and no second Terminal opens', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     const sent = sentBy(page)
     const codex = line(page, 'Codex')
     const isOpen = 'OpenAI’s own sign-in is open in Terminal'
@@ -1409,7 +1409,7 @@ test.describe('AI accounts', () => {
     programs(nonlinear)
     const says = (code: number) => { nonlinear.program('agy', `case "$1" in --version) echo "1.6.2"; exit;; esac\nexit ${String(code)}`) }
     says(1)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await page.clock.install()
     await page.reload()
     const antigravity = line(page, 'Antigravity')
@@ -1440,7 +1440,7 @@ test.describe('AI accounts', () => {
 
   test('one answer that nobody understands doesn’t end an open sign-in', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await page.clock.install()
     await page.reload()
     const codex = line(page, 'Codex')
@@ -1460,7 +1460,7 @@ test.describe('AI accounts', () => {
 
   test('the name of an account that is typed and taken back while it is saved is still there after a no', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     await button(page, 'Add an account').click()
     const name = dialog(page).getByRole('textbox', { name: 'Account name' })
     await dialog(page).getByText('Codex', { exact: true }).click()
@@ -1506,7 +1506,7 @@ test.describe('AI accounts', () => {
     // The server is started anew in here.
     test.slow()
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true, causes: [/^info: Web Inspector blocked /] })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true, causes: [/^info: Web Inspector blocked /] })
     const name = dialog(page).getByRole('textbox', { name: 'Account name' })
     await button(page, 'Add an account').click()
     await button(page, 'Next').click()
@@ -1573,7 +1573,7 @@ test.describe('AI accounts', () => {
 
   test('if no sign-in can be opened, the line says how it really is', async ({ nonlinear, openWindow }) => {
     programs(nonlinear)
-    const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     const late = await hold(page, 'sign_in')
     await button(page, 'Sign in… Codex').click()
     await expect.poll(() => late.held.length).toBe(1)
@@ -1598,10 +1598,10 @@ test.describe('hooks', () => {
 
   test('the lines are shown before they are written, and out again they leave the same bytes', async ({ nonlinear, openWindow }) => {
     const it = settings(nonlinear)
-    const page = await openWindow({ path: '/crew/hooks' })
+    const page = await openWindow({ path: '/settings/accounts' })
     await expect(line(page, 'Claude')).toContainText('No hooks yet')
-    await button(page, 'Add hooks… Claude').click()
-    const question = page.getByRole('dialog', { name: 'Add hooks to Claude?' })
+    await button(page, 'Enable activity updates… Claude').click()
+    const question = page.getByRole('dialog', { name: 'Enable activity updates for Claude?' })
     await expect(question).toContainText('~/.claude/settings.json')
     const shown = await question.locator('.hooks-line').allTextContents()
     expect(shown.length).toBeGreaterThan(3)
@@ -1622,7 +1622,7 @@ test.describe('hooks', () => {
     expect(it.beside()).toHaveLength(1)
     await rested(page)
     await page.mouse.move(5, 5)
-    await button(page, 'Remove hooks Claude').click()
+    await button(page, 'Remove activity updates… Claude').click()
     await page.getByRole('dialog').getByRole('button', { name: /^Remove the / }).click()
     await expect(line(page, 'Claude')).toContainText('No hooks yet')
     expect(it.text()).toBe(mine)
@@ -1630,9 +1630,9 @@ test.describe('hooks', () => {
 
   test('a file that changed in between isn’t written: the new lines come first', async ({ nonlinear, openWindow }) => {
     const it = settings(nonlinear)
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
-    await button(page, 'Add hooks… Claude').click()
-    const question = page.getByRole('dialog', { name: 'Add hooks to Claude?' })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
+    await button(page, 'Enable activity updates… Claude').click()
+    const question = page.getByRole('dialog', { name: 'Enable activity updates for Claude?' })
     const yes = question.getByRole('button', { name: /^Add the/ })
     await expect(yes).toBeVisible()
     const changed = mine.replace('"x"', '"y"')
@@ -1654,14 +1654,14 @@ test.describe('hooks', () => {
 
   test('an answer about one place is never shown for another, and each question looks anew', async ({ nonlinear, openWindow }) => {
     settings(nonlinear)
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     const late = await hold(page, 'hook_change')
-    await button(page, 'Add hooks… Claude').click()
+    await button(page, 'Enable activity updates… Claude').click()
     await expect.poll(() => late.held.length).toBe(1)
     await button(page, 'Not now').click()
     await page.mouse.move(5, 5)
-    await button(page, 'Add hooks… Codex').click()
-    const question = page.getByRole('dialog', { name: 'Add hooks to Codex?' })
+    await button(page, 'Enable activity updates… Codex').click()
+    const question = page.getByRole('dialog', { name: 'Enable activity updates for Codex?' })
     await expect.poll(() => late.held.length).toBe(2)
     await late.go(0)
     await expect(question).toContainText('Reading settings…')
@@ -1671,7 +1671,7 @@ test.describe('hooks', () => {
     await button(page, 'Not now').click()
     // The same question again: the old lines are gone until the server has looked once more.
     await page.mouse.move(5, 5)
-    await button(page, 'Add hooks… Codex').click()
+    await button(page, 'Enable activity updates… Codex').click()
     await expect.poll(() => late.held.length).toBe(3)
     await expect(question).toContainText('Reading settings…')
     await late.no('The settings can’t be read just now.', 2)
@@ -1683,10 +1683,10 @@ test.describe('hooks', () => {
 
   test('after “Check again” an older look counts no more', async ({ nonlinear, openWindow }) => {
     settings(nonlinear)
-    const page = await openWindow({ path: '/crew/hooks', mayComplain: true })
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
     const late = await hold(page, 'hook_change')
-    await button(page, 'Add hooks… Claude').click()
-    const question = page.getByRole('dialog', { name: 'Add hooks to Claude?' })
+    await button(page, 'Enable activity updates… Claude').click()
+    const question = page.getByRole('dialog', { name: 'Enable activity updates for Claude?' })
     await expect.poll(() => late.held.length).toBe(1)
     await rested(page)
     await question.getByRole('button', { name: 'Check again' }).click()
@@ -1702,8 +1702,8 @@ test.describe('hooks', () => {
   test('a no to hooks that comes when the page is gone is said at the edge', async ({ nonlinear, openWindow }) => {
     settings(nonlinear)
     const page = await openWindow({ path: '/crew', mayComplain: true })
-    await page.getByRole('link', { name: 'Hooks', exact: true }).click()
-    await button(page, 'Add hooks… Codex').click()
+    await page.getByRole('link', { name: 'AI accounts', exact: true }).click()
+    await button(page, 'Enable activity updates… Codex').click()
     const yes = dialog(page).getByRole('button', { name: /^Add the/ })
     await expect(yes).toBeVisible()
     const late = await hold(page, 'change_hooks')
@@ -1720,7 +1720,7 @@ test.describe('hooks', () => {
 
   test('a file that can’t be read is left alone, and looked at again', async ({ nonlinear, openWindow }) => {
     const it = settings(nonlinear, '{ "model": ')
-    const page = await openWindow({ path: '/crew/hooks' })
+    const page = await openWindow({ path: '/settings/accounts' })
     await expect(line(page, 'Claude')).toContainText('Its settings can’t be read')
     writeFileSync(it.path, mine)
     await button(page, 'Check again Claude').click()
@@ -1741,7 +1741,7 @@ test.describe('in the list of the settings', () => {
 
   test('only the real crew stands at its foot, and who is off shift goes by the clock alone', async ({ nonlinear, openWindow }) => {
     // A page that is loaded anew leaves its stream.
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     await page.clock.install()
     await page.reload()
     await expect(title(page, 'General')).toBeVisible()
@@ -1782,7 +1782,7 @@ test.describe('in the list of the settings', () => {
       const waits = await hold(page, name)
       // The sidebar already asked for the crew. Start again with that first answer held.
       if (name === 'crew') await page.reload()
-      await page.getByRole('link', { name: 'Preferences', exact: true }).click()
+      await page.getByRole('link', { name: 'Settings', exact: true }).click()
       await find(page).fill(look)
       await find(page).press('Enter')
       await expect.poll(() => waits.held.length).toBeGreaterThan(0)
@@ -1805,12 +1805,12 @@ test.describe('in the list of the settings', () => {
     expect(await said(accounts.page)).toBe('')
 
     const hooks = await open('hooks', 'Add or remove hooks')
-    await expect(title(hooks.page, 'Hooks')).toBeVisible()
+    await expect(title(hooks.page, 'AI accounts')).toBeVisible()
     await rested(hooks.page)
     expect(await said(hooks.page)).toBe('')
     await hooks.waits.endAll()
     // The first button in the list.
-    await expect(hooks.page.locator('main').getByRole('list', { name: 'Hooks' }).getByRole('button').first()).toBeFocused()
+    await expect(hooks.page.locator('main').getByRole('list', { name: 'Activity from each program' }).getByRole('button').first()).toBeFocused()
     expect(await said(hooks.page)).toBe('')
   })
 })
@@ -1858,11 +1858,11 @@ for (const { name: look, ...how } of looks) {
     await expect(line(page, 'GLM')).toBeVisible()
     await shot('accounts')
     await expectWellMade(page)
-    await page.getByRole('link', { name: 'Hooks', exact: true }).click()
+    await page.getByRole('link', { name: 'AI accounts', exact: true }).click()
     await expect(line(page, 'Claude')).toBeVisible()
     await shot('hooks')
     await expectWellMade(page)
-    await button(page, 'Add hooks… Claude').click()
+    await button(page, 'Enable activity updates… Claude').click()
     await expect(dialog(page)).toContainText('~/.claude/settings.json')
     await shot('add-hooks')
     await expectWindowWellMade(page)

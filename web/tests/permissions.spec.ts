@@ -19,7 +19,7 @@ function addProject(nonlinear: Nonlinear, name: string) {
 
 test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlinear, openWindow }) => {
   const project = await trial(nonlinear)
-  const page = await openWindow({ path: '/preferences/permissions' })
+  const page = await openWindow({ path: '/settings/permissions' })
   await expect(page.getByRole('radio', { name: /^Ask me before anything/ })).toBeChecked()
   const picker = page.getByRole('button', { name: / One$/ })
   await expect(picker).toBeEnabled()
@@ -28,7 +28,7 @@ test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlin
   await page.getByRole('option', { name: 'Ask me for the risky things' }).click()
   await expect(picker).toContainText('Ask me for the risky things')
   await page.getByRole('button', { name: 'Apply to all…' }).click()
-  await expect(picker).toContainText('default')
+  await expect(picker).toContainText('Default')
   await expect(page.getByRole('region', { name: 'Messages' })).toContainText('Permissions applied to all chats.')
   await page.keyboard.press('Meta+z')
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs[key + 'project.' + String(project)]).toBe('risky')
@@ -102,7 +102,7 @@ test('go_ahead_shows_at_every_width_and_ends_when_it_said, go_ahead_shows_where_
 
 test('the_example_says_what_really_happens and the_chat_says_whose_choice_it_is', async ({ nonlinear, openWindow }) => {
   const project = await trial(nonlinear, true)
-  const crew = await openWindow({ path: '/crew' })
+  const crew = await openWindow({ path: '/settings/chats' })
   const summaries = crew.locator('.crew-context summary')
   await summaries.first().click()
   await expect(summaries.nth(1)).toBeVisible()
@@ -117,8 +117,7 @@ test('the_example_says_what_really_happens and the_chat_says_whose_choice_it_is'
   const set = (where: string, to: string) => nonlinear.call({ window: { set_chat_context: { key: key + where, from: null, to } } })
   await set('project.' + String(project), 'ask')
   await set('ai.Claude', 'go')
-  const page = await openWindow({ path: '/preferences/permissions' })
-  await page.getByRole('link', { name: 'By AI', exact: true }).click()
+  const page = await openWindow({ path: '/settings/permissions' })
   const group = page.locator('[data-setting="by-ai"]')
   const example = group.locator('.permission-example')
   await expect(example).toContainText('In this project, Claude will ask first.')
@@ -128,7 +127,7 @@ test('the_example_says_what_really_happens and the_chat_says_whose_choice_it_is'
   await grant.getByRole('button', { name: 'Keep' }).click()
   await expect(grant).toHaveCount(0)
   expect((await nonlinear.call({ window: 'basics' })).prefs[key + 'ai.Claude']).toBe('go')
-  const choose = group.getByRole('button', { name: /When a project and an AI/ })
+  const choose = group.getByRole('button', { name: /When project and AI/ })
   await choose.click()
   await page.getByRole('option', { name: 'Use the AI’s setting' }).click()
   await expect(example).toContainText('In this project, Claude will go ahead.')

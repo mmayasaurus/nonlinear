@@ -176,13 +176,13 @@ function Sheet({ page, contextSettings, tuner, model, accounts, companyKeys, mor
         )}
         {others > 0 && (
           <Further icon="display" onPress={onFine}>
-            Everything there is to set… <small>{others} more</small>
+            More model settings… <small>{others} more</small>
           </Further>
         )}
         {contextSettings}
         {page.chat.work && (
           <Further icon="folder" onPress={onWork}>
-            Without asking <small>{workMode(page.chat.work.mode)}</small>
+            Permissions <small>{workMode(page.chat.work.mode)}</small>
           </Further>
         )}
         <Further icon="write" buttonRef={textButton} onPress={onText}>

@@ -3,13 +3,13 @@ import { Empty } from '../../parts/empty.tsx'
 import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { HookDoes } from '../../wire/HookDoes.ts'
 import type { HookPlace } from '../../wire/HookPlace.ts'
-import { CrewScreen } from './head.tsx'
+import { Section } from '../settings/section.tsx'
 import { HooksChange } from './hooks-change.tsx'
 import { HooksPage } from './hooks-page.tsx'
 import { byCrew, HOOKS, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData } from './live-asks.ts'
 import type { HookAnswer } from './types.ts'
 
-// The page "Hooks" with what the store has.
+// "Activity from each program" with what the store has.
 
 interface Open {
   does: HookDoes
@@ -35,9 +35,12 @@ export function LiveHooks() {
   }
   if (!places) {
     return (
-      <CrewScreen page="hooks" isLoading={problem === undefined}>
-        {problem !== undefined && <div className="crew-empty"><Empty icon="blocked" title="The hooks can’t be shown now">{problem}</Empty></div>}
-      </CrewScreen>
+      <Section name="Activity from each program" setting="manage-hooks">
+        <div className="crew-empty" aria-busy={problem === undefined || undefined}>
+          {problem === undefined ? <p role="status">Checking your AI programs…</p>
+            : <Empty icon="blocked" title="Activity can’t be shown now">{problem}</Empty>}
+        </div>
+      </Section>
     )
   }
   return (

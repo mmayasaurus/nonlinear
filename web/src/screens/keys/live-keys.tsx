@@ -41,7 +41,7 @@ export function useCompanyKeys() {
   return useAnswer(COMPANY_KEYS_OP, BY_KEYS)
 }
 
-/** Starred model IDs per key, persisted in preferences (`keys.starred` as `"<keyId>:<modelName>"`). */
+/** Starred model IDs per key, kept with the other settings (`keys.starred` as `"<keyId>:<modelName>"`). */
 export function useStarredKeyModels(keyId: number) {
   const [all, setAll] = usePref<string[]>(STARRED_PREF, [], isStringArray)
   const prefix = `${String(keyId)}:`

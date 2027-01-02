@@ -599,7 +599,7 @@ test('a model that isn’t on the list any more says so, and another one can be 
 async function openFine(page: Page, look: Record<string, string> = {}, hash = 'chats/writes') {
   const said = await open(page, hash, look)
   await press(page, /^Model: Gemma/)
-  await press(page, /^Everything there is to set… 9 more/)
+  await press(page, /^More model settings… 9 more/)
   await expect(page.getByRole('dialog', { name: 'Tuning Gemma 27B' })).toBeVisible()
   // It has the same sliders, and fades away.
   await expect(small(page)).toHaveCount(0)
@@ -647,7 +647,7 @@ test('a set of numbers is one press, and changing one of them makes it “My own
   await page.getByRole('textbox', { name: 'Temperature, as a number' }).fill('0.3')
   await page.keyboard.press('Tab')
   await expect(start.getByRole('radio', { name: 'My own' })).toBeChecked()
-  await press(page, 'Back to the model’s own')
+  await press(page, 'Reset to the model’s settings')
   await expect(start.getByRole('radio', { name: 'Normal' })).toBeChecked()
   await press(page, 'Done')
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -682,7 +682,7 @@ test('a no keeps the free line as it was typed, and stands at this line', async 
   await expect(page.getByText('It doesn’t know “tau”.')).toHaveCount(0)
   await expect(line).toHaveValue('mirostat = 2')
   expect((await did(page)).at(-1)).toEqual(tuned({ else: 'mirostat = 2' }))
-  await press(page, 'Back to the model’s own')
+  await press(page, 'Reset to the model’s settings')
   await expect(line).toHaveValue('')
 })
 
@@ -705,7 +705,7 @@ test('a no stays at its line until that changes, also if something else is set m
   await press(page, 'Done')
   await expect(page.getByText('Not changed. It doesn’t know “tau”.')).toBeInViewport({ ratio: 1 })
   await press(page, /^Model: Gemma/)
-  await press(page, /^Everything there is to set… 9 more/)
+  await press(page, /^More model settings… 9 more/)
   await expect(row).toContainText('It doesn’t know “tau”.')
   await line.fill('mirostat = 2')
   await expect(row).not.toContainText('It doesn’t know “tau”.')
@@ -769,7 +769,7 @@ test('“Reset” throws no words away without a way back', async ({ page }) => 
   await expect(small(page)).toHaveCount(0)
   await press(page, 'Undo')
   await press(page, /^Model: Gemma/)
-  await press(page, /^Everything there is to set… 9 more/)
+  await press(page, /^More model settings… 9 more/)
   await expect(page.getByRole('textbox', { name: 'Other Splash options' })).toHaveValue('tau = 5.0')
 })
 
@@ -805,7 +805,7 @@ test('when Nonlinear stops answering, nothing in the big window can be set, and 
   await openFine(page)
   await tell(page, 'gallery-off')
   const box = page.getByRole('dialog', { name: 'Tuning Gemma 27B' })
-  for (const name of ['Back to the model’s own', 'Use for new chats']) {
+  for (const name of ['Reset to the model’s settings', 'Use for new chats']) {
     await box.getByRole('button', { name }).focus()
     await expect(page.getByRole('tooltip')).toHaveText('Unavailable while Nonlinear isn’t responding')
     await page.keyboard.press('Enter')
@@ -875,7 +875,7 @@ test('a free line is still there if the no comes after the window was closed', a
   await answer(page, 'It doesn’t know “tau”.')
   await expect(page.getByText('Not changed. It doesn’t know “tau”.')).toBeVisible()
   await press(page, /^Model: Gemma/)
-  await press(page, /^Everything there is to set… 9 more/)
+  await press(page, /^More model settings… 9 more/)
   await expect(line).toHaveValue('mirostat = 2, tau = 5.0')
 })
 
@@ -904,7 +904,7 @@ for (const by of ['the keys', 'the pointer']) {
   })
 }
 
-for (const [what, says] of [['Back to the model’s own', '64'], ['Careful', '0.2']] as const) {
+for (const [what, says] of [['Reset to the model’s settings', '64'], ['Careful', '0.2']] as const) {
   test(`“${what}” lets go of a number outside its limits, and “Done” closes`, async ({ page }) => {
     await openFine(page)
     const isBack = what !== 'Careful'
@@ -934,34 +934,34 @@ test('Esc says the limits of a number once, and then it closes', async ({ page }
 test('a model on this Mac: what is changed counts from its next start, and the chats that wait are named', async ({ page }) => {
   await open(page, 'mac')
   await expect(page.getByText('Running, for 2 chats. What you change counts from its next start.')).toBeVisible()
-  await expect(button(page, 'Save and start again')).toBeDisabled()
+  await expect(button(page, 'Save and restart model')).toBeDisabled()
   await page.getByRole('switch', { name: 'Looks at pictures' }).focus()
   await page.keyboard.press('Space')
   await expect(page.getByText('If it starts again now, “Names for wool colors” and “Warm grays” wait until it is back.')).toBeVisible()
   await press(page, 'Save')
-  await press(page, 'Save and start again')
+  await press(page, 'Save and restart model')
   expect(await did(page)).toEqual([false, true].map((again) => ['save', { again, changed: { pictures: true } }]))
-  await press(page, 'Back to the usual')
+  await press(page, 'Reset to starting values')
   await expect(page.getByRole('textbox', { name: 'Context size, as a number' })).toHaveValue('32,000')
 })
 
 const mind = (page: Page) => page.getByRole('textbox', { name: 'Context size, as a number' })
 
-test('a model on this Mac: “Back to the usual” lets go of a number that can’t be used', async ({ page }) => {
+test('a model on this Mac: “Reset to starting values” lets go of a number that can’t be used', async ({ page }) => {
   await open(page, 'mac')
   await mind(page).fill('999999')
   await page.keyboard.press('Enter')
   await expect(page.getByText('A number from 0 to 96,000.')).toBeVisible()
-  await press(page, 'Back to the usual')
+  await press(page, 'Reset to starting values')
   await expect(mind(page)).toHaveValue('32,000')
   await expect(page.getByText('A number from 0 to 96,000.')).toHaveCount(0)
 })
 
-test('a model on this Mac: “Back to the usual” throws no words away without a way back', async ({ page }) => {
+test('a model on this Mac: “Reset to starting values” throws no words away without a way back', async ({ page }) => {
   await open(page, 'mac')
   const line = page.getByRole('textbox', { name: 'Other Splash options' })
   await line.fill('--threads 8')
-  await press(page, 'Back to the usual')
+  await press(page, 'Reset to starting values')
   await expect(line).toHaveValue('')
   await press(page, 'Undo')
   await expect(line).toHaveValue('--threads 8')
@@ -972,7 +972,7 @@ test('a model on this Mac: nothing is saved past a number that can’t be used',
   await open(page, 'mac')
   await space(page, page.getByRole('switch', { name: 'Looks at pictures' }))
   await mind(page).fill('999999')
-  await press(page, 'Save and start again')
+  await press(page, 'Save and restart model')
   await expect(page.getByText('A number from 0 to 96,000.')).toBeVisible()
   await expect(mind(page)).toBeFocused()
   expect(await did(page)).toEqual([])
@@ -992,9 +992,9 @@ test('a model on this Mac: what is put back as it was is no change', async ({ pa
   await open(page, 'mac')
   const pictures = page.getByRole('switch', { name: 'Looks at pictures' })
   await space(page, pictures)
-  await expect(button(page, 'Save and start again')).toBeEnabled()
+  await expect(button(page, 'Save and restart model')).toBeEnabled()
   await space(page, pictures)
-  await expect(button(page, 'Save and start again')).toBeDisabled()
+  await expect(button(page, 'Save and restart model')).toBeDisabled()
   await expect(page.getByText(/^If it starts again now/)).toHaveCount(0)
   await mind(page).fill('48000')
   await expect(button(page, 'Save')).toBeDisabled()

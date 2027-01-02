@@ -277,7 +277,7 @@ impl Started for Llama {
         .into()
     }
     fn read_script(&self, _: &str) -> Result<Script, String> {
-        Err("Choose a GGUF file for llama.cpp.".into())
+        Err("Choose a downloaded model file (.gguf) for llama.cpp.".into())
     }
 }
 

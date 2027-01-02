@@ -1,21 +1,18 @@
 import { StatusMark } from '../../icons/marks.tsx'
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { SendWith } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
-import { Choices } from '../../parts/choices.tsx'
 import type { DraftState } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
-import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { NonLink } from '../../wire/NonLink.ts'
 import { About } from '../said/about.tsx'
-import { PreferencesColumn, PreferencesHead, Setting, type Saving } from './head.tsx'
-import { tellings, type Telling } from './telling.ts'
-
-/** What the Mac says about notices of Nonlinear. `unasked`: it hasn't asked the owner yet. */
-export type MacNotices = 'allowed' | 'unasked' | 'off'
+import { foldedIn } from '../settings/table.ts'
+import { More, Section, Setting } from '../settings/section.tsx'
+import { PreferencesColumn, PreferencesHead, type Saving } from './head.tsx'
 
 /** A field of something that is there, as `useField` of the store gives it: hand that on as it
     is. What is written is a draft until the server has it, and the store keeps the draft. So
@@ -64,23 +61,46 @@ export interface PreferencesProps {
   nonFailure?: string | undefined
   onLinkNon?: () => void
   isLinking?: boolean
-  /** What the Mac tells the owner. */
-  tells: readonly Telling[]
-  onTell: (what: Telling, on: boolean) => void
-  mac: MacNotices
-  /** With `unasked` it opens `TellMe`, and with `off` the Mac's settings. */
-  onMac: () => void
+  /** The link couldn't be checked. */
+  isNonUnchecked?: boolean
+  wordCount?: ReactNode
   off?: string | undefined
 }
 
-/** Preferences, the first page. */
+/** Settings, General. */
 export function Preferences({
-  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'usual', onSendWith, setup, practice, non, nonFailure, onLinkNon, isLinking, tells, onTell, mac, onMac, off,
+  saving, name, nameRefused = null, isNameSaving = false, atLogin, onAtLogin, quick, sendWith = 'usual', onSendWith, wordCount, setup, practice, non, nonFailure, isNonUnchecked = false, onLinkNon, isLinking, off,
 }: PreferencesProps) {
   const command = useRef<HTMLDivElement>(null)
   const trouble = typeof non === 'string' ? undefined : non.problem ?? nonFailure
-  const switches = useRef<HTMLDivElement>(null)
+  const isWrong = typeof non === 'string' ? isNonUnchecked : !non.linked || trouble !== undefined
+  // Once it was in sight it stays there, or it would go from under whoever just linked it.
+  const [wasWrong, setWrong] = useState(isWrong)
+  if (isWrong && !wasWrong) setWrong(true)
   const refused = name.isWritten && nameRefused?.name.trim() === name.value.trim() ? nameRefused.why : null
+  const tool = (
+    <Setting
+      id="the-command-non"
+      name="Terminal tool (non)"
+      about={<About what="What the terminal tool is">Agents use this command to connect to Nonlinear.</About>}
+      wide
+    >
+      <div className="prefs-non" ref={command} tabIndex={-1} role="group" aria-label="Terminal tool (non)">
+        {typeof non !== 'string' && <code>{non.path}</code>}
+        <span role="status" className={typeof non === 'string' || non.linked ? 'prefs-works' : 'prefs-works prefs-works-not'}>
+          {typeof non === 'string' ? non : (
+            <>
+              <StatusMark kind={non.linked ? 'done' : trouble ? 'stuck' : 'todo'} size={16} silent />
+              {trouble ?? (non.linked ? 'Linked to this app' : 'Not linked yet')}
+            </>
+          )}
+        </span>
+        {typeof non !== 'string' && !non.linked && !non.problem && onLinkNon && (
+          <LinkButton onPress={onLinkNon} pending={isLinking ?? false} off={off} returnTo={() => command.current} />
+        )}
+      </div>
+    </Setting>
+  )
   return (
     <div className="prefs">
       <PreferencesHead
@@ -88,84 +108,48 @@ export function Preferences({
         saving={saving}
         written={name.isWritten && !isNameSaving ? { what: 'Your name', wasRefused: refused !== null } : undefined}
       />
-      <PreferencesColumn label="Preferences, General" place="preferences-general">
-        <Setting name="Your name" hint="This is how your agents address you.">
-          <Name name={name} refused={refused} off={off} />
-        </Setting>
-        <Setting name="Open at login" hint="Your agents can use Nonlinear as soon as you log in.">
-          <div className="prefs-switches">
+      <PreferencesColumn label="Settings, General" place="preferences-general">
+        <Section label="You">
+          <Setting id="your-name" name="Your name" hint="Your agents call you this.">
+            <Name name={name} refused={refused} off={off} />
+          </Setting>
+        </Section>
+        <Section name="When Nonlinear opens">
+          <Setting id="start-by-itself" name="Open at login" hint="Your agents can use Nonlinear as soon as you log in.">
             <Switch
-              label="When you log in to this Mac"
+              label="Open at login"
               isSelected={atLogin ?? false}
               onChange={onAtLogin}
               off={off ?? (atLogin === null ? 'Waiting for your Mac to confirm this setting' : undefined)}
+            >{' '}</Switch>
+          </Setting>
+        </Section>
+        <Section name="Keyboard">
+          {quick}
+          <Setting id="send-with" name="Send with" hint="Use ⌘Enter for new issues and inline edits.">
+            <Picker
+              label="Send with"
+              look="plain"
+              caret
+              none="Choose"
+              width={320}
+              value={sendWith}
+              onChange={(to) => { onSendWith?.(to) }}
+              choices={[
+                { id: 'usual', name: '⌘Enter in comments, Enter in chats' },
+                { id: 'command', name: '⌘Enter everywhere' },
+                { id: 'enter', name: 'Enter everywhere' },
+              ]}
+              off={off}
             />
-          </div>
-        </Setting>
-        {quick}
-        <Setting name="Send with" hint="Always use ⌘Enter for new issues and inline edits.">
-          <Choices
-            label="Send with"
-            hideLabel
-            look="lines"
-            value={sendWith}
-            onChange={(to) => {
-              onSendWith?.(to)
-            }}
-            choices={[
-              { id: 'usual', name: '⌘Enter in comments, Enter in chats' },
-              { id: 'command', name: '⌘Enter everywhere' },
-              { id: 'enter', name: 'Enter everywhere' },
-            ]}
-            off={off}
-          />
-        </Setting>
-        <Setting
-          name="The non command"
-          about={<About what="What the command non is">Agents use this command to connect to Nonlinear.</About>}
-        >
-          <div className="prefs-non" data-setting="the-command-non" ref={command} tabIndex={-1} role="group" aria-label="The non command">
-            {typeof non !== 'string' && <code>{non.path}</code>}
-            <span role="status" className={typeof non === 'string' || non.linked ? 'prefs-works' : 'prefs-works prefs-works-not'}>
-              {typeof non === 'string' ? non : (
-                <>
-                  <StatusMark kind={non.linked ? 'done' : trouble ? 'stuck' : 'todo'} size={16} silent />
-                  {trouble ?? (non.linked ? 'Linked to this app' : 'Not linked yet')}
-                </>
-              )}
-            </span>
-            {typeof non !== 'string' && !non.linked && !non.problem && onLinkNon && (
-              <LinkButton onPress={onLinkNon} pending={isLinking ?? false} off={off} returnTo={() => command.current} />
-            )}
-          </div>
-        </Setting>
-        <Setting name="Mac notifications" hint="You’ll still see everything in Inbox and Waiting on you.">
-          {mac !== 'allowed' && (
-            <MacShowsNone mac={mac} onMac={onMac} returnTo={() => switches.current} off={off} />
-          )}
-          {/* It can have the focus, for the moment after the box above it went. */}
-          <LongList label="Notification options" rows={tellings} first={9} keep={({ usual, id }) => usual || tells.includes(id)}>
-            {(notices) => (
-              <div className="prefs-switches prefs-switches-two" ref={switches} tabIndex={-1} role="group" aria-label="Mac notifications">
-                {notices.map(({ id, name: what, about }) => (
-                  <div key={id} data-key={id} className="prefs-notice">
-                    <Switch
-                      label={what}
-                      isSelected={tells.includes(id)}
-                      onChange={(on) => {
-                        onTell(id, on)
-                      }}
-                      off={off}
-                    />
-                    <About what={`About ${what}`}>{about}</About>
-                  </div>
-                ))}
-              </div>
-            )}
-          </LongList>
-        </Setting>
-        {setup}
-        {practice}
+          </Setting>
+        </Section>
+        {wordCount && <Section name="Writing">{wordCount}</Section>}
+        <Section name="Setup">
+          {setup}
+          {practice}
+          {wasWrong ? tool : <More about="Terminal tool (non)" holds={foldedIn('general', 'Setup')}>{tool}</More>}
+        </Section>
       </PreferencesColumn>
     </div>
   )
@@ -225,45 +209,5 @@ function Name({ name, refused, off }: { name: Writing; refused: string | null; o
       }
       off={off}
     />
-  )
-}
-
-const macSays = {
-  off: {
-    mark: 'stuck',
-    said: 'Notifications are off.',
-    more: 'Notifications from Nonlinear are turned off in its settings.',
-    go: 'Open System Settings',
-  },
-  unasked: {
-    mark: 'todo',
-    said: 'Notifications aren’t enabled yet.',
-    more: 'Your Mac hasn’t asked for permission.',
-    go: 'Request permission…',
-  },
-} as const
-
-interface MacShowsNoneProps {
-  mac: 'unasked' | 'off'
-  onMac: () => void
-  returnTo: ReturnTo
-  off: string | undefined
-}
-
-/** That the Mac shows none of it, and the way to change that. Once the Mac allows notices this
-    goes, maybe with the focus on its button: the switches below have it then. */
-function MacShowsNone({ mac, onMac, returnTo, off }: MacShowsNoneProps) {
-  const { mark, said, more, go } = macSays[mac]
-  const box = useGoesAway<HTMLDivElement>(returnTo)
-  return (
-    <div className="prefs-mac" role="status" ref={box}>
-      <StatusMark kind={mark} silent />
-      <p>
-        <strong>{said}</strong> {more}
-      </p>
-      <Button onPress={onMac} off={off}>
-        {go}
-      </Button>
-    </div>
   )
 }

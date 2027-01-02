@@ -86,7 +86,7 @@ export interface BackupsProps {
 
 const DAY = 24 * 60 * 60_000
 
-/** Preferences, the page of the backups. */
+/** Settings, Backups. */
 export function Backups({
   snapshots, bytes, failed, unread = null, second, leftover, found = [], foundHref, isRunning,
   onBackUp, onShowInFinder, before = [], onShowBefore, previewOpen = false, onChooseSecond, isChoosing = false, onStopSecond, isStoppingSecond = false, stoppedPlace = null,
@@ -107,7 +107,7 @@ export function Backups({
   return (
     <div className="prefs">
       <PreferencesHead on="backups" />
-      <PreferencesColumn label="Preferences, Backups" place="preferences-backups">
+      <PreferencesColumn label="Settings, Backups" place="preferences-backups">
         <div className="backups-now" data-state={state}>
           {/* Not the mark of "all is well" beside a "but". */}
           <StatusMark kind={{ trouble: 'stuck', none: 'todo', warned: 'progress', fine: 'done' }[state]} size={22} silent />
@@ -147,7 +147,7 @@ export function Backups({
         </div>
 
         {/* It can have the focus, for the moment after what is left over went. */}
-        <ul className="backups-box" ref={places} tabIndex={-1} aria-label="Backup locations">
+        <ul className="backups-box" ref={places} tabIndex={-1} data-setting="where-backups-are" aria-label="Backup locations">
           <Place
             mark={<StatusMark kind={failed === null && unread === null ? 'done' : 'stuck'} silent />}
             name="On this Mac"

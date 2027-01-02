@@ -968,7 +968,7 @@ pub enum FitWhat {
 
 /// Where the window of the Nonlinear of every day asks whether to go back to a backup. The
 /// time of the backup follows, as `Snapshot.at` says it.
-pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
+pub const GO_BACK_PAGE: &str = "/settings/backups?go_back=";
 
 /// The top of "Waiting on you", across all teams.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -73,7 +73,7 @@ test.describe('a letter while a page is opening', () => {
     const page = await openWindow({ path: '/history' })
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await holdForLetter(page, 'at_login', 'mac_shows')
-    await lead(page, '/preferences')
+    await lead(page, '/settings')
     await ready(page, 2)
     await type(page, field(page, 'Your name'), 'agent-c')
     await drafts(nonlinear).toEqual([['draft.owner.name', 'agent-c']])
@@ -85,7 +85,7 @@ test.describe('a letter while a page is opening', () => {
     const page = await openWindow({ path: '/history' })
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await holdForLetter(page, 'at_login', 'mac_shows')
-    await lead(page, '/preferences')
+    await lead(page, '/settings')
     await ready(page, 2)
     await type(page, page.getByRole('searchbox', { name: 'Find a setting' }), 'name')
   })
@@ -115,7 +115,7 @@ test.describe('a letter while a page is opening', () => {
 
 test.describe('a letter while something else changes', () => {
   test('your name, while another window gives another one: what is being typed stays, as a draft', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     await expect(field(page, 'Your name')).toBeVisible()
     await holdForLetter(page, 'basics')
     await ownersName(nonlinear, 'Skipper')

@@ -13,8 +13,8 @@ import {
   type OnShiftAgent,
   type SettingHit,
   type SettingsGroup,
-  type SettingsOther,
 } from './settings-find.ts'
+import type { OutsideEntry } from '../settings/table.ts'
 import { Count, Edge, RovingLink, ShiftGroup, type SideFold, useSmallWindow } from './sidebar.tsx'
 
 export interface WaitingFoot {
@@ -26,18 +26,16 @@ export interface WaitingFoot {
 }
 
 export interface SettingsSideProps {
-  /** Optional area heading under "Back to app" (omitted for SettingsToday; set for split areas). */
+  /** The heading under "Back to app": "Settings", or "Team settings". */
   title?: string | undefined
   /** Accessible name for the navigation landmark. Defaults to `title` or "Settings". */
   label?: string | undefined
   /** Groups of pages to list, each with its searchable settings. */
   groups: readonly SettingsGroup[]
-  /** Optional wider set of groups to search across (e.g. both Preferences and Crew once split). */
-  searchGroups?: readonly SettingsGroup[] | undefined
+  /** What the search also finds: what stands in the app. */
+  outside?: readonly OutsideEntry[] | undefined
   /** Address of the currently open page. */
   current: string
-  /** Optional cross-area link below the groups (e.g. "Crew and accounts" from Preferences). */
-  other?: SettingsOther | undefined
   /** Leaves settings to where one was before, or to the first screen. */
   onBack: () => void
   /** Called when a search hit is chosen. `fromLink` is true when activated via the hit `<Link>`. */
@@ -54,16 +52,14 @@ export interface SettingsSideProps {
   onWidth?: ((width: number | undefined, isDone: boolean) => void) | undefined
 }
 
-/** The settings left list that takes the place of the main sidebar while on a settings page:
-    "Back to app", "Find a setting", grouped pages (with optional cross-area link), and at its
-    foot "Waiting on you" and the agents on shift. */
+/** The list at the left that takes the place of the main sidebar while on a settings page:
+    "Back to app", "Find a setting", the pages in their groups, and at its foot "Waiting on you" and the agents on shift. */
 export function SettingsSide({
   title,
   label,
   groups,
-  searchGroups,
+  outside,
   current,
-  other,
   onBack,
   onChoose,
   initialQuery = '',
@@ -94,7 +90,7 @@ export function SettingsSide({
   const trimmed = query.trim()
   const isSearching = trimmed !== ''
   const mark = trimmed.replace(/[-/]+/g, ' ')
-  const hits = useMemo(() => findSettings(searchGroups ?? groups, trimmed), [searchGroups, groups, trimmed])
+  const hits = useMemo(() => findSettings(groups, trimmed, outside), [groups, trimmed, outside])
   const safeHit = hits.length === 0 ? -1 : Math.min(activeHit, hits.length - 1)
   const hitsId = `${idPrefix}-hits`
   const hitId = (index: number) => `${idPrefix}-hit-${String(index)}`
@@ -104,8 +100,8 @@ export function SettingsSide({
   const marked = entryFor(groups, current)
   // All navigable links in the page list, in order, for arrow navigation and roving tabindex.
   const allHrefs = useMemo(
-    () => [...listed.flatMap((group) => group.pages.map((page) => page.href)), ...(other ? [other.href] : [])],
-    [listed, other],
+    () => listed.flatMap((group) => group.pages.map((page) => page.href)),
+    [listed],
   )
   const tabHref =
     focusedHref !== undefined && allHrefs.includes(focusedHref)
@@ -357,27 +353,6 @@ export function SettingsSide({
                 </div>
               )
             })}
-            {other && (
-              <div data-actions className="set-side-other-wrap">
-                <RovingLink
-                  href={other.href}
-                  className="set-side-entry set-side-other"
-                  tabStop={other.href === tabHref}
-                  data-setting-nav=""
-                  data-href={other.href}
-                  onFocus={() => {
-                    setFocusedHref(other.href)
-                  }}
-                >
-                  <Icon name={other.icon} size={16} color="mut" />
-                  <span className="set-side-other-name">
-                    <Words>{other.name}</Words>
-                  </span>
-                  <Icon name="chevron" size={14} color="mut" />
-                </RovingLink>
-                <Actions excludeFromTabOrder name={other.name} href={other.href} />
-              </div>
-            )}
           </div>
         </div>
 

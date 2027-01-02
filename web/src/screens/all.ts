@@ -5,8 +5,8 @@ import { LiveTriage, useTriageCount } from './triage/live.tsx'
 import { ChatsScreen, OwnChatScreen } from './chats/live.tsx'
 import { LiveCommandMenu } from './command/live.tsx'
 import { LiveRooms, useUnreadRooms } from './rooms/live.tsx'
-import { CrewAndAccounts } from './crew/live.tsx'
-import { crewPages } from './crew/settings-search.ts'
+import { LiveCrew } from './crew/live-crew.tsx'
+import { LiveWorktrees } from './crew/worktrees.tsx'
 import { LiveDocs } from './docs/live.tsx'
 import { FileScreen, PageFileScreen } from './files/live-file.tsx'
 import { LiveSearch } from './find/live.tsx'
@@ -18,13 +18,13 @@ import { Mine } from './mine/live.tsx'
 import { LiveQuick } from './quick/live.tsx'
 import { LiveDrafts } from './new/live-drafts.tsx'
 import { LiveNewIssue, SaysFiled } from './new/live.tsx'
-import { PreferencesScreen } from './preferences/live.tsx'
-import { preferencesPages } from './preferences/settings-search.ts'
 import { LiveProjects } from './projects/screen.tsx'
 import { NewProject, Project, SettingsOfProject } from './project/live.tsx'
+import { SettingsScreen } from './settings/live.tsx'
+import { SETTINGS, settingsPageNames, teamSettingsPageNames } from './settings/table.ts'
 import type { Line } from './shell/screen.ts'
 import { LiveShortcuts } from './shortcuts/live.tsx'
-import { NewTeam, SettingsOfTeam, teamPages } from './team/live.tsx'
+import { NewTeam, SettingsOfTeam } from './team/live.tsx'
 import { TrashScreen } from './trash/live.tsx'
 import { UsageScreen } from './usage/live.tsx'
 import { WaitingOnYou } from './waiting/live.tsx'
@@ -64,7 +64,8 @@ export const screens: readonly Line[] = [
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
     name: ({ team }) => team ? `${team.name} settings` : 'Settings of a team',
-    pages: teamPages,
+    settings: true,
+    pages: teamSettingsPageNames,
     screen: SettingsOfTeam,
   },
   { address: '/teams/new', is: 'new-team', name: 'Add a team', over: true, makes: true, screen: NewTeam },
@@ -89,30 +90,23 @@ export const screens: readonly Line[] = [
 
   // At the bottom.
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' }, screen: UsageScreen },
-  {
-    address: '/crew/:page?',
-    name: 'Crew and accounts',
-    place: 'foot',
-    icon: 'crew',
-    key: 'crew',
-    settings: true,
-    pages: crewPages,
-    screen: CrewAndAccounts,
-  },
+  { address: '/crew', name: 'Crew', place: 'foot', icon: 'crew', key: 'crew', screen: LiveCrew },
   { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: TrashScreen },
   {
-    address: '/preferences/:page?',
-    name: 'Preferences',
+    address: SETTINGS,
+    name: 'Settings',
     place: 'foot',
     icon: 'display',
+    key: 'settings',
     settings: true,
-    pages: preferencesPages,
-    screen: PreferencesScreen,
+    pages: settingsPageNames,
+    screen: SettingsScreen,
   },
 
   // Reached from a menu or from another screen.
   { address: '/history', name: 'History', screen: AllHistory },
   { address: '/drafts', name: 'Drafts', screen: LiveDrafts },
+  { address: '/worktrees', name: 'Worktrees', screen: LiveWorktrees },
   { address: '/quick', name: 'Quick Add', alone: true, screen: LiveQuick },
   { address: '/chat/:chat', name: ({ words }) => (words['chat'] ? `Chat ${words['chat']}` : 'A chat'), alone: true, screen: OwnChatScreen },
   { address: '/welcome', is: 'first-start', name: 'Welcome to Nonlinear', alone: true, screen: Welcome },

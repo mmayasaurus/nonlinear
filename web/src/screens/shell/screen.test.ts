@@ -4,6 +4,7 @@ import { keyGroups } from '../../keys.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { screens } from '../all.ts'
+import { oldAddresses } from '../settings/moves.ts'
 import { find } from './router.tsx'
 import { addressOf, entryOf, faults, homeOf, isAlways, lookUp, nameOf, samples, teamOf, type Built, type Line } from './screen.ts'
 
@@ -189,7 +190,7 @@ test('every key that leads somewhere is one of the list of shortcuts', () => {
 const made = new URL('../addresses.txt', import.meta.url)
 
 test('the addresses that the server is tried with are those of the list', () => {
-  const now = `${samples(screens).join('\n')}\n`
+  const now = `${samples(screens, oldAddresses).join('\n')}\n`
   if (process.env['MAKE_ADDRESSES'] !== undefined) writeFileSync(made, now)
   expect(readFileSync(made, 'utf8'), 'Run it again with MAKE_ADDRESSES=1, and commit web/src/screens/addresses.txt.').toBe(now)
   // Every form of every line: with and without the part that can be left out, and each page.

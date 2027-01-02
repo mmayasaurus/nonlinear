@@ -1,7 +1,7 @@
 ---
-title: "Preferences: Backups"
-chapter: Preferences and backups
-screens: [/preferences/backups]
+title: Backups
+chapter: Settings and backups
+screens: [/settings/backups]
 does: [back-up-now, look-into-a-backup, go-back-to-a-backup]
 related: [copies, trash, preferences]
 words: [snapshots, restore, second folder, icloud, external disk, recovery, history]
@@ -10,7 +10,7 @@ gallery: [prefs?show=Backups, prefs?show=LookInside, prefs?show=GoBack]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-This screen shows whether automatic backups are working, where your backup copies live, and every saved backup you can inspect or restore. Open **Preferences** in the sidebar and choose **Backups**.
+This screen shows whether automatic backups are working, where your backup copies live, and every saved backup you can inspect or restore. Open **Settings** in the sidebar and choose **Backups**.
 
 ## Good to know
 

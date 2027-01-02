@@ -10,7 +10,9 @@ import { AccountAdd, isWritingAnAccount } from '../screens/crew/account-add.tsx'
 import { History } from '../screens/history/history.tsx'
 import type { PastLine } from '../screens/history/past.ts'
 import { UndoChanged } from '../screens/history/undo-changed.tsx'
-import { Preferences, type MacNotices } from '../screens/preferences/general.tsx'
+import { Preferences } from '../screens/preferences/general.tsx'
+import { Notifications } from '../screens/preferences/notifications.tsx'
+import type { MacShows } from '../wire/MacShows.ts'
 import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { TellMe, TellMeOff } from '../screens/preferences/tell-me.tsx'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
@@ -218,13 +220,14 @@ const goesOn = (what: unknown) => {
 const leaves = say('It would go on without this.')
 
 const screens: Record<string, () => ReactElement> = {
-  PracticeFind: () => <General mac="allowed" practice />,
+  PracticeFind: () => <General practice />,
   ...Object.fromEntries(practicePages.map((name) => ['Practice' + name, function Example() {
     return <Around><PracticeExample page={name.replace(/Small$|Dark$/, '')} off={useAway()} /></Around>
   }])),
-  Preferences: () => <General mac="allowed" />,
-  PreferencesOff: () => <General mac="off" />,
-  PreferencesUnasked: () => <General mac="unasked" />,
+  Preferences: () => <General />,
+  PreferencesNotices: () => <Notices mac="allowed" />,
+  PreferencesOff: () => <Notices mac="off" />,
+  PreferencesUnasked: () => <Notices mac="unasked" />,
   PreferencesLook: () => <Looks />,
   TellMe: () => (
     <Over>
@@ -1041,18 +1044,8 @@ function Back({ closed = false, since: first, ...props }: Pick<GoBackProps, 'sin
 /** Whether what was changed in Preferences has arrived: `&saving=failed`. */
 const saving = asked.get('saving') === 'failed' ? 'failed' : 'saved'
 
-function General({ mac: first, practice = false }: { mac: MacNotices; practice?: boolean }) {
+function General({ practice = false }: { practice?: boolean }) {
   const off = useAway()
-  // The Mac allows notices from some moment on. A test says when.
-  const [mac, setMac] = useState(first)
-  useEffect(() => {
-    const listening = new AbortController()
-    window.addEventListener('mac-allows', () => { setMac('allowed') }, listening)
-    return () => {
-      listening.abort()
-    }
-  }, [])
-  // As the store keeps a field: what is written is a draft until the server has taken it.
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
   const [refused, setRefused] = useState<{ name: string; why: string } | null>(null)
@@ -1076,7 +1069,6 @@ function General({ mac: first, practice = false }: { mac: MacNotices; practice?:
   // With `&login=unknown` the Mac hasn't said yet whether Nonlinear starts with it.
   const [atLogin, setAtLogin] = useState<boolean | null>(asked.get('login') === 'unknown' ? null : false)
   const [sendWith, setSendWith] = useState<'usual' | 'command' | 'enter'>('usual')
-  const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
   return (
     <Around>
       <Preferences
@@ -1109,6 +1101,29 @@ function General({ mac: first, practice = false }: { mac: MacNotices; practice?:
           note('link non')
           say('The Mac would ask before making the link.')()
         }}
+        off={off}
+      />
+    </Around>
+  )
+}
+
+function Notices({ mac: first }: { mac: MacShows }) {
+  const off = useAway()
+  // The Mac allows notices from some moment on. A test says when.
+  const [mac, setMac] = useState(first)
+  useEffect(() => {
+    const listening = new AbortController()
+    window.addEventListener('mac-allows', () => { setMac('allowed') }, listening)
+    return () => {
+      listening.abort()
+    }
+  }, [])
+  // As the store keeps a field: what is written is a draft until the server has taken it.
+  const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
+  return (
+    <Around>
+      <Notifications
+        saving={saving}
         tells={tells}
         onTell={(what, on) => {
           note(`tell ${what}`, on)
