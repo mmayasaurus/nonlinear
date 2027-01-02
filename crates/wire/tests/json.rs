@@ -747,7 +747,8 @@ fn the_trash_and_an_undo_look_like_this() {
             "page",
             "docs_folder",
             "look",
-            "font"
+            "font",
+            "status"
         ])
     );
     let holds = json!({
