@@ -1397,12 +1397,14 @@ When you build a screen:
   `pictureOfScreen` in `screen-picture.ts` answers for the picture of a working screen.
 - **From a canvas to an issue** goes through `crates/core/src/canvas/filed.rs`: the note or the design names its
   issue, and the issue shows the canvas, in the step that files it. The version that an issue was made of is
-  written down nowhere. It is what the design was at the last change before the step that filed it, also
-  after undo and redo. The page sends everything in one request, because Undo takes a new issue back only while
+  not written down there. It is the one in `kept` of the pick that counted when the issue was made, also after undo
+  and redo. The page sends everything in one request, because Undo takes a new issue back only while
   nothing else has happened to it. What is added to an issue that is there already follows the same rule: once its
-  comment was edited or answered, that step stays as a whole. A window files only the design and the version that it
-  shows (`is_still`, and `useChanged` in `into-issues.tsx`). The brief counts only the notes that were filed with
-  the issue, and a requirement that came from an agent's note keeps its author in the event `note.line`. The link on
+  comment was edited or answered, that step stays as a whole. A window files only the pick that it
+  shows (`is_still`, and `useChanged` in `into-issues.tsx`), whatever the canvas shows by now, and its picture has
+  one maker, `pictureOfPick`. A design or a note belongs to one issue that is there. If that one goes, `settle` gives
+  it back to the older one. The brief counts only the notes that were filed with
+  the issue, and if the canvas is the issue's own, it says how many others there are. And a requirement that came from an agent's note keeps its author in the event `note.line`. The link on
   the issue stays as long as another note or design there needs it, or if somebody made it by hand.
 - **Waiting for a screen** always ends with a reason (`canvas/waits.rs`), and a late screen still fills its place
   unless somebody else was asked. Each request has the number of its note. Whoever stops, reminds or asks somebody
@@ -1431,6 +1433,14 @@ When you build a screen:
   `frames.ts`, from a real frame: only there the styles are worked out, and the page's own policy refuses
   them elsewhere. A screen that is pasted, on the same canvas too, is one of its own: `bring` copies its HTML,
   and its history starts there.
+- **A version is the same screen later, and an alternative is another idea,** which is a screen of its own. A pick
+  (`CanvasPick`) keeps in `kept` what the owner saw: the version, the size, the mode and the styles. Only the
+  owner moves it. Whether the canvas shows something else by now is worked out in `since` in `canvas/pick.rs` and
+  nowhere else, and a pick from before `kept` says that its version is unknown. `tell` there says which agents
+  hear of it. Two of anything side by side is `compare.tsx`. Which part is which comes from the core
+  (`ScreenView::beside`), and what looks different is measured in `differences.ts`. The name and the star of
+  a version stand in the shape (`customData.versions`), so history and undo have them already. Bringing back
+  an earlier canvas (`canvas_back`) never takes away what was added since.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

@@ -683,6 +683,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             window: 0,
             layout: nonlinear_wire::WindowTabs {
                 revision: None,
+                panes: None,
                 active: 1,
                 tabs: vec![nonlinear_wire::WindowTab {
                     id: 1,

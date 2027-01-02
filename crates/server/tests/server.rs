@@ -520,6 +520,14 @@ fn number_field(name: &str) -> nonlinear_wire::OwnField {
 }
 
 fn owner_ops() -> Vec<OwnerOp> {
+    let opinions = || nonlinear_wire::OpinionOptions {
+        code: true,
+        docs: true,
+        brain: true,
+        second: false,
+        question: None,
+        source: None,
+    };
     let crew = NewCrew {
         name: "agent-x".into(),
         family: "x".into(),
@@ -594,10 +602,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             )
             .unwrap(),
         ),
+        OwnerOp::CanvasBack {
+            canvas: 1,
+            to: 1,
+            seen: 2,
+        },
         OwnerOp::ScreenBack {
             canvas: 1,
             thing: 2,
             version: 1,
+            seen: None,
         },
         OwnerOp::AskScreens(
             serde_json::from_value(
@@ -779,6 +793,31 @@ fn owner_ops() -> Vec<OwnerOp> {
             to: common::window_ops::automation("Welcome"),
             before: None,
         },
+        OwnerOp::RequestOpinions {
+            id: id(),
+            who: vec![],
+            until: None,
+            options: opinions(),
+        },
+        OwnerOp::BuildOpinion(nonlinear_wire::OpinionPlan {
+            id: id(),
+            round: 1,
+            from: String::new(),
+            description: "Plan".into(),
+            existing: vec![],
+            done_means: vec![],
+            parts: vec![],
+        }),
+        OwnerOp::AskAboutIdea(nonlinear_wire::OpinionIdea {
+            team: "TST".into(),
+            project: 1,
+            idea: String::new(),
+            who: vec![],
+            until: None,
+            options: opinions(),
+        }),
+        OwnerOp::EndOpinions { round: 0 },
+        OwnerOp::ChooseSummaryWriter { round: 0, name: "agent-a".into() },
         OwnerOp::AskForVote {
             ids: vec!["TST-1".into()],
             who: vec!["agent-a".into()],
@@ -918,6 +957,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let notice = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],
@@ -983,6 +1023,26 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 limit: 5,
             },
             true,
+        ),
+        (
+            Op::Opinions {
+                id: id(),
+                limit: None,
+                offset: None,
+            },
+            true,
+        ),
+        (
+            Op::Opinion {
+                id: id(),
+                round: 0,
+                reply: nonlinear_wire::OpinionReply::Summary(nonlinear_wire::OpinionSummary {
+                    agree: vec![],
+                    differ: vec![],
+                    questions: vec![],
+                }),
+            },
+            false,
         ),
         (Op::Roadmap, true),
         (
@@ -1155,6 +1215,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 version: None,
                 part: None,
                 to_save: None,
+                beside: None,
             },
             true,
         ),
@@ -1704,6 +1765,7 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
             // No vote runs.
+            Op::Opinion { .. } => 404,
             Op::Vote { .. } => 400,
             // Nobody was asked for that screen.
             Op::CanvasRelease { .. } => 400,
@@ -1754,6 +1816,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
+            Op::Opinion { .. } => 403,
             Op::ReadNew
             | Op::Next { .. }
             | Op::Check { .. }
@@ -1788,13 +1851,15 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         if let OwnerOp::PickToIssue { version, .. } = &mut op {
             // Only what is picked, in the version that is there.
-            let to = json!({"thing": 2, "name": "A", "why": ""});
+            let last: u32 =
+                s.one("SELECT max(version) FROM canvas_screens WHERE canvas_id = 1 AND n = 2");
+            let kept = json!({"change": 1, "version": last, "size": [390, 844]});
+            let to = json!({"thing": 2, "name": "A", "why": "", "kept": kept});
             let changes = json!([{"field": "picked", "from": null, "to": to}]);
             let pick = json!({"edit": [{"what": {"canvas": 1}, "changes": changes}]});
             let answer = s.call(&owner, pick).await;
             assert_eq!(answer.status, 200, "{}", answer.body);
-            *version =
-                s.one("SELECT max(version) FROM canvas_screens WHERE canvas_id = 1 AND n = 2");
+            *version = Some(last);
         }
         let expected = match op {
             OwnerOp::WorkRepo { .. }
@@ -1808,11 +1873,17 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::CycleDates { .. }
             | OwnerOp::AskForVote { .. }
             | OwnerOp::DiscardUpdate { .. } => 400,
+            OwnerOp::BuildOpinion(_)
+            | OwnerOp::AskAboutIdea(_)
+            | OwnerOp::RequestOpinions { .. } => 400,
+            OwnerOp::EndOpinions { .. } | OwnerOp::ChooseSummaryWriter { .. } => 404,
             OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
             OwnerOp::PlaceNote { .. } => 400,
+            // The canvas isn't at the change that this preview showed.
+            OwnerOp::CanvasBack { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.

@@ -1,3 +1,5 @@
+import { useAskOpinions } from '../opinions/asking.ts'
+import { MenuItem } from '../../parts/actions/offer.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { Button } from 'react-aria-components/Button'
@@ -108,6 +110,7 @@ export function PageTree({ homeName, homeHref, isHome, onHome, tree, own, files,
       unfolded: [...sections.map(({ id }) => id), ...new Set(parents)].filter((id) => !folded.has(String(id))),
     }
   }, [sections, tree, own, folded])
+  const ask = useAskOpinions()
   const lines = useMemo<readonly Top[]>(() => [{ id: HOME }, ...sections], [sections])
 
   // Folding takes lines out of sight that are all still there, and that is nobody else's doing.
@@ -213,7 +216,12 @@ export function PageTree({ homeName, homeHref, isHome, onHome, tree, own, files,
         <span className="docs-line-name">
           <Title>{line.page.name}</Title>
         </span>
-        <Actions name={line.page.name} href={pageHref(line.page)} />
+        <Actions name={line.page.name} href={pageHref(line.page)}>
+          {ask && <MenuItem icon="comment" off={off} onAction={() => {
+            const { id, project, name } = line.page
+            ask({ idea: name, project, source: { page: { id, project } } })
+          }}>Ask for opinions…</MenuItem>}
+        </Actions>
         {isDue(line.page) && <span className="docs-line-due">Recheck</span>}
         {line.inside.length > 0 && folded.has(String(line.id)) && <span className="docs-line-count" aria-hidden="true">{fromTop(line.inside).length}</span>}
         {/* It takes no room before somebody points at the line, or a name would be cut for it. */}

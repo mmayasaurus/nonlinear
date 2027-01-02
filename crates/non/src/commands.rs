@@ -178,6 +178,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::Fields { .. }
         | Command::Cycles { .. }
+        | Command::Opinions { .. }
         | Command::Votes { .. }
         | Command::Roadmap
         | Command::Automations { .. }
@@ -242,6 +243,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Triage { what: Some(_), .. }
+        | Command::Opinion { .. }
         | Command::Vote { .. }
         | Command::Create { .. }
         | Command::Edit { .. }
@@ -776,7 +778,7 @@ impl Ready {
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
-            Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
+            Command::Canvas { what, id, at } => self.drawing(command, what.as_ref(), (*id, *at)),
             Command::Notes { canvas, issue, page, before, limit } => {
                 let of = match (canvas, issue, page) {
                     (Some(canvas), Some(issue), _) => NotesOf::Filed {
@@ -987,6 +989,26 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Opinions { id, limit, live_offset } => self.look(
+                command,
+                Op::Opinions { id: id.clone(), limit: *limit, offset: *live_offset },
+                |show, page| crate::votes::opinions(show, id, &page),
+            ),
+            Command::Opinion { id, round, answer, summary } => {
+                use nonlinear_wire::OpinionReply;
+                let reply = if let Some(text) = answer {
+                    serde_json::from_str(text).map(OpinionReply::Answer)
+                } else {
+                    serde_json::from_str(summary.as_deref().unwrap_or_default())
+                        .map(OpinionReply::Summary)
+                }
+                .map_err(|_| Failed::new("Couldn’t read the JSON. Check non opinion --help for the fields."))?;
+                self.change(
+                    command,
+                    Op::Opinion { id: id.clone(), round: *round, reply },
+                    |_, (): ()| format!("Recorded your response. Check progress with non opinions {id}."),
+                )
+            }
             Command::Votes { id, all, after } => {
                 let one = id.is_some();
                 let op = Op::Votes {

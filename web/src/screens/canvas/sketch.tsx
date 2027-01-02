@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { around } from './marks.ts'
+import type { Area } from '../../wire/Area.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { cssOf, isPhone, pictureOfHtml } from './frames.ts'
@@ -149,8 +150,9 @@ export function usePicture(sha: string | null, getPicture: (sha: string) => Prom
   return its && its.sha === sha ? its.address : undefined
 }
 
-/** `picked`: the number of the design that was picked. The others are paler then. */
-export function Sketch({ things, picked, ...fills }: { things: readonly CanvasThing[]; picked?: number | undefined } & Fills) {
+/** `picked`: the number of the design that was picked. The others are paler then. `frame`: what of the canvas
+    shows, so that two of these have one scale. */
+export function Sketch({ things, picked, frame, ...fills }: { things: readonly CanvasThing[]; picked?: number | undefined; frame?: Area } & Fills) {
   const all = things.map(placeOf)
   /** Words that stand in a box are drawn with it. */
   const inside = insideOf(things)
@@ -165,7 +167,7 @@ export function Sketch({ things, picked, ...fills }: { things: readonly CanvasTh
   const best = shown.find(({ thing }) => thing.n === picked)
   const isPale = ({ thing, x, y }: Drawn) => best !== undefined && thing.n !== picked && !(x >= best.x && y >= best.y && x <= best.x + best.w && y <= best.y + best.h)
   return (
-    <svg className="canvas-sketch" viewBox={`${String(left - edge)} ${String(top - edge)} ${String(wide + 2 * edge)} ${String(high + 2 * edge)}`} aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
+    <svg className="canvas-sketch" viewBox={frame ? [frame.x, frame.y, frame.w, frame.h].join(' ') : `${String(left - edge)} ${String(top - edge)} ${String(wide + 2 * edge)} ${String(high + 2 * edge)}`} aria-hidden="true" strokeLinecap="round" strokeLinejoin="round">
       {(big ? shown.filter((drawn) => big.has(drawn)) : shown).map((drawn) => <g key={drawn.thing.id} opacity={isPale(drawn) ? 0.4 : undefined}><One drawn={drawn} inside={inside.get(drawn.thing.id)} {...fills} /></g>)}
     </svg>
   )

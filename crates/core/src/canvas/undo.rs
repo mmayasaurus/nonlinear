@@ -140,6 +140,27 @@ pub(super) fn as_of(
         .collect())
 }
 
+type Things = BTreeMap<u32, CanvasThing>;
+
+/// Everything that was changed after this change, as it is now and as it was then. What was added
+/// since is there as gone.
+pub(super) fn changed_since(
+    conn: &Connection,
+    canvas: i64,
+    change: i64,
+) -> Result<(Things, Things), CoreError> {
+    let mut now = BTreeMap::new();
+    let mut query =
+        conn.prepare_cached("SELECT thing FROM canvas_things WHERE canvas_id=?1 AND change_no>?2")?;
+    for text in query.query_map([canvas, change], |r| r.get::<_, String>(0))? {
+        let item: CanvasThing = serde_json::from_str(&text?)?;
+        now.insert(item.n, item);
+    }
+    let mut was = now.clone();
+    rewind(conn, canvas, change, &mut was)?;
+    Ok((now, was))
+}
+
 fn rewind(
     conn: &Connection,
     id: i64,
@@ -222,6 +243,75 @@ impl Store {
             undo_event(&tx, event, anyway)
         })
     }
+}
+
+impl Store {
+    /// The canvas as it was at an earlier change, as one new change. What was added since stays, and
+    /// so does a screen that somebody has filled since: bringing something back never takes anything
+    /// away. `seen`: the change that the owner saw in the preview.
+    pub fn canvas_back(&self, ctx: &Ctx, id: i64, to: i64, seen: i64) -> Result<Drawn, CoreError> {
+        self.write(ctx, "canvas_back", &(id, to, seen), |tx| {
+            if ctx.actor != Actor::Owner {
+                return Err(CoreError::Forbidden(
+                    "Only the owner can restore an earlier canvas.".into(),
+                ));
+            }
+            let canvas = get(tx.conn, ctx.actor, id)?;
+            if canvas.row.change != seen {
+                return Err(super::draw::invalid(
+                    "The canvas changed. Review the current version before trying again.",
+                ));
+            }
+            if to < 1 || to >= canvas.row.change {
+                return Err(super::draw::invalid("Choose an earlier change."));
+            }
+            let (now, was) = changed_since(tx.conn, id, to)?;
+            let mut save = Save::new(tx, &canvas)?;
+            let mut count = 0;
+            for (n, mut item) in was {
+                let old = &now[&n];
+                if !old.gone {
+                    super::waits::keep(old, &mut item);
+                }
+                let filled = super::screens::has_html(old) && !super::screens::has_html(&item);
+                let same = old.gone == item.gone && is_same_body(&old.body, &item.body);
+                if item.gone || filled || same {
+                    continue;
+                }
+                // Its name can be somebody else's by now.
+                let taken = super::thing(tx.conn, id, &item.name)?
+                    .is_some_and(|other| other.n != n && !other.gone && !item.name.is_empty());
+                if taken {
+                    let name = format!("{} (from change {to})", item.name);
+                    item.body["name"] = serde_json::json!(name);
+                    item.name = name;
+                }
+                save.put(Some(old), item)?;
+                count += 1;
+            }
+            if count == 0 {
+                return Err(super::draw::invalid(
+                    "Nothing to restore. Everything from then is still on the canvas.",
+                ));
+            }
+            save.finish(
+                &format!("Restored the canvas to just after change {to}"),
+                None,
+                None,
+            )
+        })
+    }
+}
+
+/// Each save counts up these two. Nothing else about a shape changes by itself.
+fn is_same_body(one: &Value, other: &Value) -> bool {
+    let bare = |body: &Value| {
+        let mut fields = body.as_object().cloned().unwrap_or_default();
+        fields.remove("version");
+        fields.remove("versionNonce");
+        fields
+    };
+    bare(one) == bare(other)
 }
 
 fn summary(item: &CanvasThing) -> Option<String> {

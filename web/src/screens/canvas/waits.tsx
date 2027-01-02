@@ -24,7 +24,7 @@ export function standing({ waits_for: who, since, ended }: ScreenMark, crew: Peo
   if (ended) return { says: ended.by === 'owner' ? 'You stopped waiting' : `${ended.who} can’t make this`, why: ended.why, isOver: true }
   if (who === null) return { says: 'Nobody is making this', why: null, isOver: true }
   if (!crew.some(({ name }) => name === who)) return { says: 'Nobody is making this', why: `${who} isn’t in the crew anymore.`, isOver: true }
-  if (since !== undefined && now - since >= LONG) return { says: `No screen from ${who} yet`, why: `${who} was asked more than a day ago. Now any agent can make it.`, isOver: true }
+  if (since !== undefined && now - since >= LONG) return { says: `No screen from ${who} yet`, why: `${who} was asked at least a day ago. Any agent can make this screen now.`, isOver: true }
   return { says: `Waiting for ${who}`, why: null, isOver: false }
 }
 
@@ -62,7 +62,7 @@ export function Waits({ thing, name, mark, notes, people, askable, onInstead, on
       label={`${name}: ${says}`}
       width={340}
       side="bottom start"
-      button={<Button size="small" look={isOver ? 'secondary' : 'quiet'} label={`${says}. What now with ${name}?`}>{isOver ? 'What now?' : 'Details'}</Button>}
+      button={<Button size="small" look={isOver ? 'secondary' : 'quiet'} label={`${says}. Show options for ${name}`}>{isOver ? 'Show options' : 'Details'}</Button>}
     >
       {(close) => (
         <div className="canvas-form canvas-wait" inert={isSending}>
@@ -73,21 +73,21 @@ export function Waits({ thing, name, mark, notes, people, askable, onInstead, on
           </div>
           {note && <blockquote><Words>{note.body}</Words></blockquote>}
           {answer && <p><strong><Words>{answer.author}</Words></strong> <Words>{answer.body}</Words></p>}
-          {!note ? <p>The first request is gone. Remove this screen and ask for a new version.</p> : others.length > 0
+          {!note ? <p>The original request is no longer available. Remove this screen and request a new version.</p> : others.length > 0
             ? (
               <div className="canvas-small-row">
                 <AskWhom label="Ask another agent" askable={others} value={who} onChange={setWho} people={people} />
                 <Button size="small" isDisabled={who === null} off={off} onPress={() => { if (who !== null) send('wait', async () => { await onInstead(thing.n, note.id, who) }, close) }}>Ask</Button>
               </div>
             )
-            : <p>There is nobody else to ask. <TextLink href={addressOf('/crew/:page?', {})}>Crew and accounts</TextLink></p>}
+            : <p>There’s no other agent to ask. <TextLink href={addressOf('/crew/:page?', {})}>Crew and accounts</TextLink></p>}
           <div className="canvas-small-row">
             {!isOver && note && <Button size="small" off={off} onPress={() => { send('wait', async () => { await onInstead(thing.n, note.id, null) }, close) }}>Remind {mark.waits_for}</Button>}
             {note && <Button size="small" icon="docs" onPress={() => { copyLater('the request', Promise.resolve(note.body)) }}>Copy request</Button>}
           </div>
           {mark.waits_for !== null && (
             <div className="canvas-wait-stop">
-              <Field label="Why do you stop waiting?" look="medium" value={reason} onChange={setReason} />
+              <Field label="Reason for stopping" look="medium" value={reason} onChange={setReason} />
               <Button size="small" isDisabled={reason.trim() === ''} off={off} onPress={() => { send('wait', async () => { await onStop(thing.n, mark.request, reason.trim()) }, close) }}>Stop waiting</Button>
             </div>
           )}

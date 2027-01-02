@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Notifications } from '../yours/bell.tsx'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
 import { lasting, useClock } from '../../parts/ago.tsx'
@@ -15,6 +16,7 @@ import { PlanFacts } from './plan-facts.tsx'
 import { writeDescription } from './in-place.tsx'
 import { estimateButton, runningVote } from '../estimates/size.tsx'
 import { useSizeOfIssue } from '../votes/live.tsx'
+import { useOpinions } from '../opinions/issue.tsx'
 import { cycleChoices } from '../issues/choices.tsx'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -30,6 +32,7 @@ import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { IssueCanvases } from '../canvas/live.tsx'
 import { roomHref } from '../rooms/live.tsx'
 import { saidKey } from '../rooms/words.ts'
+import { typesOf } from '../said/said.ts'
 import { roomExtras } from '../rooms/write.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
@@ -74,7 +77,7 @@ const Code = lazy(() => import('../code/screen.tsx'))
 
 function IssueTabs({ id, code }: { id: string; code: boolean }) {
   const href = addressOf('/issue/:issue', { issue: id })
-  const tabs = useGoesAway<HTMLElement>(() => document.querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
+  const tabs = useGoesAway<HTMLElement>(() => activeScreen().querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
   return (
     <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
       <Leads className="page-tab" href={href} current={!code}>Issue</Leads>
@@ -115,10 +118,6 @@ function OneIssue({ id, name }: { id: string; name: string }) {
   return <Page issue={now} name={name} />
 }
 
-/** What an issue can be, as `non` names it. A team can have others, and they are found by its rules
-    for proof and by its issues. */
-const types = ['bug', 'feature', 'chore', 'docs']
-
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 const unique = (all: readonly (string | null)[]) => [...new Set(all)].filter((one) => one !== null)
 
@@ -127,12 +126,11 @@ export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
   const rows = useRows({ team: prefix })
   return useMemo(() => {
     const team = teams.find((one) => one.prefix === prefix)
-    const ruled = Object.keys(team?.proof_rules ?? {}).filter((one) => one !== '*')
     return {
       statuses: team?.statuses ?? [],
       labels: labels.filter((one) => one.team === null || one.team === prefix),
       projects: projects.filter((one) => isOfTeam(one, prefix)),
-      types: unique([...types, ...ruled, ...rows.map(({ type }) => type)]),
+      types: typesOf(team ? [team] : [], rows),
       areas: unique(rows.map(({ area }) => area)).sort(),
     }
   }, [teams, labels, projects, rows, prefix])
@@ -353,6 +351,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const edit = (change: Change, then: () => void) => {
     undoing.sent(send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then)).answer)
   }
+  const opinions = useOpinions(issue)
   const { estimate: size, estimateSaid, described, ...sized } = useSizeOfIssue({
     issue, writing, onAddSubIssue: addSubIssue, onDescription: writeDescription,
     onEstimate: (change) => {
@@ -475,7 +474,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         onOpenFact={setOpenFact}
         question={askNumber}
         underReport={(ask) => {
-          const here = () => document.querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)
+          const here = () => activeScreen().querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)
           return <Said key={askKey(ask)} inline ask={ask} crew={everybody} ownLine={here} returnTo={here}
             about={() => ({ title: issue.title, hasProject: issue.project !== null })} {...{ off, useSend, useUnsaved, useDrafts }} />
         }}
@@ -542,7 +541,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
-        planning={{ ...sized, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
+        planning={{ ...sized, ...opinions, beside: <>{opinions.beside}{sized.beside}</>, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
           value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
           onChange: (to, from) => {
             const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })

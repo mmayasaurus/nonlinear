@@ -37,10 +37,8 @@ test('a line says why its file isn’t attached, and offers only what fits', () 
   expect(page).toContain('Stopped, so it isn’t attached')
   expect(page).toContain('Queued as version 3')
   expect(page.match(/aria-label="[^"]*"/g)).toEqual([
-    'aria-label="Files"', 'aria-label="Try again: 1.png"', 'aria-label="Dismiss 1.png"', 'aria-label="Dismiss 2.png"', 'aria-label="Stop 3.png"',
+    'aria-label="Files"', 'aria-label="Stop all"', 'aria-label="Try again: 1.png"', 'aria-label="Dismiss 1.png"', 'aria-label="Dismiss 2.png"', 'aria-label="Stop 3.png"',
   ])
-  // Something is on its way, so the button at the top stops it.
-  expect(page).toContain('Stop all')
   expect(drawn([one('1', { state: 'refused', why: 'No.' })])).not.toContain('Stop all')
 })
 

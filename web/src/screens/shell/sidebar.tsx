@@ -1,3 +1,4 @@
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { StoppedLink } from '../crew/live-stop.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Actions } from '../../parts/actions/actions.tsx'
@@ -45,7 +46,9 @@ function onSmallWindow(tell: () => void) {
 }
 
 export function useSmallWindow(): boolean {
-  return useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
+  const pane = usePaneSize()
+  const small = useSyncExternalStore(onSmallWindow, () => window.matchMedia(SMALL_WINDOW).matches, () => false)
+  return pane ? pane.width <= 1100 || pane.height <= 700 : small
 }
 
 export type SideFold = [folded: boolean, setFolded: (folded: boolean) => void]
@@ -88,6 +91,8 @@ export interface SidebarProps {
   /** The prefix of the team that the window shows. Nothing if there is no team yet. */
   team: string | undefined
   onTeam: (prefix: string) => void
+  /** "New issue", as its key does it: it belongs to the page that shows. */
+  onNew: () => void
   /** The projects of that team. */
   projects: readonly ProjectView[]
   projectFold: SideFold
@@ -113,7 +118,7 @@ export interface SidebarProps {
   onShift?: ReactNode
 }
 
-export function Sidebar({ built, teams, team, onTeam, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, own, onShift }: SidebarProps) {
+export function Sidebar({ built, teams, team, onTeam, onNew, projects, projectFold, ProjectActions, rows, snoozed, here, width, isUsual, onWidth, favorites, own, onShift }: SidebarProps) {
   const entries = (place: Built['place']) => built.filter((line) => line.place === place)
   const ofProject = built.find((line) => line.place === 'project')
   const allProjects = built.find((line) => line.address === '/projects')
@@ -142,7 +147,14 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
   return (
     <nav id="sidebar" className="side-frame" data-icons={width === ICONS ? true : undefined} aria-label="Main" style={{ width }}>
       <div className="side">
-        <div className="side-head">
+        {/* Around the link, and not as its `onClick`: for Enter React Aria calls that only after it has gone. */}
+        <div className="side-head" onClickCapture={(event) => {
+          // With ⌘ it opens a tab, as every link does.
+          if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+          if (!(event.target instanceof Element) || !event.target.closest('a[data-new]')) return
+          event.preventDefault()
+          onNew()
+        }}>
           <Logo />
           <TeamSwitch built={built} teams={teams} team={team} onTeam={onTeam} rows={rows} snoozed={snoozed} />
           {entries('head').map((line) => (
@@ -152,6 +164,7 @@ export function Sidebar({ built, teams, team, onTeam, projects, projectFold, Pro
               href={entryOf(line, team) ?? '/'}
               aria-label={typeof line.name === 'string' ? line.name : undefined}
               aria-current={isHere(line) ? 'page' : undefined}
+              data-new={line.key === 'new' || undefined}
             >
               {line.icon && <Icon name={line.icon} />}
             </Link>

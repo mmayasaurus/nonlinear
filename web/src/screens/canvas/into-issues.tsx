@@ -16,26 +16,20 @@ import type { NoteLine } from '../../wire/NoteLine.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
+import { designSaid } from './picked.ts'
 import { beginningOf } from './said.ts'
 import { usePicture } from './sketch.tsx'
 
-/** The design that was picked, as a window showed it. What is filed is this, or nothing. */
-export interface Design {
-  picked: CanvasPick
-  /** `null`: it is a drawing. */
-  version: number | null
-  /** The last change of it. A drawing has nothing else that says whether it is still the same. */
-  change: number | null
-}
-const isSame = (one: Design, now: Design | null) =>
-  one.picked.thing === now?.picked.thing && one.version === now.version && (one.version !== null || one.change === now.change)
-/** Whether it changed since a window opened. Once it did, the files of that window are of another one for good. */
-export function useChanged(design: Design | null, now: Design | null) {
+/** What tells one pick from another. A version stays the same whenever it was picked, and a drawing has only the day. */
+const whatOf = ({ thing, kept }: CanvasPick) => JSON.stringify([thing, kept?.version === undefined ? kept : { ...kept, change: 0 }])
+/** Whether something else was picked since a window opened. Once it was, the files of that window are of another one for
+    good. A newer version on the canvas is no reason: the pick stays at its own. */
+export function useChanged(design: CanvasPick | null, now: CanvasPick | null) {
   const [isChanged, setChanged] = useState(false)
-  if (!isChanged && design && !isSame(design, now)) setChanged(true)
+  if (!isChanged && design && (!now || whatOf(design) !== whatOf(now))) setChanged(true)
   return isChanged
 }
-export const CHANGED = 'The picked design changed while this was open. Close this, look at the design and try again.'
+export const CHANGED = 'Your pick changed while this was open. Close this window, review the design and try again.'
 
 /** One issue that somebody asks for here: of a note, or of the design. */
 export interface Wanted {
@@ -86,8 +80,8 @@ export function AddThere({ alike: [one], off, onAdd }: { alike: readonly Alike[]
       {one && (
         <div className="canvas-into-same">
           <Icon name="same" size={18} color="acc" />
-          <p>Looks like <strong>{one.id}</strong>, <Words>{one.title}</Words></p>
-          <Button look="text" label={`Add it to ${one.id}`} off={off} onPress={() => { onAdd(one.id) }}>Add it there</Button>
+          <p>Similar issue: <strong>{one.id}</strong>, <Words>{one.title}</Words></p>
+          <Button look="text" label={`Add to issue ${one.id}`} off={off} onPress={() => { onAdd(one.id) }}>Add to existing issue</Button>
         </div>
       )}
     </div>
@@ -117,11 +111,13 @@ export function describe(note: CanvasNote, canvas: { id: number; title: string }
 }
 
 /** "Turn into issues": the design that was picked and every open note, each with a title to change. */
-export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, notesProblem, choices, drafting, getPicture, onDraw, onMake, onAdd, onClose, returnTo, off }: {
+export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, notesProblem, choices, drafting, getPicture, since, onDraw, onMake, onAdd, onClose, returnTo, off }: {
   canvas: { id: number; title: string }
   check: (selected: Set<number> | null) => string | undefined
   /** What is picked at this moment. */
-  now: Design | null
+  now: CanvasPick | null
+  /** What changed on the canvas since it was picked. */
+  since: string | undefined
   /** The issue that was made of the design already. */
   pickedIssue: string | null
   issueHref: (issue: string) => string
@@ -132,7 +128,7 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
   drafting: Drafting
   getPicture: (sha: string) => Promise<Blob>
   /** Draws the design and keeps the picture. Breaks with the reason if it can’t. */
-  onDraw: () => Promise<string>
+  onDraw: (design: CanvasPick) => Promise<string>
   /** Files one, and breaks with the server's words if it can't. */
   onMake: (wanted: Wanted) => Promise<unknown>
   /** Puts it on an issue that is there already. */
@@ -142,21 +138,20 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
   off: string | undefined
 }) {
   const [design] = useState(now)
-  const picked = design?.picked ?? null
   const isChanged = useChanged(design, now)
   /** The picture of the design, made when this opened. So it is said before anything is filed if there is none. */
   const [picture, setPicture] = useState<{ sha: string } | { missing: string }>()
-  const draw = useEffectEvent(() => (design && pickedIssue === null ? onDraw() : null))
+  const draw = useEffectEvent(() => (design && pickedIssue === null ? onDraw(design) : null))
   useEffect(() => {
     let isOver = false
     draw()?.then(
       (sha) => { if (!isOver) setPicture({ sha }) },
-      (why: unknown) => { if (!isOver) setPicture({ missing: `The picture couldn’t be made: ${why instanceof Error ? why.message : String(why)} You can create the issue without it.` }) },
+      (why: unknown) => { if (!isOver) setPicture({ missing: `Couldn’t create the picture. ${why instanceof Error ? why.message : String(why)} You can create the issue without it.` }) },
     )
     return () => { isOver = true }
   }, [])
   const rows: Row[] = [
-    ...(picked && pickedIssue === null ? [{ key: 'issue pick', note: null, title: `Build “${picked.name}”`, from: 'From the design you picked' }] : []),
+    ...(design && pickedIssue === null ? [{ key: 'issue pick', note: null, title: `Build “${design.name}”`, from: 'From the design you picked' }] : []),
     ...(notes ?? []).filter(({ state, issue }) => state !== 'settled' && issue === null).map((note) => ({
       key: `issue ${String(note.id)}`, note, title: titleOf(note.body), from: `From note ${String(note.id)}${note.replies.length === 0 ? '' : `, with ${counted(note.replies.length, 'reply', 'replies')}`}`,
     })),
@@ -175,7 +170,7 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
   const isOut = ({ note }: Row) => note === null && isChanged
   const chosen = open.filter((row) => ticked?.has(row.key) && !isOut(row))
   const isPreparing = chosen.some(({ note }) => note === null) && !picture
-  const selected = chosen.flatMap(({ note }) => note ? note.pin.canvas.spot.on.map(({ thing }) => thing) : picked ? [picked.thing] : [])
+  const selected = chosen.flatMap(({ note }) => note ? note.pin.canvas.spot.on.map(({ thing }) => thing) : design ? [design.thing] : [])
   const summary = chosen.length ? check(chosen.some(({ note }) => note?.pin.canvas.spot.mark === 'whole') ? null : new Set(selected)) : undefined
   const titleFor = ({ key, title }: Row) => drafting.drafts[key]?.text ?? title
   const isSending = rows.some(({ key }) => stateOf(key).isSending)
@@ -183,11 +178,11 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
   const isDone = notes !== undefined && (open.length === 0 || (made.size > 0 && chosen.length === 0))
   const list = useNextLine()
   const close = () => { if (!isSending) onClose() }
-  const textOf = (row: Row) => row.note ? describe(row.note, canvas) : [picked?.why, `The design is “${picked?.name ?? ''}” on canvas ${String(canvas.id)}, “${canvas.title}”.`].filter(Boolean).join('\n\n')
+  const textOf = (row: Row) => row.note ? describe(row.note, canvas) : design ? designSaid(design, canvas) : ''
   const sendOne = (row: Row, where?: string) => {
     const title = titleFor(row)
     const wanted = {
-      note: row.note, design: row.note === null && design ? { thing: design.picked.thing, version: design.version } : null,
+      note: row.note, design: row.note === null && design ? { thing: design.thing, version: design.kept?.version ?? null } : null,
       picture: row.note ? row.note.picture : picture && 'sha' in picture ? picture.sha : null, title: title.trim(), description: textOf(row), anyway: alike.current.has(row.key), ...ofRow(row),
     }
     send(row.key, async () => {
@@ -222,7 +217,7 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
       }
     >
       {summary && <p className="canvas-form-says" role="status">{summary}</p>}
-      {picked && pickedIssue !== null && <p className="canvas-into-filed"><Words>{`The design “${picked.name}” is already an issue:`}</Words> <TextLink href={issueHref(pickedIssue)}>{pickedIssue}</TextLink></p>}
+      {design && pickedIssue !== null && <p className="canvas-into-filed"><Words>{`The design “${design.name}” is already an issue:`}</Words> <TextLink href={issueHref(pickedIssue)}>{pickedIssue}</TextLink></p>}
       {!notes ? <><Problem>{notesProblem}</Problem>{notesProblem === undefined && <p role="status">Loading notes…</p>}</>
         : open.length === 0
         ? (made.size > 0 || pickedIssue === null) && <Empty title={made.size > 0 ? `${counted(made.size, 'issue')} created` : 'Nothing to turn into an issue'}>{made.size > 0 ? 'You can open the new issues from the canvas.' : 'Write a note or pick a design first.'}</Empty>
@@ -234,7 +229,7 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
                 {...{ row, choices, getPicture }}
                 off={isOut(row) ? CHANGED : off}
                 picture={row.note ? row.note.picture : picture && 'sha' in picture ? picture.sha : null}
-                says={row.note ? undefined : isChanged ? CHANGED : !picture ? 'Preparing the picture…' : 'missing' in picture ? picture.missing : undefined}
+                says={row.note ? [] : isChanged ? [CHANGED] : [since, !picture ? 'Preparing the picture…' : 'missing' in picture ? picture.missing : undefined].filter((one) => one !== undefined)}
                 title={titleFor(row)}
                 text={textOf(row)}
                 isOn={ticked?.has(row.key) === true && !isOut(row)}
@@ -263,7 +258,7 @@ function Line({ row, picture, says, title, text, choices, isOn, onTick, onTitle,
   row: Row
   picture: string | null
   /** What to know before it is created. */
-  says: string | undefined
+  says: readonly string[]
   title: string
   /** What the issue will say. */
   text: string
@@ -292,7 +287,7 @@ function Line({ row, picture, says, title, text, choices, isOn, onTick, onTitle,
       <div inert={isSending}>
         <Field label="Title" hideLabel look="medium" value={title} onChange={onTitle} />
         <p>{row.from} <Button look="text" size="small" aria-expanded={isShown} onPress={() => { setShown(!isShown) }}>{isShown ? 'Hide the description' : 'Show the description'}</Button></p>
-        {says !== undefined && <p className="canvas-form-says" role="status"><Words>{says}</Words></p>}
+        {says.map((one) => <p key={one} className="canvas-form-says" role="status"><Words>{one}</Words></p>)}
         {isShown && <p className="canvas-into-text"><Words>{text}</Words></p>}
         <div className="canvas-into-of">
           <Picker label="Project" look="pill" none="No project" choices={choices.projects} value={of.project} onChange={(project) => { onOf({ project }) }} />

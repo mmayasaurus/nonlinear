@@ -716,6 +716,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
                 )?;
                 crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.trash")?;
+                crate::canvas::filed::settle(tx, issue)?;
             }
             return Ok(());
         }
@@ -756,8 +757,14 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
     }
     one.mark(tx, Some(tx.now))?;
     match one.kind {
-        TrashKind::Team => crate::pulls::forget_unlinked(tx, one.id, None)?,
-        TrashKind::Issue => crate::pulls::issue_link_changed(tx, one.id)?,
+        TrashKind::Team => {
+            crate::pulls::forget_unlinked(tx, one.id, None)?;
+            crate::canvas::filed::settle_team(tx, one.id)?;
+        }
+        TrashKind::Issue => {
+            crate::pulls::issue_link_changed(tx, one.id)?;
+            crate::canvas::filed::settle(tx, one.id)?;
+        }
         _ => {}
     }
     if let Some(issue) = one.issue {
@@ -921,7 +928,7 @@ pub(crate) fn take_out(
     match one.kind {
         TrashKind::Issue => {
             crate::pulls::issue_link_changed(tx, one.id)?;
-            crate::canvas::filed::comes_back(tx, one.id)?;
+            crate::canvas::filed::settle(tx, one.id)?;
             back.push(On::Issue(one.id));
         }
         TrashKind::Project => {
@@ -933,12 +940,13 @@ pub(crate) fn take_out(
                 )?;
                 crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.put_back")?;
-                crate::canvas::filed::comes_back(tx, issue)?;
+                crate::canvas::filed::settle(tx, issue)?;
                 back.push(On::Issue(issue));
             }
         }
         TrashKind::Team => {
             crate::git_work::check_team_links(conn, one.id)?;
+            crate::canvas::filed::settle_team(tx, one.id)?;
             team = Some(one.id);
             // The lead could have gone into the trash while every other
             // team was there too. Now there is somebody to take over.

@@ -15,8 +15,10 @@ import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -88,8 +90,14 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
 type Fills = Pick<CanvasesProps, 'useThings' | 'getPicture' | 'getScreen' | 'look'>
 type CardProps = Pick<CanvasesProps, 'people'> & Fills & { canvas: CanvasRow; notes: number; href: string }
 
+/** As big and in the mode in which it was picked. */
+const asPicked = (thing: CanvasThing, { size: [width, height], dark }: PickedAs): CanvasThing => {
+  const body = thing.body as { customData?: Record<string, JsonValue> }
+  return { ...thing, body: { ...body, width, height, customData: { ...body.customData, dark } } }
+}
+
 /** The small picture. Nothing is asked of the server before it is in sight. */
-function Preview({ canvas, only = null, version, ...fills }: Pick<CardProps, 'canvas'> & Fills & { only?: number | null; version?: number | undefined }) {
+function Preview({ canvas, only = null, kept, ...fills }: Pick<CardProps, 'canvas'> & Fills & { only?: number | null; kept?: PickedAs | undefined }) {
   const place = useRef<HTMLSpanElement>(null)
   const [isSeen, setSeen] = useState(false)
   useEffect(() => {
@@ -103,18 +111,18 @@ function Preview({ canvas, only = null, version, ...fills }: Pick<CardProps, 'ca
   }, [])
   return (
     <span className="canvas-preview" ref={place}>
-      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen {...{ only, version }} id={canvas.id} change={canvas.change} picked={canvas.picked?.thing} {...fills} look={typeof fills.look === 'function' ? fills.look(canvas) : fills.look} />}
+      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen {...{ only, kept }} id={canvas.id} change={canvas.change} picked={canvas.picked?.thing} {...fills} look={kept ? kept.look ?? null : typeof fills.look === 'function' ? fills.look(canvas) : fills.look} />}
     </span>
   )
 }
-function Seen({ only, version, id, change, picked, useThings, getScreen, ...fills }: { only: number | null; version: number | undefined; id: number; change: number; picked: number | undefined; look: ProjectLook | null } & Omit<Fills, 'look'>) {
+function Seen({ only, kept, id, change, picked, useThings, getScreen, ...fills }: { only: number | null; kept: PickedAs | undefined; id: number; change: number; picked: number | undefined; look: ProjectLook | null } & Omit<Fills, 'look'>) {
   const now = useThings(id, change)
   // The picture before stays until the new one is there.
   const [things, setThings] = useState(now)
   if (now && now !== things) setThings(now)
   if (!things) return null
-  const shown = only === null ? things : onlyThis(things, only)
-  return shown.length === 0 ? <span>This part was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getScreen={(thing) => getScreen(id, thing, version)} {...fills} />
+  const shown = only === null ? things : onlyThis(things, only).map((thing) => (kept ? asPicked(thing, kept) : thing))
+  return shown.length === 0 ? <span>This part was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getScreen={(thing) => getScreen(id, thing, kept?.version)} {...fills} />
 }
 
 const Faces = ({ who, people, size = 22 }: { who: readonly string[]; people: People; size?: number }) => who.length > 4 ? (
@@ -221,7 +229,7 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
   const isThis = canvas.picked !== null && (only === null || canvas.picked.thing === only)
   const picked = isThis ? canvas.picked : null
   const [isBeside, setBeside] = useState(false)
-  const shows = <Preview canvas={canvas} only={only} version={version !== undefined && version !== design?.now ? version : undefined} {...of} />
+  const shows = <Preview canvas={canvas} only={only} kept={version === undefined ? undefined : design?.kept} {...of} />
   return (
     <div className="canvas-best" data-actions data-tab-href={href}>
       {shows}
@@ -230,9 +238,9 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
         {linkedFrom !== undefined && <Line sign={<Icon name="link" size={16} color="mut" />}><Words>{linkedFrom}</Words></Line>}
         {version !== undefined && (
           <Line sign={<Icon name="mine" size={16} color="mut" />}>
-            Made from <strong><Words>{design?.name ?? ''}</Words></strong>, version {version}.
-            {design?.gone ? <span className="canvas-best-why">It was removed from the canvas since.</span>
-              : design && design.now !== null && design.now !== version && <span className="canvas-best-why">The canvas shows version {design.now} now.</span>}
+            Based on <strong><Words>{design?.name ?? ''}</Words></strong>, version {version}.
+            {design?.gone ? <span className="canvas-best-why">The design has since been removed from the canvas.</span>
+              : design && design.now !== null && design.now !== version && <span className="canvas-best-why">The canvas now shows version {design.now}.</span>}
           </Line>
         )}
         {canvas.elsewhere?.filter(({ thing }) => only === null || thing === only).map(({ note, issue }) => (
@@ -240,7 +248,7 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
             {note === null ? 'This design' : `Note ${String(note)}`} has another issue now: <TextLink href={addressOf('/issue/:issue', { issue })}>{issue}</TextLink>.
           </Line>
         ))}
-        {only !== null && canvas.picked && !isThis && <Line sign={<Picked />}>For this canvas you picked another design, <strong><Words>{canvas.picked.name}</Words></strong>.</Line>}
+        {only !== null && canvas.picked && !isThis && <Line sign={<Picked />}>You picked a different design for this canvas, <strong><Words>{canvas.picked.name}</Words></strong>.</Line>}
         {picked && (
           <Line sign={<Picked />}>
             You picked <strong><Words>{picked.name}</Words></strong>.
@@ -250,7 +258,7 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
         {notes > 0 && <Line sign={<Dot />}>{counted(notes, 'open note')}</Line>}
         {!picked && version === undefined && notes === 0 && <Line sign={<Icon name="shape" size={16} color="mut" />}>{things === 0 ? 'Empty' : counted(things, 'thing')}</Line>}
         <p className="canvas-best-foot"><Faces who={who} people={people} /><span className="canvas-best-acts">{built.length > 0 && (version !== undefined || picked) && <Button size="snug" icon="beside" onPress={() => { setBeside(true) }}>Compare</Button>}<Button size="snug" href={href} label="Open the canvas">Open</Button></span></p>
-        {isBeside && <Beside built={built} getPicture={of.getPicture} design={shows} says={version === undefined ? 'The design now' : `Design, version ${String(version)}`} onClose={() => { setBeside(false) }} />}
+        {isBeside && <Beside built={built} getPicture={of.getPicture} design={shows} says={version === undefined ? 'Current design' : `Design, version ${String(version)}`} onClose={() => { setBeside(false) }} />}
       </div>
     </div>
   )

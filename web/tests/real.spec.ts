@@ -6,6 +6,11 @@ import { button, choose, column, fact, field, file, has, heading, part, row, sta
 
 // The window with its real screens, on a real server with a real database: the page that ships.
 
+/** Whether the place at this point, or something in it, says that it would take the card. */
+const takes = ([x, y]: readonly [number, number]) => {
+  const place = document.elementFromPoint(x, y)?.closest('[role="grid"], .issue-strip')
+  return [...document.querySelectorAll('[data-drop-target]')].some((one) => place?.contains(one) === true || one.contains(place ?? null))
+}
 /** As a hand does it: the page hears of it on the way, and it is let go once the page says where
     it would land. */
 async function drag(card: Locator, to: Locator, at?: { x: number; y: number }) {
@@ -19,7 +24,8 @@ async function drag(card: Locator, to: Locator, at?: { x: number; y: number }) {
   await expect(async () => {
     await page.mouse.move(x + 1, y)
     await page.mouse.move(x, y)
-    await expect(page.locator('[data-drop-target]').first()).toBeAttached({ timeout: 200 })
+    // The place under the pointer, not one that the card only passed on its way.
+    await expect.poll(() => page.evaluate(takes, [x, y] as const), { timeout: 200 }).toBe(true)
   }).toPass()
   await page.mouse.up()
 }
@@ -109,6 +115,42 @@ test.describe('the list and the board', () => {
     await expect(row(other, id).locator('[data-column="in_status"]')).toBeVisible()
     await expect(sizeHeading(other)).toHaveAttribute('aria-sort', 'ascending')
     await expect.poll(async () => Math.round((await sizeHeading(other).boundingBox())?.width ?? 0)).toBe(180)
+  })
+
+  test('a filter in a saved view is still there after a look at an issue, until it is reverted', async ({ nonlinear, openWindow }) => {
+    const urgent = await file(nonlinear.call, 'Dye the wool', { priority: 1 })
+    const low = await file(nonlinear.call, 'Card the fleece', { priority: 4 })
+    const [view] = await nonlinear.call({ owner: { save_view: {
+      id: 0, revision: 0, team: null, project: null, name: 'Weekly', icon: 'list', view: { v: 2, filter: [], layout: 'list' }, table: {},
+    } } })
+    const page = await openWindow({ path: `/view/${String(view)}` })
+    await expect(row(page, low)).toBeVisible()
+    await seen(page)
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Priority' }).click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(row(page, low)).toHaveCount(0)
+    await expect(button(page, 'Unsaved changes')).toBeVisible()
+    await seen(page)
+    await row(page, urgent).getByText('Dye the wool').click()
+    await expect(page).toHaveURL(new RegExp(`/issue/${urgent}$`))
+    await seen(page)
+    await page.keyboard.press('Meta+[')
+    await expect(page).toHaveURL(/\/view\/\d+$/)
+    await expect(row(page, urgent)).toBeVisible()
+    await expect(row(page, low)).toHaveCount(0)
+    await expect(button(page, 'Unsaved changes')).toBeVisible()
+    // Another window shows the view as it was saved.
+    const other = await openWindow({ path: `/view/${String(view)}` })
+    await expect(row(other, low)).toBeVisible()
+    await button(page, 'Unsaved changes').click()
+    await seen(page)
+    await button(page, 'Revert to saved view').click()
+    await expect(row(page, low)).toBeVisible()
+    await expect(button(page, 'Unsaved changes')).toHaveCount(0)
   })
 
   test('a saved view also compares a resumed name draft with the name on reopening', async ({ nonlinear, openWindow }) => {

@@ -8,10 +8,12 @@ import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import type { CanvasChange } from '../../wire/CanvasChange.ts'
+import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { NewFile } from '../../wire/NewFile.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { asksForOpinion } from './ask.tsx'
-import { AddThere, CHANGED, FREE, LooksFiled, useChanged, type Design, type IssueChoices, type Wanted } from './into-issues.tsx'
+import { AddThere, CHANGED, FREE, LooksFiled, useChanged, type IssueChoices, type Wanted } from './into-issues.tsx'
+import { designSaid } from './picked.ts'
 import { askedFor, beginningOf } from './said.ts'
 
 // "Build this": one issue of the design that was picked, with all that whoever builds it needs. What stands here
@@ -52,19 +54,21 @@ export function linesFor(notes: readonly CanvasNote[], changes: readonly CanvasC
 /** “Phone app” in the middle of a sentence. “TST” and “iOS” stay as they are. */
 const inside = (title: string) => (/^\p{Lu}\p{Ll}/u.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title)
 
-export function BuildThis({ canvas, design, now, notes, changes, notesProblem, choices, drafting, check, onDraw, keep, onMake, onAdd, onSeparate, onClose, returnTo, off }: {
+export function BuildThis({ canvas, design, now, since, notes, changes, notesProblem, choices, drafting, check, onDraw, keep, onMake, onAdd, onSeparate, onClose, returnTo, off }: {
   canvas: { id: number; title: string }
   /** What was picked when this opened. */
-  design: Design
+  design: CanvasPick
   /** What is picked at this moment. */
-  now: Design | null
+  now: CanvasPick | null
+  /** What changed on the canvas since it was picked. */
+  since: string | undefined
   notes: readonly CanvasNote[] | undefined
   changes: readonly CanvasChange[]
   notesProblem: string | undefined
   choices: IssueChoices
   drafting: Drafting
   check: string | undefined
-  onDraw: () => Promise<Drawn>
+  onDraw: (design: CanvasPick) => Promise<Drawn>
   /** Gives the server a file, and gives its hash back. */
   keep: (file: Blob, name: string) => Promise<string>
   onMake: (wanted: Wanted) => Promise<unknown>
@@ -76,15 +80,15 @@ export function BuildThis({ canvas, design, now, notes, changes, notesProblem, c
   returnTo: () => HTMLElement | null | undefined
   off: string | undefined
 }) {
-  // The issue is made of what was there when this opened, and so are its files. The server refuses it too if that changed.
-  const { picked, version: then } = design
+  // The issue is made of what was picked when this opened, and so are its files. The server refuses it too if that changed.
+  const then = design.kept?.version ?? null
   const isChanged = useChanged(design, now)
-  const named = `“${picked.name}”${then === null ? '' : `, version ${String(then)}`}`
+  const named = `“${design.name}”${then === null ? '' : `, version ${String(then)}`}`
   // Words about another version aren’t for this one.
-  const keys = { title: `build title ${String(picked.thing)}`, text: `build text ${String(picked.thing)} ${String(then ?? 0)}` }
-  const first = `It looks like the picked design ${named}.`
+  const keys = { title: `build title ${String(design.thing)}`, text: `build text ${String(design.thing)} ${String(then ?? 0)}` }
+  const first = `The result matches the selected design ${named}.`
   const title = drafting.drafts[keys.title]?.text ?? `Build ${inside(canvas.title)}`
-  const text = drafting.drafts[keys.text]?.text ?? [picked.why, `The design is ${named}, on canvas ${String(canvas.id)}, “${canvas.title}”.`].filter(Boolean).join('\n\n')
+  const text = drafting.drafts[keys.text]?.text ?? designSaid(design, canvas, false)
   const [who, setWho] = useState(FREE)
   const [project, setProject] = useState(choices.project)
   const [looksPicked, setLooksPicked] = useState(true)
@@ -93,10 +97,10 @@ export function BuildThis({ canvas, design, now, notes, changes, notesProblem, c
   /** Notes that come while this is open are shown, and nobody has read them yet. */
   const [known, setKnown] = useState<ReadonlySet<number>>()
   if (!known && notes) setKnown(new Set(notes.map(({ id }) => id)))
-  const lines = linesFor(notes ?? [], changes, picked.thing).map((one) => ({ ...one, isOn: turned.get(one.note.id) ?? (one.isOn && known?.has(one.note.id) === true) }))
+  const lines = linesFor(notes ?? [], changes, design.thing).map((one) => ({ ...one, isOn: turned.get(one.note.id) ?? (one.isOn && known?.has(one.note.id) === true) }))
   const chosen = lines.filter(({ isOn }) => isOn)
   const [drawn, setDrawn] = useState<Drawn & { address: string | undefined }>()
-  const draw = useEffectEvent(onDraw)
+  const draw = useEffectEvent(() => onDraw(design))
   useEffect(() => {
     let isOver = false
     let address: string | undefined
@@ -127,7 +131,7 @@ export function BuildThis({ canvas, design, now, notes, changes, notesProblem, c
     onClose()
   }
   const wanted = (files: readonly NewFile[]): Wanted => ({
-    note: null, design: { thing: picked.thing, version: then }, picture: null, title: title.trim(), description: text.trim(), anyway: (isFor && alike.length > 0) || isRefused, project, owner: who === FREE ? null : who, status: null,
+    note: null, design: { thing: design.thing, version: then }, picture: null, title: title.trim(), description: text.trim(), anyway: (isFor && alike.length > 0) || isRefused, project, owner: who === FREE ? null : who, status: null,
     build: { files, notes: chosen.map(({ note, line }) => ({ note: note.id, line })), doneMeans: looksPicked ? [first] : [] },
   })
   /** There are no files and no lines to tick on an issue that is there already, so the lines go along as words. */
@@ -174,12 +178,12 @@ export function BuildThis({ canvas, design, now, notes, changes, notesProblem, c
         <div className="canvas-build-head">
           <span className="canvas-build-picture">{drawn?.address !== undefined && <img src={drawn.address} alt={`The design ${named}`} />}</span>
           <div>
-            <h3><Words>{[canvas.title, picked.name, then === null ? '' : `Version ${String(then)}`].filter(Boolean).join(' · ')}</Words></h3>
-            {picked.why !== '' && <p><Words>{picked.why}</Words></p>}
+            <h3><Words>{[canvas.title, design.name, then === null ? '' : `Version ${String(then)}`].filter(Boolean).join(' · ')}</Words></h3>
+            {design.why !== '' && <p><Words>{design.why}</Words></p>}
             <p className="canvas-form-says" role="status">{drawn ? drawn.files.map(({ says }) => says).join(' · ') : 'Preparing the files…'}</p>
           </div>
         </div>
-        {isChanged && <p className="canvas-form-says" role="status">{CHANGED}</p>}
+        {isChanged ? <p className="canvas-form-says" role="status">{CHANGED}</p> : since !== undefined && <p className="canvas-form-says" role="status">{since}</p>}
         {drawn?.missing.map((why) => <p key={why} className="canvas-form-says" role="status"><Words>{why}</Words></p>)}
         {check !== undefined && <p className="canvas-form-says" role="status">{check}</p>}
         <Field label="Title" hideLabel look="medium" autoFocus value={title} onChange={(to) => { drafting.write(keys.title, to) }} />
@@ -206,7 +210,7 @@ export function BuildThis({ canvas, design, now, notes, changes, notesProblem, c
           <Problem>{notesProblem}</Problem>
           {!notes && notesProblem === undefined && <p role="status">Loading notes…</p>}
         </fieldset>
-        <p><Button look="text" onPress={onSeparate}>Make separate issues…</Button></p>
+        <p><Button look="text" onPress={onSeparate}>Turn into issues…</Button></p>
         <AddThere alike={alike} off={isChanged ? CHANGED : off} onAdd={add} />
         <Problem>{problem}</Problem>
       </div>

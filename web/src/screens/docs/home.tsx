@@ -1,3 +1,5 @@
+import { MenuItem } from '../../parts/actions/offer.tsx'
+import { activeScreen, usePaneSize } from '../../parts/panes/active.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { needsCheck } from './words.ts'
@@ -47,6 +49,8 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
       .map((project) => ({ project, all: order.filter((page) => page.project === project.id) }))
       .filter(({ all }) => all.length > 0)
   }, [pages, projects])
+  const pane = usePaneSize()
+  const compact = pane && pane.width < 860
   const [project, pick] = useState(0)
   const gone = project !== 0 && !projects.some(({ id }) => id === project)
   const make = (onlyMe: boolean) => {
@@ -85,7 +89,9 @@ export function Docs({ folders, noFolders = !folders, projects, projectHref, onN
     )
   }
   return (
-    <Screen title="Docs" sub="Pages and files from every project" right={<>{onExport && <Button look="quiet" onPress={() => { onExport(null) }}>Export shared pages…</Button>}{button}</>}>
+    <Screen title="Docs" sub={compact ? undefined : 'Pages and files from every project'}
+      menu={compact && onExport && <MenuItem icon="send" onAction={() => { onExport(null) }}>Export shared pages…</MenuItem>}
+      right={<>{!compact && onExport && <Button compactIcon="send" look="quiet" onPress={() => { onExport(null) }}>Export shared pages…</Button>}{button}</>}>
       <Scroller label="Docs" className="docs-home-scroll">
         <div className="docs-home">
           {refused}
@@ -158,7 +164,7 @@ export function WikiHome({ name, goal, onList, ...table }: WikiHomeProps) {
 
 /** The buttons move from the middle to the top when the first page arrives. */
 function AtHome({ children }: { children: ReactNode }) {
-  const box = useGoesAway<HTMLSpanElement>(() => document.querySelector<HTMLElement>('.docs-home-new > .button'))
+  const box = useGoesAway<HTMLSpanElement>(() => activeScreen().querySelector<HTMLElement>('.docs-home-new > .button'))
   return <span ref={box} className="docs-home-new">{children}</span>
 }
 

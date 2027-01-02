@@ -17,6 +17,19 @@ use crate::{Actor, CoreError, Ctx, Ms, Store, Tx, views::shown};
 /// What the body of a frame says about waiting. No window may change any of it.
 pub(super) const KEPT: [&str; 3] = ["asked", "asked_at", "ended"];
 
+/// Whom it waits for is not a part of how the canvas looked. Somebody else can have been asked since.
+pub(super) fn keep(now: &CanvasThing, item: &mut CanvasThing) {
+    for key in KEPT {
+        let its = &now.body["customData"][key];
+        if let Some(own) = item.body["customData"].as_object_mut() {
+            own.remove(key);
+            if !its.is_null() {
+                own.insert(key.into(), its.clone());
+            }
+        }
+    }
+}
+
 /// After this long without the screen anybody may fill it. Whoever was asked still may, too.
 const LONG: Ms = 24 * 60 * 60_000;
 
@@ -197,12 +210,14 @@ impl Store {
             let item = is_there(tx.conn, ask.canvas, &format!("#{}", ask.thing))?;
             if html_of(&item).is_some() {
                 return Err(CoreError::Invalid(format!(
-                    "{} is there by now. Nobody else has to make it.",
+                    "{} is already on the canvas. You don’t need to ask another agent.",
                     item.name
                 )));
             }
             let (first, text) = request(tx.conn, ask.canvas, item.n)?.ok_or_else(|| {
-                invalid("The first request is gone. Ask for a new version instead.")
+                invalid(
+                    "The original request is no longer available. Request a new version instead.",
+                )
             })?;
             is_current(tx.conn, ask.canvas, &item, ask.request)?;
             let before = waits_for(&item).map(str::to_owned);

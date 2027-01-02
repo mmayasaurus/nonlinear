@@ -499,6 +499,7 @@ fn empty(id: i64, number: i64, starts_on: String, ends_on: String, state: CycleS
         canceled: vec![],
         moved: vec![],
         left: vec![],
+        reopened: vec![],
     }
 }
 
@@ -577,6 +578,9 @@ impl Store {
                     cycle.team = team;
                 } else {
                     history(conn, cycle, day, None)?;
+                }
+                if cycle.state == CycleState::Over {
+                    cycle.reopened = reopened(conn, &cycle.done)?;
                 }
                 names(conn, cycle, &allowed)?;
             }
@@ -885,6 +889,42 @@ fn history(
     Ok(())
 }
 
+// The frozen result doesn't know what came after it. The time of the present status isn't
+// it either: an issue can go on to another one after it was opened again.
+fn reopened(conn: &Connection, done: &[String]) -> Result<Vec<(String, Ms)>, CoreError> {
+    let mut changes = conn.prepare_cached(
+        "SELECT e.issue_id,e.at,
+            CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.before->>'status')
+                 ELSE e.before->>'kind' END,
+            CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.after->>'status')
+                 ELSE e.after->>'kind' END
+         FROM issues i JOIN statuses s ON s.id=i.status_id JOIN events e ON e.issue_id=i.id
+         WHERE i.id IN (SELECT value FROM json_each(?1)) AND i.emptied_at IS NULL
+           AND s.kind NOT IN ('done','canceled','duplicate')
+           AND e.kind IN ('issue.status','issue.team')
+         ORDER BY e.issue_id,e.id",
+    )?;
+    let mut rows = changes.query([serde_json::to_string(done)?])?;
+    let mut all: Vec<(String, Ms)> = Vec::new();
+    let finished = |kind: Option<String>| {
+        kind.map(|kind| matches!(kind.as_str(), "done" | "canceled" | "duplicate"))
+    };
+    while let Some(row) = rows.next()? {
+        let (issue, at): (i64, Ms) = (row.get(0)?, row.get(1)?);
+        let name = issue.to_string();
+        // A status of another team can be gone. Then nobody knows, and the day is left out.
+        match (finished(row.get(2)?), finished(row.get(3)?)) {
+            (Some(true), Some(false)) => all.push((name, at)),
+            (Some(false), Some(false)) => {}
+            _ => {
+                // The changes come issue by issue, so only the last one can be this one's.
+                all.pop_if(|(id, _)| *id == name);
+            }
+        }
+    }
+    Ok(all)
+}
+
 // Only the issue numbers and their status are needed for a neighboring tab.
 fn members(conn: &Connection, c: &mut Cycle) -> Result<(), CoreError> {
     let mut q = conn.prepare_cached(
@@ -952,5 +992,6 @@ fn names(conn: &Connection, c: &mut Cycle, allowed: &[(i64, String)]) -> Result<
         d.changes.retain_mut(|(id, _)| resolve(id));
     }
     c.moves.retain_mut(|(id, _)| resolve(id));
+    c.reopened.retain_mut(|(id, _)| resolve(id));
     Ok(())
 }

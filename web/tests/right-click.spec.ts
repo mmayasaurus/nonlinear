@@ -19,11 +19,10 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
     await expect(async () => {
       if (await menu.count() === 0) await open()
       await expect(items.first()).toHaveText(first, { timeout: 2000 })
-      if (kind === 'inbox' || kind === 'waiting') {
-        await expect(items.nth(1)).toHaveText('Copy link', { timeout: 2000 })
-      } else if (first === 'Open in new tab') {
-        await expect(items.nth(1)).toHaveText('Pin to sidebar', { timeout: 2000 })
-        await expect(items.nth(2)).toHaveText('Copy link', { timeout: 2000 })
+      if (first === 'Open in new tab') {
+        await expect(items.nth(1)).toHaveText('Open beside', { timeout: 2000 })
+        await expect(items.nth(2)).toHaveText('Pin to sidebar', { timeout: 2000 })
+        await expect(items.nth(3)).toHaveText('Copy link', { timeout: 2000 })
       }
     }).toPass()
     if (lines) await expect(words).toHaveText(lines)
@@ -36,9 +35,12 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
   const command = page.getByRole('dialog', { name: 'Command menu' })
   await expect(command).toBeVisible()
   const offered = command.getByRole('menuitem')
-  const firstCommand = kind === 'issue' ? 'Change status' : first
-  await expect(offered.first()).toContainText(firstCommand)
+  await expect(offered.first()).toContainText(first)
   if (kind === 'issue') {
+    for (const [i, line] of (lines ?? []).slice(0, 4).entries()) {
+      await expect(offered.nth(i).locator('.pop-words')).toHaveText(line)
+    }
+    await expect(offered.nth(4)).toContainText('Change status')
     await expect(command.getByRole('menuitem', { name: 'Flag issue' })).toBeVisible()
   } else {
     for (const [i, line] of (lines ?? []).entries()) {
@@ -48,7 +50,7 @@ async function compare(row: Locator, focus: Locator, dots: Locator, first = 'Ope
   await command.getByRole('searchbox').fill('Waiting on you')
   await expect(command.getByRole('menuitem', { name: /Waiting on you/ }).first()).toBeVisible()
   await command.getByRole('searchbox').clear()
-  await expect(offered.first()).toContainText(firstCommand)
+  await expect(offered.first()).toContainText(first)
   await page.keyboard.press('Escape')
   await expect(command).toHaveCount(0)
 }
@@ -91,7 +93,7 @@ test('right-click, the dots, the menu key, Shift F10 and Command K offer the sam
     ['sidebar', '', '.side-group li[data-actions]', 'a'],
     ['saved view', '', '.saved-links [data-actions]', 'a'],
     ['issue', '', '.issue-row[data-issue]', '', '.issue-more button'],
-    ['cycle', '/team/TST/cycles', '.cycle .page-head[data-actions]', '[data-action-button]'],
+    ['cycle', '/team/TST/cycles', '.cycle .page-head[data-actions]', '[data-action-button]', undefined, 'New issue'],
     ['project', '/projects', '.projects-columns[data-project-id]', '', '.project-actions button'],
     ['milestone', path, '.step[data-actions]'],
     ['Docs table', '/docs', '.docs-table tr[data-actions]', '.docs-table-name'],

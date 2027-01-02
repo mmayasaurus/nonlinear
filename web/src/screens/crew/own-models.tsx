@@ -49,7 +49,7 @@ export function OwnModels() {
 
   const trigger = useRef<HTMLButtonElement>(null)
   const loading = (!list.answer && !list.problem) || (!rows.answer && !rows.problem)
-  return <CrewScreen page="models" isLoading={loading} action={<Button data-setting="add-model" ref={trigger} off={list.answer ? off : list.problem ?? 'Checking the programs…'} onPress={() => { setAdding(true) }}>Add a model</Button>}>
+  return <CrewScreen page="models" isLoading={loading} action={<Button compactIcon="plus" data-setting="add-model" ref={trigger} off={list.answer ? off : list.problem ?? 'Checking the programs…'} onPress={() => { setAdding(true) }}>Add a model</Button>}>
     <Settings label="On this Mac" place="models" intro="On this Mac, you choose what runs each model. Nonlinear downloads nothing." foot={<>
       <Refused what="Couldn’t show the models.">{list.problem ?? rows.problem ?? problem}</Refused>
       <Button onPress={() => {

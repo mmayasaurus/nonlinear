@@ -1,0 +1,74 @@
+import { expect, test } from 'vitest'
+import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { ScreenPart } from '../../wire/ScreenPart.ts'
+import { partsLeftOut, screenDifferences, thingDifferences, type Page } from './differences.ts'
+import { versionMarks, versionSaid, withMark } from './versions.ts'
+
+const at = { x: 0, y: 0, w: 0, h: 0 }
+interface Node { words?: string; size?: [number, number]; at?: [number, number]; style?: Record<string, string>; children?: Node[] }
+const usual = { color: 'black', fontSize: '16px', fontWeight: '400', fontFamily: 'serif', backgroundColor: 'white', backgroundImage: 'none', borderTopLeftRadius: '0px', borderTopWidth: '0px', borderTopStyle: 'none', borderTopColor: 'black', boxShadow: 'none' }
+/** As much of a page as is read of one. Nothing lays anything out here, so each says how big it is. */
+function page(children: Node[], parts: Partial<ScreenPart>[], beside?: (string | null)[]): Page {
+  const element = ({ words = '', size: [width, height] = [100, 20], at: [x, y] = [0, 0], style, children: inside = [] }: Node): object => ({
+    children: inside.map(element), childNodes: words === '' ? [] : [{ nodeType: 3, nodeValue: words }], getAttribute: () => null,
+    getBoundingClientRect: () => ({ x, y, width, height }), style: { ...usual, ...style },
+  })
+  const doc = { body: element({ children }), documentElement: { clientWidth: 390 }, defaultView: { getComputedStyle: (one: { style: object }) => one.style } }
+  const all = parts.map((part) => ({ name: null, id: null, role: 'button', text: '', path: '', at, hidden: false, ...part }))
+  return { doc: doc as unknown as Document, view: { thing: 1, name: 'Big', change: 1, version: 1, html: '', parts: all, versions: [], ...(beside && { beside }) } }
+}
+
+test('what was added, moved, reworded, resized or taken away is said once, at the outermost part', () => {
+  const before = page(
+    [{ size: [300, 90], children: [{ words: 'All replies' }, { words: 'Save' }] }, { words: 'Open the app' }, { words: 'one' }, { words: 'two' }],
+    [{ path: '0', role: 'section' }, { path: '0/0', role: 'text', text: 'All replies' }, { path: '0/1', text: 'Save' }, { path: '1', role: 'link', text: 'Open the app' }, { path: '2', role: 'text', text: 'one' }, { path: '3', role: 'text', text: 'two' }],
+  )
+  const after = page(
+    [{ size: [300, 130], children: [{ words: 'Replies to you' }, { words: 'Save changes', size: [100, 50], style: { borderTopLeftRadius: '12px' } }] }, { words: 'two' }, { words: 'one' }, { children: [{ words: '8 min ago' }] }],
+    [{ path: '0', role: 'section' }, { path: '0/0', role: 'text', text: 'Replies to you' }, { path: '0/1', text: 'Save changes' }, { path: '1', role: 'text', text: 'two' }, { path: '2', role: 'text', text: 'one' }, { path: '3', role: 'box', name: 'since' }, { path: '3/0', role: 'text', text: '8 min ago' }],
+    ['0', '0/0', '0/1', '3', '2', null, null],
+  )
+  expect(screenDifferences(before, after).map(({ says }) => says)).toEqual([
+    '“All replies” became “Replies to you”.',
+    'Button “Save”: taller, rounder corners, says “Save changes” now.',
+    'Text “one”: moved.',
+    'New: area since.',
+    'Removed: link “Open the app”.',
+  ])
+  expect(screenDifferences(before, { ...before, view: { ...before.view, beside: before.view.parts.map(({ path }) => path) } })).toEqual([])
+})
+
+test('a part that went somewhere else is a difference, and what went along with its box or only grew isn’t', () => {
+  const parts = [{ path: '0', role: 'section', name: 'card' }, { path: '0/0', name: 'save', text: 'Save' }, { path: '1', name: 'skip', text: 'Skip' }]
+  const at = (card: [number, number], save: [number, number], size: [number, number] = [100, 20]) =>
+    [{ at: card, size: [300, 90], children: [{ at: save, size, words: 'Save' }] }, { at: [0, 400], words: 'Skip' }] satisfies Node[]
+  const before = page(at([0, 0], [20, 20]), parts)
+  const says = (now: Node[]) => screenDifferences(before, page(now, parts, ['0', '0/0', '1'])).map((one) => one.says)
+  expect(says(at([0, 0], [150, 20]))).toEqual(['Button “Save”: moved.'])
+  expect(says(at([0, 50], [20, 70]))).toEqual(['Area card: moved.'])
+  // It got wider around its middle.
+  expect(says(at([0, 0], [10, 20], [120, 20]))).toEqual(['Button “Save”: wider.'])
+})
+
+test('a list of parts that ends before its screen does says how much was compared', () => {
+  const short = { ...page([], Array.from({ length: 400 }, (_, i) => ({ path: String(i) }))).view, more_parts: true }
+  expect(partsLeftOut({ ...short, more_parts: false })).toBeUndefined()
+  expect(partsLeftOut(page([], [{ path: '0' }]).view, short)).toBe('Only the first 400 parts of this screen were compared.')
+})
+
+const thing = (n: number, change: number, body: object, name = ''): CanvasThing => ({ id: `s${String(n)}`, n, name, body: body as CanvasThing['body'], whole: true, by: 'owner', change, gone: false })
+
+test('two states of a canvas name each thing once, and the words in a box with the box', () => {
+  const box = { type: 'rectangle', x: 0, y: 0, width: 90, height: 40 }
+  const words = (text: string) => ({ type: 'text', text, containerId: 's1', x: 5, y: 5 })
+  const before = [thing(1, 1, box), thing(2, 1, words('yes')), thing(3, 1, { ...box, type: 'ellipse' }, 'Sun'), thing(4, 1, box, 'Same')]
+  const after = [thing(1, 1, box), thing(2, 2, words('no')), thing(4, 1, box, 'Same'), thing(5, 2, box, 'Extra')]
+  expect(thingDifferences(before, after).map(({ says }) => says)).toEqual(['Box “yes”: says “no” now.', 'New: box Extra.', 'Removed: circle Sun.'])
+})
+
+test('a name or a star of a version leaves everything else in the shape alone', () => {
+  const custom = withMark({ screen: { id: 4 }, dark: true }, 2, { name: ' Before the move ', star: true })
+  expect(custom).toEqual({ screen: { id: 4 }, dark: true, versions: { 2: { name: 'Before the move', star: true } } })
+  expect(versionSaid(2, versionMarks(custom))).toBe('Version 2 · Before the move')
+  expect(withMark(custom, 2, {})['versions']).toEqual({})
+})

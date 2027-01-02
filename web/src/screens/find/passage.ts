@@ -1,4 +1,5 @@
-import { useLayoutEffect } from 'react'
+import { use, useLayoutEffect } from 'react'
+import { Around } from '../shell/around.ts'
 import type { FindPlace } from '../../wire/FindPlace.ts'
 
 /** A result names only the version and the range, never the words on the page. */
@@ -29,8 +30,10 @@ export function markResult(one: Element | null | undefined) {
 
 /** One jump on arrival. A later refresh leaves the reader where they are. */
 export function useMarkResult(selector: string | undefined) {
+  const pane = use(Around)?.pane
   useLayoutEffect(() => {
     if (!selector) return
-    return markResult(document.querySelector(selector))
-  }, [selector])
+    const root = pane === undefined ? document : document.querySelector(`[data-pane="${String(pane)}"]`)
+    return markResult(root?.querySelector(selector))
+  }, [pane, selector])
 }

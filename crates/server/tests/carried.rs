@@ -117,7 +117,9 @@ fn seen_by(op: &Op) -> fn() {
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
         }
-        Op::Votes { .. } | Op::Vote { .. } => how_big_an_issue_is,
+        Op::Opinions { .. } | Op::Opinion { .. } | Op::Votes { .. } | Op::Vote { .. } => {
+            how_big_an_issue_is
+        }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
         Op::Runs(_) => a_task_is_private_and_a_late_start_cant_bring_it_back,
@@ -146,6 +148,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::AskInstead(_)
             | OwnerOp::GiveNote { .. }
             | OwnerOp::ChangePart(_)
+            | OwnerOp::CanvasBack { .. }
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
@@ -175,9 +178,14 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
-            OwnerOp::AskForVote { .. } | OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => {
-                how_big_an_issue_is
-            }
+            OwnerOp::BuildOpinion(_)
+            | OwnerOp::AskAboutIdea(_)
+            | OwnerOp::RequestOpinions { .. }
+            | OwnerOp::EndOpinions { .. }
+            | OwnerOp::ChooseSummaryWriter { .. }
+            | OwnerOp::AskForVote { .. }
+            | OwnerOp::EndVote { .. }
+            | OwnerOp::SettleVote { .. } => how_big_an_issue_is,
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
             OwnerOp::SaveHouseRule { .. } => what_agents_have_to_follow,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
@@ -847,6 +855,67 @@ async fn how_big_an_issue_is() {
     let op = json!({ "owner": { "settle_vote": { "vote": votes[0] } } });
     assert_eq!(s.call(&owner, op).await.ok().as_array().unwrap().len(), 1);
     assert!(now().await.settled);
+
+    let _writer = s.agent("agent-b").await;
+    let round: i64 = ask(
+        &s,
+        &owner,
+        Op::Owner(OwnerOp::RequestOpinions {
+            id: id.clone(),
+            who: vec!["agent-a".into(), "agent-b".into()],
+            until: Some(until),
+            options: nonlinear_wire::OpinionOptions {
+                code: true,
+                docs: false,
+                brain: true,
+                question: None,
+                source: None,
+                second: false,
+            },
+        }),
+    )
+    .await;
+    let reply = nonlinear_wire::OpinionReply::Answer(nonlinear_wire::Opinion {
+        advice: nonlinear_wire::Advice::Dont,
+        why: "A copy already exists.".into(),
+        steps: vec!["Read it".into()],
+        size: 2.,
+        risk: "Two copies".into(),
+        read: vec![],
+    });
+    let _: () = ask(
+        &s,
+        &agent,
+        Op::Opinion {
+            id: id.clone(),
+            round,
+            reply,
+        },
+    )
+    .await;
+    let _: () = ask(&s, &owner, Op::Owner(OwnerOp::EndOpinions { round })).await;
+    let _: () = ask(
+        &s,
+        &owner,
+        Op::Owner(OwnerOp::ChooseSummaryWriter {
+            round,
+            name: "agent-b".into(),
+        }),
+    )
+    .await;
+    let page: nonlinear_wire::OpinionsPage = ask(
+        &s,
+        &agent,
+        Op::Opinions {
+            id,
+            limit: None,
+            offset: None,
+        },
+    )
+    .await;
+    let rounds = page.rounds;
+    assert_eq!(rounds[0].opinions[0].answer.size, 2.);
+    assert_eq!(rounds[0].writer.as_deref(), Some("agent-b"));
 }
 
 #[tokio::test]
@@ -2060,6 +2129,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],
@@ -3171,7 +3241,7 @@ async fn a_drawing_in_two_places() {
     refused(&s, &a, op(json!({ "canvas_picture": picture }))).await;
     // And one design, too, once it is picked.
     let screen = saved.thing;
-    let to = json!({"thing":screen,"name":"Calm","why":""});
+    let to = json!({"thing":screen,"name":"Calm","why":"","kept":{"change":1,"version":3,"size":[390,844]}});
     let pick =
         json!([{"what":{"canvas":canvas},"changes":[{"field":"picked","from":null,"to":to}]}]);
     let design = |thing| {

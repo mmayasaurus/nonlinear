@@ -44,7 +44,7 @@ interface Props {
 
 // As with the guide over a page, Tab and VoiceOver skip what is covered.
 // Menus live outside the shell, so they remain available in full screen.
-function coverOutside(preview: HTMLElement | null) {
+export function coverOutside(preview: HTMLElement | null) {
   const covered: HTMLElement[] = []
   for (let child = preview; child?.parentElement && child.parentElement !== document.body; child = child.parentElement) {
     for (const sibling of child.parentElement.children) {
@@ -78,7 +78,7 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
           onClose()
         }
       }}>
-      <PageHead title={trail ? `Play · ${canvas.title}` : name} {...(parent && { behind: parent })}>
+      <PageHead standalone actions={false} title={trail ? `Play · ${canvas.title}` : name} {...(parent && { behind: parent })}>
         {trail ? <>
           <Button isDisabled={trail.length <= 1 || writing} onPress={() => { onTravel(trail.slice(0, -1)) }}>Back</Button>
           <Button isDisabled={writing} onPress={() => { restart(again + 1); onTravel(trail.slice(0, 1)) }}>Start over</Button>

@@ -28,13 +28,13 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   await open(page)
   await note(page, 'Save both times together.')
   await note(page, 'I would use another blue.', 'agent-b')
-  await page.getByRole('button', { name: 'Pick Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
   await page.getByRole('textbox', { name: /Why/ }).fill('Easy to hit.')
   await page.getByRole('button', { name: 'Pick design' }).click()
   await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Build this' })
   await expect(dialog).toContainText('Linked to version 1')
-  await expect(dialog).toContainText('Screen HTML · Picture · Project look')
+  await expect(dialog).toContainText('Screen HTML · Picture · Project colors and fonts')
   await expect(dialog.getByRole('checkbox', { name: 'Save both times together.' })).toBeChecked()
   // What an agent thinks is a line only if somebody says so.
   await expect(dialog.getByRole('checkbox', { name: 'I would use another blue. (from a note by agent-b)' })).not.toBeChecked()
@@ -48,47 +48,61 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   expect(filed[0]?.owner).toBe('agent-b')
   expect(filed[0]?.description).toContain('Easy to hit.')
   expect(filed[0]?.design?.version).toBe(1)
-  expect(filed[0]?.build).toMatchObject({ notes: [{ note: expect.any(Number), line: 'Save both times together.' }], doneMeans: ['It looks like the picked design “Two big buttons”, version 1.'] })
+  expect(filed[0]?.build).toMatchObject({ notes: [{ note: expect.any(Number), line: 'Save both times together.' }], doneMeans: ['The result matches the selected design “Two big buttons”, version 1.'] })
   expect(filed[0]?.build?.files.map(({ name }) => name)).toEqual(['Two big buttons version 1.html', 'Two big buttons version 1.png', 'project-look.css'])
   // It leads to its issue now, and nobody can make a second one.
   await expect(page.getByRole('link', { name: /Open TST-16/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Build Two big buttons…' })).toHaveCount(0)
 })
 
-test('a window that shows an older version creates nothing, and says so', async ({ page }) => {
+test('an issue gets the picked version although the screen went on, and nothing once another one is picked', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Pick Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
   await page.getByRole('button', { name: 'Pick design' }).click()
-  /** An agent sends the next version while the window is open. */
-  const next = () => page.evaluate(() => {
+  await expect(page.getByRole('button', { name: 'Build Two big buttons…' })).toBeVisible()
+  // The same page once more is version 2.
+  await page.evaluate(() => {
     const { server } = window.canvased
-    const [screen] = [...server.things.values()]
-    return server.screenBack(screen?.n ?? 1, 1)
+    return server.screenBack([...server.things.values()][0]?.n ?? 1, 1)
   })
-  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await expect(page.getByRole('button', { name: /^Changed since you picked it/ })).toBeVisible()
+  /** Another window picks this version. */
+  const pickVersion = (version: number) => page.evaluate((to) => {
+    const { server } = window.canvased
+    const { picked } = server.row
+    if (picked?.kept) server.pick({ ...picked, kept: { ...picked.kept, version: to } })
+  }, version)
+  const changed = 'Your pick changed while this was open.'
   const build = page.getByRole('dialog', { name: 'Build this' })
-  await expect(build).toContainText('Screen HTML · Picture · Project look')
-  await next()
-  await expect(build).toContainText('The picked design changed while this was open.')
+  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await expect(build).toContainText('Changed since you picked it. The canvas now shows version 2. The issue gets version 1.')
+  await expect(build).toContainText('Screen HTML · Picture · Project colors and fonts')
+  await pickVersion(2)
+  await expect(build).toContainText(changed)
   await expect(build.getByRole('button', { name: 'Create issue' })).toHaveAttribute('aria-disabled', 'true')
-  await build.getByRole('button', { name: 'Make separate issues…' }).click()
+  await build.getByRole('button', { name: 'Turn into issues…' }).click()
   const separate = page.getByRole('dialog', { name: 'Turn into issues' })
   await expect(separate.getByRole('button', { name: /^Create \d+ issue/ })).toBeEnabled()
-  await next()
-  await expect(separate).toContainText('The picked design changed while this was open.')
+  await pickVersion(1)
+  await expect(separate).toContainText(changed)
   await expect(separate.getByRole('checkbox', { name: /from the design you picked/ })).not.toBeChecked()
   expect(await page.evaluate(() => window.canvased.server.filed)).toHaveLength(0)
+  await separate.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await build.getByRole('button', { name: 'Create issue' }).click()
+  await expect.poll(() => page.evaluate(() => window.canvased.server.filed[0]?.design?.version)).toBe(1)
+  expect(await page.evaluate(() => window.canvased.server.filed[0]?.build?.files[0]?.name)).toBe('Two big buttons version 1.html')
 })
 
 test('a picture that couldn’t be made is said before the issue is created without it', async ({ page }) => {
   await open(page)
-  await page.getByRole('button', { name: 'Pick Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
   await page.getByRole('button', { name: 'Pick design' }).click()
   await page.evaluate(() => { window.canvased.server.addFile = () => Promise.reject(new Error('The disk is full.')) })
   await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
-  await page.getByRole('button', { name: 'Make separate issues…' }).click()
+  await page.getByRole('button', { name: 'Turn into issues…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Turn into issues' })
-  await expect(dialog).toContainText('The picture couldn’t be made: The disk is full. You can create the issue without it.')
+  await expect(dialog).toContainText('Couldn’t create the picture. The disk is full. You can create the issue without it.')
   await dialog.getByRole('button', { name: /^Create \d+ issue/ }).click()
   await expect.poll(() => page.evaluate(() => window.canvased.server.filed.find(({ note: of }) => of === null)?.picture)).toBeNull()
 })
@@ -117,7 +131,7 @@ test('a screen that nobody makes says why, and somebody else can be asked', asyn
   await page.evaluate(() => window.canvased.server.askScreens({ text: 'Something calmer', who: ['agent-a'], size: [390, 700] }))
   await page.getByRole('button', { name: /^Waiting for agent-a\./ }).click()
   await expect(page.getByText('Something calmer')).toBeVisible()
-  await page.getByRole('textbox', { name: 'Why do you stop waiting?' }).fill('Two are enough.')
+  await page.getByRole('textbox', { name: 'Reason for stopping' }).fill('Two are enough.')
   await page.getByRole('button', { name: 'Stop waiting' }).click()
   await page.getByRole('button', { name: /^You stopped waiting\./ }).click()
   await expect(page.getByText('Two are enough.')).toBeVisible()

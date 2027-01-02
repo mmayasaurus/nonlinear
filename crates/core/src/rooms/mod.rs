@@ -280,6 +280,23 @@ impl Place {
     }
 }
 
+/// Only the original can say where the words of a decision or an idea came from.
+pub(crate) fn post_outside(
+    conn: &Connection,
+    actor: Actor,
+    room: &RoomId,
+    from: SaidId,
+) -> Result<bool, CoreError> {
+    let place = Place::find(conn, actor, room, false)?;
+    let id = place.check(conn, from)?;
+    let (table, _, _) = place.posts();
+    Ok(conn.query_row(
+        &format!("SELECT outside FROM {table} WHERE id=?1"),
+        [id],
+        |r| r.get(0),
+    )?)
+}
+
 impl Store {
     pub fn say(&self, ctx: &Ctx, say: &Say) -> Result<Said, CoreError> {
         self.write(ctx, "say", say, |tx| {
@@ -342,15 +359,7 @@ impl Store {
             ));
         }
         self.write(ctx, "decide_from", &(room, from, text, project), |tx| {
-            let place = Place::find(tx.conn, ctx.actor, room, false)?;
-            let id = place.check(tx.conn, from)?;
-            let (table, _, _) = place.posts();
-            // Only the original can say where these words came from.
-            let outside = tx.conn.query_row(
-                &format!("SELECT outside FROM {table} WHERE id=?1"),
-                [id],
-                |r| r.get(0),
-            )?;
+            let outside = post_outside(tx.conn, ctx.actor, room, from)?;
             crate::brain::keep(
                 tx,
                 "decision",

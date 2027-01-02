@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
 import { When } from '../../parts/ago.tsx'
@@ -33,7 +34,7 @@ export interface Undoing {
 }
 
 /** For the `returnTo` of a question about a line whose button is gone by then. */
-const lineOf = (event: number) => () => document.querySelector<HTMLElement>(`.lead-did [data-event="${String(event)}"]`)
+const lineOf = (event: number) => () => activeScreen().querySelector<HTMLElement>(`.lead-did [data-event="${String(event)}"]`)
 
 interface ChangedProps extends Undoing {
   did: Did

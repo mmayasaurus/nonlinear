@@ -65,6 +65,8 @@ pub enum InboxKind {
     PageNote,
     /// A vote on an estimate is over, and the owner didn't end it.
     VoteEnded,
+    /// The last round of opinions the owner requested is over.
+    OpinionsEnded,
     Activity,
     InView,
     /// An agent suggested changes to a page. One line for each page and author, as long as one waits.
@@ -78,7 +80,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 23] = [
+    pub const ALL: [InboxKind; 24] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -98,6 +100,7 @@ impl InboxKind {
         InboxKind::UpdateDrafted,
         InboxKind::PageNote,
         InboxKind::VoteEnded,
+        InboxKind::OpinionsEnded,
         InboxKind::Activity,
         InboxKind::InView,
         InboxKind::PageSuggested,
@@ -128,6 +131,7 @@ impl InboxKind {
             InboxKind::UpdateDrafted => "update_drafted",
             InboxKind::PageNote => "page_note",
             InboxKind::VoteEnded => "vote_ended",
+            InboxKind::OpinionsEnded => "opinions_ended",
             InboxKind::PageSuggested => "page_suggested",
             InboxKind::CanvasNote => "canvas_note",
             InboxKind::PullMerged => "pull_merged",
@@ -163,6 +167,7 @@ impl InboxKind {
             | InboxKind::UpdateDrafted
             | InboxKind::PageNote
             | InboxKind::VoteEnded
+            | InboxKind::OpinionsEnded
             | InboxKind::PageSuggested
             | InboxKind::CanvasNote
             | InboxKind::Triage
@@ -194,6 +199,7 @@ impl InboxKind {
             | InboxKind::UpdateDrafted
             | InboxKind::PageNote
             | InboxKind::VoteEnded
+            | InboxKind::OpinionsEnded
             | InboxKind::PageSuggested
             | InboxKind::CanvasNote
             | InboxKind::Triage

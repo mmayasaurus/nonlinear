@@ -51,7 +51,43 @@ export class CanvasServer {
     this.#hear()
   }
 
+  /** As the core does it, without the styles of the project: this server doesn’t know them. */
+  #seePick() {
+    const { picked } = this.row
+    if (!picked?.kept) {
+      delete this.row.picked_now
+      return
+    }
+    const its = [...this.things.values()].find(({ n }) => n === picked.thing)
+    const body = (its?.body ?? {}) as { width?: number; height?: number; customData?: { dark?: boolean } }
+    const { version, size, dark, change } = picked.kept
+    const gone = !its || its.gone
+    const same = version === undefined ? (its?.change ?? 0) <= change
+      : its?.screen?.version === version && body.width === size[0] && body.height === size[1] && (body.customData?.dark === true) === dark
+    this.row.picked_now = { gone, changed: gone || !same, version: gone ? null : its.screen?.version ?? null }
+  }
+
+  /** Every state after every change. */
+  readonly #states = new Map<number, CanvasThing[]>()
+  at(change: number): CanvasView {
+    const things = change === 0 ? [] : this.#states.get(change)
+    if (!things) throw new Error(`Choose a change from 0 to ${String(this.row.change)}.`)
+    return structuredClone({ canvas: { ...this.row, change }, things: things.filter(({ gone }) => !gone), changes: this.changes.filter(({ n }) => n <= change) })
+  }
+  async bringBack(to: number) {
+    await this.#turn()
+    const before = this.at(to).things.filter((one) => one.change !== this.things.get(one.id)?.change)
+    this.save('owner', this.row.change, `Restored the canvas to just after change ${String(to)}`, before.map((one) => ({ whole: { ...(one.body as Body), id: one.id } })))
+    for (const one of before) {
+      const now = this.things.get(one.id)
+      if (now && one.screen) this.things.set(one.id, { ...now, screen: one.screen })
+    }
+    this.#hear()
+  }
+
   view(since: number | null = null): CanvasView {
+    this.#seePick()
+    this.#states.set(this.row.change, [...this.things.values()])
     const things = [...this.things.values()].filter(({ change, gone }) => (since === null ? !gone : change > since))
     return structuredClone({ canvas: this.row, things, changes: this.changes.filter(({ n }) => n > (since ?? 0)) })
   }
@@ -110,7 +146,7 @@ export class CanvasServer {
   }
 
   /** Every version of every screen, by its number. */
-  readonly #pages = new Map<number, { thing: number; version: number; by: string; html: string; parts: ScreenPart[] }>()
+  readonly #pages = new Map<number, { thing: number; version: number; change: number; by: string; html: string; parts: ScreenPart[] }>()
 
   /** What the core does with a screen, without its cleaning: so a test can hand the page a bad one. `parts`:
       what can be pointed at, by the path from the body. */
@@ -121,27 +157,36 @@ export class CanvasServer {
     const thing = this.things.get(id)
     if (!thing) return change
     const [number, version] = [this.#pages.size + 1, (old?.screen?.version ?? 0) + 1]
-    this.#pages.set(number, { thing: thing.n, version, by, html, parts: parts.map((part) => ({ name: null, id: null, text: '', at: { x: 0, y: 0, w: 0, h: 0 }, hidden: false, ...part })) })
+    this.#pages.set(number, { thing: thing.n, version, change, by, html, parts: parts.map((part) => ({ name: null, id: null, text: '', at: { x: 0, y: 0, w: 0, h: 0 }, hidden: false, ...part })) })
     // A small change by the owner leaves it the agent's design.
     this.things.set(id, { ...thing, screen: { html: number, version, by: by === 'owner' ? old?.screen?.by ?? by : by, waits_for: null } })
     this.#hear()
     return change
   }
-  screen(thing: number, wanted?: number): Promise<ScreenView> {
-    return Promise.resolve().then(() => this.#screen(thing, wanted))
+  screen(thing: number, wanted?: number, beside?: readonly [number, number]): Promise<ScreenView> {
+    return Promise.resolve().then(() => {
+      const view = this.#screen(thing, wanted)
+      if (!beside) return view
+      // By the name alone, or by the place. The core looks closer.
+      const other = this.#screen(...beside).parts
+      return { ...view, beside: view.parts.map((part) => other.find((one) => (part.name === null ? one.path === part.path && one.name === null : one.name === part.name))?.path ?? null) }
+    })
   }
   #screen(thing: number, wanted?: number): ScreenView {
     const its = [...this.things.values()].find(({ n }) => n === thing)
     const page = wanted === undefined ? this.#pages.get(its?.screen?.html ?? 0) : [...this.#pages.values()].find((one) => one.thing === thing && one.version === wanted)
     if (!its || !page) throw new Error('That screen isn’t on this canvas.')
-    const versions = [...this.#pages.values()].filter((one) => one.thing === thing).map(({ version, by }) => ({ version, by, at: Date.now() }))
-    return { thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions }
+    const versions = [...this.#pages.values()].filter((one) => one.thing === thing).map(({ version, by, change }) => ({ version, by, change, at: Date.now() }))
+    const { width = 390, height = 844, customData } = its.body as { width?: number; height?: number; customData?: { dark?: boolean } }
+    return { thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions, stood: { size: [width, height], dark: customData?.dark === true } }
   }
   async screenBack(thing: number, version: number) {
     await this.#turn()
     const page = [...this.#pages.values()].find((one) => one.thing === thing && one.version === version)
     const its = [...this.things.values()].find(({ n }) => n === thing)
-    if (its && page) this.putScreen('owner', its.name, page.html, page.parts)
+    if (!its || !page) throw new Error('That screen isn’t on this canvas.')
+    this.putScreen('owner', its.name, page.html, page.parts)
+    return { version: this.things.get(its.id)?.screen?.version ?? 0 }
   }
   async askOpinions(asks: readonly { who: string; text: string }[], { spot, picture }: { spot: CanvasNote['pin']['canvas']['spot']; picture: string | null }) {
     await this.#turn()
@@ -205,8 +250,9 @@ export class CanvasServer {
         taken.add(thing.name.trim().toLowerCase())
       }
       let version = 1
-      while (taken.has(`version ${String(version)}`)) version++
-      this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Version ${String(version)}`, x, y: 60, width: w, height: h } }])
+      const letter = () => String.fromCharCode(64 + version)
+      while (taken.has(`alternative ${letter().toLowerCase()}`)) version++
+      this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Alternative ${letter()}`, x, y: 60, width: w, height: h } }])
       const thing = this.things.get(id)
       if (thing) this.things.set(id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: name, since: Date.now(), request: (this.notes.at(-1)?.id ?? 0) + 1 } })
       // The note comes in the same change, and that can’t be undone.

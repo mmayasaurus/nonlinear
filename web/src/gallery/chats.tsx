@@ -14,7 +14,7 @@ import { MacModel } from '../screens/chats/mac-model.tsx'
 import { CommandMenu } from '../screens/command/command-menu.tsx'
 import type { CommandGroup } from '../screens/command/commands.tsx'
 import type { KeptPage } from '../screens/chats/keeping.ts'
-import { asTab, beside, bringUp, empty, putAt, saves, type Page } from '../screens/chats/layout.ts'
+import { asTab, beside, bringUp, empty, putAt, saves, type Page } from '../parts/panes/layout.ts'
 import { ManyChats, type ManyChatsRef, type Standing } from '../screens/chats/many.tsx'
 import { OwnWindow } from '../screens/chats/own-window.tsx'
 import type { ChatDoes, ChatPlaceOfNo, ChatWriting, GoingAlong } from '../screens/chats/props.ts'
@@ -361,7 +361,7 @@ function All({ place }: { place: string }) {
         })}
         {...standing}
         {...(asked.has('tabs') && {
-          putAway: <IconButton icon="close" iconSize={14} label="Put away, it stays in the tabs" size={28} onPress={() => { say('This would put it away') }} />,
+          putAway: <IconButton icon="close" iconSize={14} label="Hide pane, keep tab" size={28} onPress={() => { say('This would hide the pane and keep its tab open.') }} />,
           moves: <MenuItem>Fill the page</MenuItem>,
         })}
       />

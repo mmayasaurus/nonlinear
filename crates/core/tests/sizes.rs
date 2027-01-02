@@ -652,6 +652,7 @@ fn a_notice_is_about_100_questions_and_the_rest_comes_next() {
     let too_many = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
         code: vec![],

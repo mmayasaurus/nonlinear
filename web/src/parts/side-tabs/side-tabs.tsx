@@ -1,3 +1,4 @@
+import { usePaneActive } from '../panes/active.ts'
 import { useEffect, useEffectEvent, useId, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
@@ -84,8 +85,9 @@ export function SideLayout({
     return () => { observer.disconnect() }
   }, [])
 
+  const paneActive = usePaneActive()
   const onShortcut = useEffectEvent((event: KeyboardEvent) => {
-    if (event.defaultPrevented || isComposing(event)) return
+    if (!paneActive || event.defaultPrevented || isComposing(event)) return
     if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], .pop, .veil')) return
     const root = rootRef.current
     const target = event.target instanceof Node ? event.target : null

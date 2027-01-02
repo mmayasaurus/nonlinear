@@ -89,7 +89,8 @@ const NOT_GIVEN: [(&str, &str); 9] = [
 
 /// Every agent reads each input at each start. These work, and an answer or the guide of
 /// `canvas look` names them where they help.
-const UNSAID: [(&str, &str); 7] = [
+const UNSAID: [(&str, &str); 8] = [
+    ("canvas", "at"),
     ("canvas shot", "plain"),
     ("canvas shot", "selected"),
     ("canvas shot", "seen"),
@@ -306,6 +307,7 @@ impl Tool {
                         | ("react", "emoji" | "comment")
                         | ("list", "view")
                         | ("votes", "after")
+                        | ("opinions", "limit" | "live_offset")
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")

@@ -142,8 +142,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
-        "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
-        | "issue.type" => (&[Part::Inbox], Others::None),
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        // Its canvases go with it, and their screens wear the styles of the project.
+        "issue.project" => (&[Part::Inbox, Part::Canvases], Others::None),
         "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
             (&[Part::Teams, Part::Inbox], Others::None)
         }
@@ -155,6 +158,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
         // Each row of the team has its estimate only while the team shows them.
         "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "opinion.ask" | "opinion.say" | "opinion.writer" => (&[], Others::None),
+        "opinion.end" | "opinion.summary" => (&[Part::Inbox], Others::None),
         "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
         "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
@@ -192,6 +197,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             // A cycle can lose its last issue by it, or get one again.
             &[
                 Part::Asks,
+                Part::Canvases,
                 Part::Inbox,
                 Part::Teams,
                 Part::Trash,
@@ -294,8 +300,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "docs_folder.trash" | "docs_folder.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
-        | "requests.forget" | "session.watch" => (&[], Others::None),
+        "house_rule.told" | "triage.told" | "opinion.told" | "vote.told" | "claim.ask_handoff"
+        | "claim.told" | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.

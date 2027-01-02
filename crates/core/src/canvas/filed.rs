@@ -1,11 +1,11 @@
 //! What an issue was made of: the design on a canvas with the version that it had then, and the way
-//! back to it. The version isn't written down a second time. It is what the design was at the last
-//! change before the event that made the issue.
-use nonlinear_wire::{CanvasPiece, Change, Edit, Field, What};
+//! back to it. The version isn't written down a second time. It is the one of the pick that counted when
+//! the issue was made.
+use nonlinear_wire::{CanvasPick, CanvasPiece, Change, Edit, Field, What};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::{get, screens, thing, undo};
+use super::{get, screens, thing};
 use crate::edit::{Purpose, edit_in};
 use crate::{Actor, CoreError, Ctx, Store, Tx};
 
@@ -13,7 +13,11 @@ use crate::{Actor, CoreError, Ctx, Store, Tx};
 pub(crate) struct Design {
     pub thing: u32,
     pub name: String,
-    /// What the issue was made of. Nothing for a drawing, and for a design that was only linked.
+    /// The issue was made of it. Otherwise it was only linked.
+    pub made: bool,
+    /// What the owner had picked then.
+    pub pick: Option<CanvasPick>,
+    /// Of that pick. Nothing for a drawing, for a pick from before versions were kept, and for a link.
     pub version: Option<u32>,
     /// What the canvas shows by now. Nothing for a drawing, and once the design was removed.
     pub now: Option<u32>,
@@ -40,9 +44,9 @@ pub(crate) fn link(
     change_link(tx, canvas, "add", &issue.name, there)
 }
 
-/// What the window showed is what is filed: the design that is picked, in the version that is there. Its
-/// files were made of that one. Only a drawing has no version, and what was removed since it was picked:
-/// the decision still counts then.
+/// What the owner picked is what is filed, in the version that the pick keeps, whatever the canvas
+/// shows by now. The window says which one it showed. A drawing has no version, and neither has a pick
+/// from before versions were kept.
 pub(crate) fn is_still(
     tx: &Tx,
     canvas: i64,
@@ -50,30 +54,27 @@ pub(crate) fn is_still(
     version: Option<u32>,
 ) -> Result<(), CoreError> {
     let picked = get(tx.conn, tx.ctx.actor, canvas)?.row.picked;
-    let item = thing(tx.conn, canvas, &format!("#{design}"))?.filter(|item| !item.gone);
-    if picked.is_none_or(|pick| pick.thing != design) {
+    let Some(pick) = picked.filter(|pick| pick.thing == design) else {
         return Err(CoreError::Invalid(
-            "The picked design changed while this was open. Close this, look at the canvas and try \
-             again."
+            "You picked a different design while this was open. Close this window, review the design \
+             and try again."
                 .into(),
         ));
-    }
-    let now = item.as_ref().and_then(screens::html_of).map(|(_, now)| now);
+    };
+    let now = pick.kept.and_then(|kept| kept.version);
     if now == version {
         return Ok(());
     }
-    let Some(now) = now else {
-        screens::is_there(tx.conn, canvas, &format!("#{design}"))?;
-        return Err(screens::no_html(design));
-    };
-    let seen = match version {
-        Some(version) => format!(", and you were looking at version {version}"),
-        None => String::new(),
-    };
-    Err(CoreError::Invalid(format!(
-        "This design changed. It’s at version {now} now{seen}. Close this, look at the design and try \
-         again."
-    )))
+    Err(CoreError::Invalid(match (version, now) {
+        (Some(version), Some(now)) => format!(
+            "Your pick changed from version {version} to version {now}. Close this window, review the \
+             design and try again."
+        ),
+        (None, Some(now)) => format!(
+            "You picked version {now} of this design. Close this window, review the design and try again."
+        ),
+        _ => "This pick doesn’t say which version it was. Pick this version and try again.".into(),
+    }))
 }
 
 /// A note or a design that an issue was made of, or that was added to it. What was taken back is none.
@@ -149,13 +150,57 @@ pub(crate) fn elsewhere(
     Ok(all)
 }
 
-/// The issue is back from the trash. What it was made of is its own again, unless another issue that
-/// is there has it by now.
-pub(crate) fn comes_back(tx: &Tx, issue: i64) -> Result<(), CoreError> {
+/// An issue came or went. What it was made of belongs to one issue that is there, if there is any: to
+/// the one that has it now, or else to the last one that had it. So nobody files it once more while an
+/// older issue still is about it.
+pub(crate) fn settle(tx: &Tx, issue: i64) -> Result<(), CoreError> {
     for one in filings(tx.conn, issue)? {
-        let about = one.about();
-        if issue_now(tx.conn, &about)?.is_none() {
-            set_issue(tx, &about, None, Some(issue))?;
+        settle_one(tx, &one.about())?;
+    }
+    Ok(())
+}
+
+/// The same for all issues of a team. They come and go with it.
+pub(crate) fn settle_team(tx: &Tx, team: i64) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare(
+        "SELECT DISTINCT i.id FROM issues i JOIN events e ON e.issue_id=i.id
+         WHERE i.team_id=?1 AND e.kind IN ('canvas.issue','canvas.filed','note.issue')",
+    )?;
+    let all: Vec<i64> = statement
+        .query_map([team], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for issue in all {
+        settle(tx, issue)?;
+    }
+    Ok(())
+}
+
+fn settle_one(tx: &Tx, about: &Value) -> Result<(), CoreError> {
+    if issue_now(tx.conn, about)?.is_some() {
+        return Ok(());
+    }
+    let mut statement = tx.conn.prepare_cached(
+        "SELECT issue_id FROM (
+             SELECT issue_id,after ->> 'there' AS there,max(id) AS last FROM events
+             WHERE kind IN ('canvas.issue','canvas.filed','note.issue') AND after ->> 'canvas'=?1
+                 AND after ->> 'note' IS ?2 AND (?2 IS NOT NULL OR after ->> 'thing'=?3)
+             GROUP BY issue_id)
+         WHERE there IS NOT 0 ORDER BY last DESC",
+    )?;
+    let all: Vec<i64> = statement
+        .query_map(
+            params![
+                about["canvas"].as_i64(),
+                about["note"].as_i64(),
+                about["thing"].as_i64()
+            ],
+            |r| r.get(0),
+        )?
+        .collect::<Result<_, _>>()?;
+    for issue in all {
+        if crate::access::visible_issue_id(tx.conn, Actor::Owner, Some(issue))?.is_some() {
+            set_issue(tx, about, None, Some(issue))?;
+            break;
         }
     }
     Ok(())
@@ -325,17 +370,20 @@ pub(crate) fn designs(
             .filter(|_| !gone)
             .map(|(_, version)| version);
         // Taken back and done again it is still what it was made of the first time.
-        let made = match made {
+        let first = match made {
             Some(event) => crate::undo_rules::original_step(conn, event)?,
             None => None,
         };
-        let version = match made {
-            Some(event) => version_before(conn, canvas, item, event)?,
+        let pick = match first {
+            Some(event) => pick_before(conn, canvas, event)?.filter(|pick| pick.thing == n),
             None => None,
         };
+        let version = pick.as_ref().and_then(|pick| pick.kept.as_ref()?.version);
         all.push(Design {
             thing: n,
-            name,
+            name: pick.as_ref().map_or(name, |pick| pick.name.clone()),
+            made: made.is_some(),
+            pick,
             version,
             now,
             gone,
@@ -358,6 +406,7 @@ pub(super) fn shown(
                 thing: one.thing,
                 name: one.name,
                 version: one.version,
+                kept: one.pick.and_then(|pick| pick.kept),
                 now: one.now,
                 gone: one.gone,
                 notes: u32::try_from(notes).unwrap_or(u32::MAX),
@@ -366,19 +415,23 @@ pub(super) fn shown(
         .collect()
 }
 
-fn version_before(
+/// What was picked on the canvas before this event.
+fn pick_before(
     conn: &Connection,
     canvas: i64,
-    item: nonlinear_wire::CanvasThing,
     event: i64,
-) -> Result<Option<u32>, CoreError> {
-    let change: Option<i64> = conn
-        .prepare_cached("SELECT max(n) FROM canvas_changes WHERE canvas_id=?1 AND event<?2")?
-        .query_row(params![canvas, event], |r| r.get(0))
-        .optional()?
-        .flatten();
-    let then = undo::thing_at(conn, canvas, item, change.unwrap_or(0))?;
-    Ok(screens::html_of(&then).map(|(_, version)| version))
+) -> Result<Option<CanvasPick>, CoreError> {
+    let pick: Option<Option<String>> = conn
+        .prepare_cached(
+            "SELECT after -> '$.fields.picked' FROM events WHERE kind='canvas.pick' AND id<?2
+             AND after ->> 'canvas'=?1 ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row([canvas, event], |r| r.get(0))
+        .optional()?;
+    Ok(match pick.flatten() {
+        Some(pick) => serde_json::from_str(&pick)?,
+        None => None,
+    })
 }
 
 /// How many open notes are on a design, or on all of the canvas. `of`: only those that belong to this
@@ -456,7 +509,7 @@ fn name_it(tx: &Tx, about: &Value, from: Option<i64>, to: Option<i64>) -> Result
         return Ok(());
     }
     Err(CoreError::Invalid(
-        "This belongs to another issue by now. Open the canvas to see which.".into(),
+        "This is now linked to another issue. Open the canvas to see which one.".into(),
     ))
 }
 
@@ -503,7 +556,7 @@ pub(crate) fn take_back(
     let there = event.before["there"] == true;
     if there && let Some(other) = issue_now(tx.conn, &event.before)? {
         return Err(CoreError::Invalid(format!(
-            "This belongs to {other} by now. Open the canvas to see it."
+            "This is now linked to {other}. Open the canvas to see the link."
         )));
     }
     let (from, to) = if there {
@@ -517,6 +570,9 @@ pub(crate) fn take_back(
         about.remove("there");
     }
     filed(tx, &about, issue, there)?;
+    if !there {
+        settle_one(tx, &about)?;
+    }
     if let Some(canvas) = about["canvas"].as_i64() {
         let on = match about["note"].as_i64() {
             Some(note) => first_on(tx.conn, note)?,
@@ -599,7 +655,7 @@ impl Store {
                         _ => "This".into(),
                     };
                     return Err(CoreError::Invalid(format!(
-                        "{what} belongs to {there} already. Open that issue to go on with it."
+                        "{what} is already linked to {there}. Open that issue to continue."
                     )));
                 }
                 name_it(tx, &about, None, Some(found.id))?;

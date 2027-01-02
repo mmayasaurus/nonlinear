@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { colorName, LabelDot } from '../../icons/marks.tsx'
 import { offToWrite, whileAway } from '../../parts/away.ts'
@@ -178,7 +179,7 @@ const isNewGroup = (name: string, groups: readonly LabelGroup[]) => name.trim() 
 /** What the head of a group is called among the lines of the list. */
 const headOf = (name: string | null) => `group ${name ?? ''}`
 /** The button of a group that is called so, wherever it stands by now. */
-const buttonOf = (name: string) => document.querySelector<HTMLElement>(`[data-place="team-labels"] [data-group="${CSS.escape(headOf(name))}"] .icon-button`)
+const buttonOf = (name: string) => activeScreen().querySelector<HTMLElement>(`[data-place="team-labels"] [data-group="${CSS.escape(headOf(name))}"] .icon-button`)
 
 /** By its first label and not by its name: with another name it stays the same line, and whoever
     is in it stays there. */

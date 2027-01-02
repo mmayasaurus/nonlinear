@@ -1,3 +1,4 @@
+import { useAskOpinions } from '../opinions/asking.ts'
 import { use, useEffect, useMemo, useState } from 'react'
 import { focusedOffer } from '../../parts/actions/keys.ts'
 import { useFocusedCommands } from '../../parts/actions/offer.tsx'
@@ -56,6 +57,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const off = useNotNow()
   const go = useGo()
   const tabs = useTabs()
+  const ask = useAskOpinions()
   const pin = use(Around)?.favoriteFor
   const { path } = useAddress()
   const isBuilt = useIsBuilt()
@@ -184,7 +186,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const baseIts = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, hasEstimate: scaleOf(basics, rows[0]?.team) !== undefined, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, inList: about?.inList === true, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, hasEstimate: scaleOf(basics, rows[0]?.team) !== undefined, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
   ]
   const quoteCommand: Command | undefined =
     quote && offToWrite(off) === undefined
@@ -323,6 +325,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
           }] : []),
           ...(chat ? [chat] : []),
           ...conversations,
+          ...(ask && !isSettingUp ? [{ title: 'Opinions', commands: [{
+            id: 'ask-opinions', words: 'Ask for opinions on an idea…', icon: 'comment' as const, off,
+            onDo: () => { ask({ idea: '', project: current }) },
+          }] }] : []),
           ...anywhereAmong({
             makes: places.filter(({ makes }) => makes), search, places: places.filter((one) => !one.makes && !one.isSearch), teams,
             sidebar: sidebarAction === undefined ? undefined : {
@@ -333,7 +339,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
               store.call({ window: { quick: 'show' } }).catch((why: unknown) => {
                 toast({ text: 'Quick Add didn’t open.', note: why instanceof Error ? why.message : 'Try again.', wrong: true })
               })
-            } else if (does.what === 'go') go.to(does.address)
+            } else if (does.what === 'go' && does.address === '/new') press('new')
+            else if (does.what === 'go') go.to(does.address)
             else if (does.what === 'pause') setPausing(true)
             else if (does.what === 'guide') openGuide()
             // The line goes as soon as another change is the last one. It says which one it is.
@@ -350,9 +357,8 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}
         onSearchEverything={search ? (words) => { go.to(searchFor(words)) } : undefined}
         onNewIssue={makes ? (title) => {
-          newIssues.begin(title)
-          // Not by its key: on a project that begins an issue of its own, without this title.
-          go.to(makes.address)
+          // Not by its key, which has no title.
+          go.to(newIssues.opensHere(title))
         } : undefined}
         onShortcuts={() => { press('shortcuts') }}
         onGuide={openGuide}

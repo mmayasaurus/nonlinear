@@ -163,6 +163,11 @@ pub enum Op {
         /// For a file that a browser opens. Refused if it could do anything there.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         to_save: Option<bool>,
+        /// The number and version of another screen there, or of an earlier one of this screen. The
+        /// answer then says which part is which, in `ScreenView::beside`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        beside: Option<(u32, u32)>,
     },
     /// Answers `Drawn`.
     CanvasPicture(crate::PutPicture),
@@ -647,6 +652,21 @@ pub enum Op {
         name: Option<String>,
         all: bool,
     },
+    /// The newest requests first, with both rounds of each together. Answers `OpinionsPage`.
+    Opinions {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        offset: Option<u32>,
+    },
+    Opinion {
+        id: String,
+        round: i64,
+        reply: crate::OpinionReply,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -717,11 +737,22 @@ pub enum OwnerOp {
     },
     /// Answers `ScreenSaved`.
     ChangePart(crate::ChangePart),
-    /// Makes an older version the newest one. Answers `ScreenSaved`.
+    /// Makes an older version the newest one. `seen`: the version that stood there in the preview.
+    /// With another one by now it is refused. Answers `ScreenSaved`.
     ScreenBack {
         canvas: i64,
         thing: u32,
         version: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        seen: Option<u32>,
+    },
+    /// Brings back what was on the canvas at an earlier change. What was added since stays. `seen`:
+    /// the change that the preview showed. With another one by now it is refused. Answers `Drawn`.
+    CanvasBack {
+        canvas: i64,
+        to: i64,
+        seen: i64,
     },
     /// Answers `ScreensAsked`.
     AskScreens(crate::AskScreens),
@@ -1123,6 +1154,21 @@ pub enum OwnerOp {
         first: String,
         then: String,
         pull: Option<i64>,
+    },
+    BuildOpinion(crate::OpinionPlan),
+    AskAboutIdea(crate::OpinionIdea),
+    RequestOpinions {
+        id: String,
+        who: Vec<String>,
+        until: Option<Ms>,
+        options: crate::OpinionOptions,
+    },
+    EndOpinions {
+        round: i64,
+    },
+    ChooseSummaryWriter {
+        round: i64,
+        name: String,
     },
 }
 
