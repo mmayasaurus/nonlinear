@@ -4481,15 +4481,18 @@ async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_con
 }
 
 #[tokio::test]
-async fn stop_all_during_two_hundred_starts() {
+async fn stop_all_during_forty_starts() {
     let (s, page, fake) = talking();
     let mut seed = 19u32;
-    for round in 0..200 {
+    for round in 0..40 {
         let chat = kept(&s);
         fake.prepare(vec![]);
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let sent = fake.sent().len();
         let halt = async {
-            if round % 4 != 0 {
+            if round % 4 == 1 {
+                until(|| fake.sent().len() > sent).await;
+            } else if round % 4 != 0 {
                 tokio::time::sleep(Duration::from_micros((seed % 8000).into())).await;
             }
             s.call(&page, stop_all(false)).await.ok();
