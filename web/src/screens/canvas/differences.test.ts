@@ -48,7 +48,7 @@ test('a part that went somewhere else is a difference, and what went along with 
   expect(says(at([0, 50], [20, 70]))).toEqual(['Area card: moved.'])
   // It is still there, but nobody sees it.
   const [card, skip] = at([0, 0], [20, 20])
-  expect([{ visibility: 'hidden' }, { opacity: '0' }].map((style) => says([card, { ...skip, style }] as Node[]))).toEqual([['Button “Skip”: hidden now.'], ['Button “Skip”: hidden now.']])
+  expect([{ visibility: 'hidden' }, { opacity: '0' }].map((style) => says([card, { ...skip, style }] as Node[]))).toEqual([['Button “Skip”: now hidden.'], ['Button “Skip”: now hidden.']])
   // It got wider around its middle.
   expect(says(at([0, 0], [10, 20], [120, 20]))).toEqual(['Button “Save”: wider.'])
 })
