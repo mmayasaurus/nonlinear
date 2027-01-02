@@ -213,6 +213,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: 1,
         },
         WindowOp::PageNamedIn { page: 1 },
+        WindowOp::PageSince {
+            page: 1,
+            read: None,
+        },
+        WindowOp::SawPage {
+            page: 1,
+            version: 1,
+            places: vec![],
+        },
         WindowOp::TextPageLinks {
             source: nonlinear_wire::PageSource::Message(1),
         },
@@ -535,6 +544,28 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         WindowOp::Chats(ChatOp::Model { chat: 1, model: 1 }),
         WindowOp::Chats(ChatOp::Rename {
             chat: 1,
+            name: word.into(),
+        }),
+        WindowOp::Chats(ChatOp::Branch { chat: 1, said: 1 }),
+        WindowOp::Chats(ChatOp::Suggestion {
+            id: "own-1".into(),
+            put: Some(("always".into(), word.into())),
+        }),
+        WindowOp::Chats(ChatOp::SaidAt { said: 1 }),
+        WindowOp::Chats(ChatOp::TurnFiles {
+            chat: 1,
+            said: 1,
+            from: 0,
+        }),
+        WindowOp::Chats(ChatOp::TurnFile {
+            chat: 1,
+            said: 1,
+            path: word.into(),
+        }),
+        WindowOp::Chats(ChatOp::Chapter {
+            chat: 1,
+            said: 1,
+            was: String::new(),
             name: word.into(),
         }),
         WindowOp::Chats(ChatOp::Usual {

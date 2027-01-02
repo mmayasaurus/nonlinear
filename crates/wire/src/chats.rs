@@ -152,7 +152,7 @@ pub enum ChatWait {
     Problem(String),
 }
 
-/// A source is always a message in this chat, never a model-supplied link.
+/// A message in this chat, or zero if its source was not copied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
@@ -295,6 +295,30 @@ pub struct ChatSent {
     pub waiting: Vec<i64>,
 }
 
+/// The other end of a chat that began at a message of another one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatFrom {
+    pub chat: i64,
+    /// Nothing if that chat is in the trash or gone.
+    pub name: Option<String>,
+    /// The message in the chat that was there first.
+    pub said: i64,
+    pub at: Option<Ms>,
+    /// In the new chat: the copy of that message. What stands above it was copied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub here: Option<i64>,
+}
+
+/// A name for the part of a chat that begins at a message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ChatChapter {
+    pub said: i64,
+    pub name: String,
+}
+
 /// A chat with what was said in it last, the oldest of that first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
@@ -324,6 +348,18 @@ pub struct ChatPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub can_go_back: Option<bool>,
+    /// Where this chat began, if it was at a message of another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub from: Option<ChatFrom>,
+    /// The chats that began at a message of this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<ChatFrom>>"))]
+    pub branches: Vec<ChatFrom>,
+    /// In the order of their messages, also those of messages that aren't here yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<ChatChapter>>"))]
+    pub chapters: Vec<ChatChapter>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,6 +380,20 @@ pub struct ChatWork {
     pub until: Option<crate::Ms>,
     #[serde(default)]
     pub expired: bool,
+    /// Looked up once, when the last turn ended. What is suggested goes by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub facts: Option<WorkFacts>,
+}
+
+/// What a suggestion can go by. Each is a fact of this Mac. No model is asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WorkFacts {
+    /// This chat changed files, and at least one of them isn't committed.
+    pub uncommitted: bool,
+    /// Code changed, and no tests ran after that.
+    pub untested: bool,
 }
 
 /// How a model is set: each setting by its name. Which ones a model has is its program's
@@ -577,6 +627,39 @@ pub enum ChatOp {
         last: i64,
         action: RefreshAction,
     },
+    /// A new chat with everything up to this message. Answers its number.
+    Branch {
+        chat: i64,
+        said: i64,
+    },
+    /// One file that an answer changed, before and after its turn. Answers a `CodeFile`.
+    TurnFile {
+        chat: i64,
+        said: i64,
+        path: String,
+    },
+    // The next hundred files changed by a reply, starting at zero-based position from.
+    TurnFiles {
+        chat: i64,
+        said: i64,
+        from: u32,
+    },
+    /// Add one suggestion, or remove just that one without replacing another window's list.
+    Suggestion {
+        id: String,
+        put: Option<(String, String)>,
+    },
+    /// The chat that has this message now, as a `ChatFrom`. Nothing if it is gone or in the trash.
+    SaidAt {
+        said: i64,
+    },
+    /// An empty name takes the chapter away. `was` is the name that the window showed.
+    Chapter {
+        chat: i64,
+        said: i64,
+        was: String,
+        name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -725,4 +808,44 @@ pub struct TurnUse {
     pub earlier: u32,
     pub files: u32,
     pub file_text: u32,
+    /// The files that this turn changed in the chat's folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub changed: Option<TurnChanged>,
+}
+
+/// Counted once, when the turn was over. What others changed meanwhile isn't in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TurnChanged {
+    /// The two kept states of the folder, for the server.
+    pub before: i64,
+    pub after: i64,
+    pub count: u32,
+    pub added: u32,
+    pub removed: u32,
+    /// Some of them changed while a command of this turn ran, and no step named them.
+    pub by_command: bool,
+    /// The lines of some files couldn't be counted, so there are more than `added` and `removed`.
+    #[serde(default)]
+    pub at_least: bool,
+    /// The first 300 files. The totals include all files we could count.
+    pub files: Vec<TurnFile>,
+    // At least one comparison ran out of time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub about: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct TurnFile {
+    pub path: String,
+    pub how: crate::CodeHow,
+    /// How many lines came and went. Nothing for a file that isn't text, is very large, may hold
+    /// passwords or couldn't be read in time.
+    pub lines: Option<(u32, u32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub about: Option<bool>,
 }

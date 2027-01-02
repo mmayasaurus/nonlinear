@@ -938,6 +938,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageNamedIn { .. }
+                | WindowOp::PageSince { .. }
+                | WindowOp::SawPage { .. }
                 | WindowOp::IssuePageLinks { .. }
                 | WindowOp::TextPageLinks { .. }
                 | WindowOp::ProjectFiles { .. }
@@ -1138,7 +1140,13 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Lead { .. }
                     | ChatOp::Offers { .. }
                     | ChatOp::TakeOffer { .. }
-                    | ChatOp::LeaveOffer { .. } => "nothing",
+                    | ChatOp::LeaveOffer { .. }
+                    | ChatOp::Branch { .. }
+                    | ChatOp::Chapter { .. }
+                    | ChatOp::TurnFile { .. }
+                    | ChatOp::TurnFiles { .. }
+                    | ChatOp::Suggestion { .. }
+                    | ChatOp::SaidAt { .. } => "nothing",
                 },
             },
         }

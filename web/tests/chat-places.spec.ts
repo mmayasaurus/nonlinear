@@ -1731,7 +1731,7 @@ test('what only goes into the tabs takes the place of nothing, also not of the o
 test('a chat that goes to the trash leaves the page, and Tab leads to the way back and to the tabs', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second')
-  await chat(page, RUNS).getByRole('button', { name: /^More about/ }).focus()
+  await chat(page, RUNS).getByRole('button', { name: `More about ${RUNS}` }).focus()
   await page.keyboard.press('Enter')
   await choose(page, page.getByRole('menuitem', { name: 'Move to Trash' }))
   await expect(chat(page, RUNS)).toHaveCount(0)
@@ -1972,7 +1972,7 @@ test('when another window closes the focused tab, focus moves to the next or las
 test('a chat in a window of its own stands there only', async ({ page }) => {
   await page.setViewportSize(BIG)
   await open(page, 'many/runs,second/letter', { asks: 'second' })
-  await chat(page, SECOND).getByRole('button', { name: /^More about/ }).focus()
+  await chat(page, SECOND).getByRole('button', { name: `More about ${SECOND}` }).focus()
   await page.keyboard.press('Enter')
   await choose(page, page.getByRole('menuitem', { name: 'Open in new window' }))
   await expect(chat(page, SECOND)).toHaveCount(0)

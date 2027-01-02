@@ -526,6 +526,9 @@ export function buildGallerySidebar({
     company,
     renderTab: (tab, { onQuote, onOpenOwnTab, defaultOverview }) => {
       switch (tab.kind) {
+        case 'turn':
+        case 'chapters':
+          return null
         case 'overview':
           return defaultOverview
         case 'changes':

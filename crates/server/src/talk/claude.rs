@@ -16,7 +16,7 @@ use super::accounts::{command, ended, model, words};
 use super::forms::{self, End, Piece};
 use super::pipe::{Event, Link, Process};
 use super::steps::{self, Outcome, Phase, Steps};
-use super::{Heard, ReplyTo, Said, Talk, TalkError};
+use super::{Heard, ReplyTo, Said, Talk, TalkError, now_ms};
 use crate::Places;
 
 const INIT: &str =
@@ -149,6 +149,10 @@ fn open(
                 return Err(TalkError::Forgotten);
             }
             cmd.arg("--resume").arg(id);
+            if run.fork {
+                // Seen in docs/notes/hooks-trial.md: the copy gets a number of its own.
+                cmd.arg("--fork-session");
+            }
         }
     } else {
         cmd.arg("--no-session-persistence");
@@ -297,6 +301,10 @@ struct Chat {
 }
 
 impl Talk for Chat {
+    fn pid(&self) -> Option<u32> {
+        self.work.as_ref().map(|_| self.process.pid())
+    }
+
     fn check_plan(&self) -> Option<super::PlanCheck> {
         let link = self.process.link.clone();
         let model = self.run.model.clone();
@@ -343,10 +351,12 @@ impl Talk for Chat {
                     link.leave("", to.said);
                     result
                 })();
+                let end = result.unwrap_or_else(ended);
                 if let Some(work) = work {
-                    work.after(&to, turn, &stop);
+                    work.after(&to, turn, &stop, end);
+                } else {
+                    to.send(end);
                 }
-                to.send(result.unwrap_or_else(ended));
             })
             .map_err(|_| TalkError::Failed)?;
         Ok(())
@@ -736,6 +746,9 @@ fn receive(
                 if ended() {
                     return Err(TalkError::Failed);
                 }
+                if yes && name == "Bash" {
+                    work.command_began(use_id, &input["command"], now_ms());
+                }
                 calls.answer(use_id, yes).ok_or_else(invalid)?;
                 link.send(json!({"type":"control_response","response":{
                     "subtype":"success","request_id":request_id,"response":response
@@ -769,6 +782,16 @@ fn receive(
                             Some(step(&call.name).ok_or_else(invalid)?.1),
                         ),
                     };
+                    if let Some(work) = work {
+                        match &*call.name {
+                            // One that failed can have written something before it did.
+                            "Bash" => work.command_ended(id, now_ms()),
+                            "Write" | "Edit" if outcome == Outcome::Completed => {
+                                work.wrote(&call.input["file_path"]);
+                            }
+                            _ => (),
+                        }
+                    }
                     calls.finish(id, at, outcome).ok_or_else(invalid)?;
                     if let Some(words) = saving.remove(id)
                         && !failed

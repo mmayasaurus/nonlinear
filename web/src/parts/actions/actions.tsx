@@ -61,6 +61,8 @@ interface ActionsProps {
   label?: string
   menuName?: string
   returnTo?: ReturnTo | undefined
+  /** The menu has left and keeps the focus no longer: for a line that puts it somewhere else. */
+  onClosed?: (() => void) | undefined
 }
 
 interface Open {
@@ -96,7 +98,7 @@ export function ActionDots({ label, open }: { label: string; open: (at: Element)
   return <span data-action-button aria-hidden="true" title={label} onClick={(event) => { open(event.currentTarget) }}><Icon name="more" size={16} /></span>
 }
 
-export function Actions({ name, href, children, page = false, inside, excludeFromTabOrder = true, pin, label = `Actions for ${name}`, menuName = label, returnTo }: ActionsProps) {
+export function Actions({ name, href, children, page = false, inside, excludeFromTabOrder = true, pin, label = `Actions for ${name}`, menuName = label, returnTo, onClosed }: ActionsProps) {
   const show = use(Show)
   const [expanded, setExpanded] = useState(false)
   const lines = <WithDestinations href={href} page={page} pin={pin}>{children}</WithDestinations>
@@ -111,7 +113,7 @@ export function Actions({ name, href, children, page = false, inside, excludeFro
     const key = keyOf(row)
     setExpanded(true)
     show({
-      at, closed: () => { setExpanded(false) },
+      at, closed: () => { setExpanded(false); onClosed?.() },
       back: () => {
         if (line?.isConnected && keyOf(row) === key) return line
         if (beside instanceof HTMLElement && beside.isConnected) return lineOf(beside)

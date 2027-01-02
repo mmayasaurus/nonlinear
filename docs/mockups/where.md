@@ -29,7 +29,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `Inbox`, `InboxDark`, `InboxSmall` | Inbox split view with activity and reply | built | `/inbox` (inbox.tsx, live.tsx) | |
 | `AskedForAccess` | Nora asks to suggest changes to a page | not built | `/inbox` | Allow or refuse with an optional reply. |
 | `ProjectHandOver` | Receiving a project offer | not built | `/inbox` | Accept or decline before the deadline. |
-| `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` | Inbox > Suggested with a proposed sentence from How claims work | `begun` | `/inbox` (inbox.tsx, docs/suggestions.tsx) | A group “Suggested” at the top of the Inbox, with the cards of the page. The switcher (`What matters` / `The rest` / `Suggested`) and suggestions for rules and issues are missing. |
+| `InboxSuggested`, `InboxSuggestedDark`, `InboxSuggestedSmall` | Inbox > Suggested with a proposed sentence from How claims work | `begun` | `/inbox` (inbox.tsx, docs/suggestions.tsx) | “Suggested” is a tab of its own beside “Activity”, with the cards of the page. `What matters` / `The rest` and suggestions for rules and issues are missing. |
 | `Notice` | macOS system notification banner with Dock badge | built | Native app (notice_center.rs, notices.rs) | ? (Live macOS banner untested in automated test builds per done.md). |
 | `MyIssues`, `MyIssuesSmall` | My issues with layout, Display and search controls | built | `/mine` (mine.tsx, live.tsx) | |
 | `CrewWork`, `CrewWorkDark`, `CrewWorkSmall` | Agent work with links to messages, questions and rules | built | `/crew` (work-strip.tsx, live-crew.tsx) | `CrewInApp` keeps the work strip and replaces the tabs. |
@@ -445,21 +445,21 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ChatNew` | New chat model picker with prices and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | Missing prices and the company account switcher. Work in a project is disabled. |
 | `ChatNewWork` | Chat picker with prices and a local model chosen for project work | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
 | `ChatNewCode` | A new conversation in a project | not built | chat.tsx | Change the folder, starting branch or copy above the first message. |
-| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | Message actions in a project chat | begun | `/chats`, said.tsx, write.tsx | Copy exists. The time, new chat, menu, file counts and work lines are missing. |
-| `ChatMessageMore` | Message menu | not built | said.tsx | The same choices appear on right-click. |
-| `ChatMessageOwn` | Actions for your message | not built | said.tsx | Hover or focus to see the time and actions. “Edit and send again” is in the menu. |
-| `ChatQuote` | Quote a selection | not built | said.tsx, write.tsx | The selected words appear in the draft with the cursor below. The menu quotes the whole message. |
-| `ChatForked` | New chat from here | not built | `/chats` | Both tabs stay open. The new chat links back to the last shared message. |
-| `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
-| `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
-| `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
+| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | Message actions in a project chat | begun | at-message.tsx, turn-files.tsx, around-field.tsx | The time, Copy, New chat from here, the menu, file counts and running commands are there. The issue at the top and the work lines are missing. |
+| `ChatMessageMore` | Message menu | begun | at-message.tsx | A right-click opens the same menu. “Mark as chapter…” takes the place of “Start a chapter here”. Side question, Read aloud, Shared brain and Regenerate are missing. |
+| `ChatMessageOwn` | Actions for your message | begun | at-message.tsx | Hover or focus to see the time and actions. “Edit and send again” is missing. |
+| `ChatQuote` | Quote a selection | built | chat.tsx, issue/quote-button.tsx | The selected words appear in the draft with the cursor below. The menu quotes the whole message. |
+| `ChatForked` | New chat from here | built | at-message.tsx | The new chat opens in a tab and links back to the last shared message. The old one links to it. |
+| `ChatChapters` | Chapter lines and the list beside the chat | built | chapters.tsx | Jump to a chapter, rename it or remove it. |
+| `ChatChanged`, `ChatChangedDark` | File changes in one reply | begun | turn-files.tsx, parts/side-tabs/turn-tab.tsx | Open one file or all files. “Undo these changes…” waits for going back. |
+| `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | begun | around-field.tsx, suggestions.ts | A suggestion’s menu can hide it here or everywhere. Steps are missing. |
 | `UsageLine`, `UsageLineSmall` | 90% of the 5-hour limit | not built | `usage_line.py` | Below suggestions and commands. The message box stays put. |
 | `UsageLineMore`, `UsageLineDark` | 95% of the weekly limit | not built | `usage_line.py` | Details shows all three limits, how much is used and when each starts anew. |
 | `UsageLineNone` | The next message will wait | not built | `usage_line.py` | The draft stays. “Switch AI…” is the main action. No ×. |
 | `UsageLineWaits` | A message that waits | not built | `usage_line.py` | Under the message: “Waits until 4:10 PM”. The box is empty again and the line stays. |
 | `UsageLineKey` | Two chats on API keys | not built | `usage_line.py` | Spending against a limit and money left at the company. |
 | `UsageLineWays` | Project lead, room, narrow chat and separate window | not built | `usage_line.py` | In a room the line belongs to the agent using that account. Only you see it. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | begun | /preferences/chats | Context use, reminders and refresh are built. “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `ChatAroundSet` | Preferences, Chats, Around the message box | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
 | `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /preferences/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
 | `ChatFreshSoon` | Refreshes context after this answer | built | `/chats` | “Not now” skips this time. |
 | `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |
@@ -565,13 +565,13 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `LeadStates` | Extra orchestrator states: options, changes, replies, empty/loading | `begun` | goal-new.tsx, plan-changed.tsx, offer.tsx | Unfolded goal options, goal usage card, `Left out`/`Checked by` changes, unfolded unchanged pieces, reply-marked choices, board/chat notes offer card, empty/loading plan states |
 | `LeadFailedButtonsSmall` | Small-window three-tries screen with Pause and Stop | `page ready` | several.tsx, plan-runs.tsx | |
 | `PageMove` | Moving and folding pages inside a nested tree | `built` | `/docs`, page-tree.tsx, moving.ts | |
-| `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` | Three suggestions on How claims work | `begun` | `/docs`, `/project/:project/pages` (suggestions.tsx, parts/suggested.tsx) | The switch “Editing / Suggesting” is missing, see `PageSuggestMode`. |
-| `PageSuggestMode` | Suggesting mode | not built | Docs | Draft a change and give a reason. |
+| `PageSuggest`, `PageSuggestDark`, `PageSuggestSmall` | Three suggestions on How claims work | `built` | `/docs`, `/project/:project/pages` (suggestions.tsx, parts/suggested.tsx) |  |
+| `PageSuggestMode` | Suggesting mode | `built` | suggesting.tsx, article.tsx | The small window opens from “Suggest…” below the page, so it never lies over the text while somebody writes. |
 | `PageSuggestChanged` | The passage changed | `built` | parts/suggested.tsx | Both texts stand in the card. “Edit” puts them together, then “Accept” works. |
 | `PageSuggestBig` | Rewrite of more than half the page | `built` | suggestions.tsx, versions.tsx |  |
-| `PageSuggestAgents` | Share… > Your agents | `begun` | share.tsx | Who can decide is built. Access for single agents and Send to… are missing. |
+| `PageSuggestAgents` | Share… > Your agents | `begun` | share.tsx | “Only some…” and who can decide are built. Groups of agents and Send to… are missing. |
 | `PageShare` | Sharing a page with agents and other people | `begun` | `/project/:project/pages`, article.tsx, share.tsx | Agents can be kept out, read only, suggest or edit. No sharing with people. |
-| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | not built | share.tsx | “Only some…” gives Merino read access and lets Shetland suggest changes. “Send to…” sends one of them a link with a message. |
+| `PageShareAgents`, `PageShareAgentsSmall` | Share a page with selected agents | `begun` | share.tsx | “Only some…” lists all agents with their rights, instead of a picker. “Send to…” is missing. |
 | `DocsFileBoth`, `DocsFileBothDark` | Text file conflict picker and Open-in apps menu | `not built` | text-file.tsx, file-frame.tsx | Inline side-by-side file conflict picker, joined-lines notice, Versions button, and Open-in app dropdown menu |
 | `DocsFileVersions` | Side-by-side version history of a folder file | `not built` | text-file.tsx | Per-file versions view and diff comparison |
 | `DocsPasswords` | Choice before editing a file holding passwords | `page ready` | keys-file.tsx | |
@@ -651,11 +651,11 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagram is under More. Mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
-| `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `page ready` | change-strip.tsx, changed-text.tsx, docs.tsx | Hardcoded `changed: null` in live live.tsx; only shown with gallery data. |
+| `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `built` | change-strip.tsx, marks.ts, changed-passages.tsx, since.ts, in-front.ts | Marks what others changed since the owner last had the page in front of them. The page can be written in meanwhile. Shown as text, the changes stand above it. |
 | `PageTable` | Table row/column handles and two-column menu | `built` | `/docs`, table-grips.tsx | |
 | `PageAbout`, `PageAboutSmall` | "About this page" panel with live reader | `built` | `/project/:project/pages`, about-page.tsx, live.tsx | Links from rooms are missing. |
 | `PageBoth`, `PageBothDark`, `PageBothSmall` | Inline side-by-side conflict card for paragraph | `built` | `/project/:project/pages`, both.tsx, live.tsx | |
-| `PageLeftOut` | Banner and dashed box for removed paragraphs | `page ready` | left-out.tsx, docs.tsx | Hardcoded `left_out: null` and omits `onLeaveOut` in live live.tsx; only shown with gallery data. |
+| `PageLeftOut` | Banner and dashed box for removed paragraphs | `built` | left-out.tsx, since.ts |  |
 | `PageVersions`, `PageVersionsDark`, `PageVersionsSmall` | Version list and aligned side-by-side diff | `built` | `/project/:project/pages`, versions.tsx, live.tsx | |
 | `PageCheck` | "Is this page still right?" review card | `built` | `/project/:project/pages`, check.tsx, live.tsx | |
 | `PageWrong` | "What is wrong with it?" feedback card | `built` | `/project/:project/pages`, check.tsx, live.tsx | "Make an issue of it…" opens `/new` but always resolves `false`, leaving the draft open instead of clearing it after filing. |
@@ -774,7 +774,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PageTogether`, `PageTogetherDark`, `PageTogetherSmall` | Collaborative page with live cursors, selections, agent edits | not built | | |
 | `PageAlone` | Collaborative page while offline | not built | | |
 | `PageBack` | Collaborative page after reconnecting and merging edits | not built | | |
-| `PageSince` | Collaborative page showing changes since last visit | not built | | |
+| `PageSince` | Collaborative page showing changes since last visit | `begun` | change-strip.tsx, changed-text.tsx | The strip and who changed each place are built. The list by person in the side column and a color for each person are missing. |
 | `CanvasTogether` | Collaborative canvas with live pointers and held items | not built | | |
 | `People`, `PeopleDark` | Preferences People list with access summaries | not built | | |
 | `Person` | Single person sharing settings with three easy choices | not built | | |

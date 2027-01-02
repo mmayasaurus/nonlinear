@@ -109,6 +109,9 @@
     --ko: var(--soft);
   }
 
+  .page-text:has(> .page-beside) {
+    position: relative;
+  }
   .page-changed {
     position: relative;
 
@@ -145,6 +148,36 @@
       line-height: 20px;
       text-align: center;
     }
+    > .page-place-who {
+      right: 5px;
+      min-width: 0;
+      height: auto;
+      padding: 0;
+      display: flex;
+      border-radius: 0;
+      background: none;
+
+      > * + * {
+        margin-inline-start: -10px;
+      }
+    }
+  }
+  /* In the smallest window there are 45 pixels beside the text, and two faces have room in them. */
+  .page-beside[data-near] .page-place,
+  .page-place:has(> .page-place-who) {
+    left: -7px;
+  }
+  /* In the editor. The words are no part of the text there, so they can't be written in or copied. */
+  [data-gone]::before {
+    content: attr(data-gone);
+  }
+  [data-gone] {
+    margin-inline-end: 3px;
+    user-select: none;
+  }
+  .page-gone {
+    margin: 0 0 12px;
+    user-select: none;
   }
 }
 
@@ -474,6 +507,9 @@
 
   .page-tools {
     position: absolute;
+    /* Over whoever changed this block, for as long as the pointer is there. */
+    z-index: 1;
+    background: var(--ko);
     inset-inline-start: 0;
     display: flex;
     color: var(--mut);

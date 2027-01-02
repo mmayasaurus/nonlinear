@@ -99,10 +99,11 @@ Read these before you change anything. The project owner is "the owner".
   that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Six exceptions, because they would bury the real history:
+  an `events` row. Seven exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
   and whose brief it was, and which full version of a page a shift last read
-  so its next edit can be merged, readings of usage (how much of an AI plan is used,
+  so its next edit can be merged, what of a page the owner had in front of them (`page.read.` in the settings,
+  written only by `saw_page`, and before their own words become the page), readings of usage (how much of an AI plan is used,
   and tokens by day, also those of the owner's own models), when the newest second copy of a backup was made,
   drafts in the Code editor (including an interrupted save and when the old file was closed),
   what the program notes for itself (which second copy is under way after
@@ -133,7 +134,7 @@ Read these before you change anything. The project owner is "the owner".
   program calls its own copy of a chat, which model answers there, and with which model a
   run worked and how hard it thought), and
   the words of an answer in a chat as they come, at most twice a second for all
-  chats together, with a line of Nonlinear's own in a chat. The owner's message
+  chats together, with a line of Nonlinear's own in a chat and the files that an answer changed. The owner's message
   has an `events` row, and so has the end of each answer. They are saved in such a
   transaction too. Nobody decides them, so there is nothing to undo.
   The background check records `docs.copy.*` without history so it skips copies that are

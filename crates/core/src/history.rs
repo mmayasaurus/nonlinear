@@ -1198,7 +1198,7 @@ fn words(
         }
         "chat.refresh" | "chat.refreshed" | "chat.brought" | "chat.again" | "chat.model"
         | "chat.name" | "chat.new" | "chat.say" | "chat.tune" | "chat.offer_choice"
-        | "chat.took_offer" => number("chat").map(chat_number),
+        | "chat.took_offer" | "chat.chapter" | "chat.branch" => number("chat").map(chat_number),
         "chat.answer" => number("chat").map(|chat| {
             let how = match side["state"].as_str() {
                 Some("whole") => "the answer is there",
