@@ -97,6 +97,14 @@ fn end(
 }
 
 pub(crate) fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    within(LONGEST, ask)
+}
+
+/// The same for somebody who has less time.
+pub(crate) fn within<T: Send + 'static>(
+    most: Duration,
+    ask: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
     // Rounds and companions ask the same system. If it hangs, only the thread that
     // asked can give its place back, even after its caller has stopped waiting.
     static ROOM: Semaphore = Semaphore::const_new(8);
@@ -109,7 +117,7 @@ pub(crate) fn in_time<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'stati
         let _ = say.send(answer);
     })
     .ok()?;
-    said.recv_timeout(LONGEST).ok()
+    said.recv_timeout(most).ok()
 }
 
 /// A timeout lets the caller go on. The system can still be busy with the question.

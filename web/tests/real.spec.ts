@@ -131,7 +131,10 @@ test.describe('the list and the board', () => {
     await page.mouse.move(3, 3)
     await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
     await page.keyboard.press('Escape')
+    // While the first one is still closing, it also gets the next Escape.
+    await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0)
     await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Filter' })).toHaveCount(0)
     await expect(row(page, low)).toHaveCount(0)
     await expect(button(page, 'Unsaved changes')).toBeVisible()
     await seen(page)

@@ -1,3 +1,4 @@
+import { OUTPUT_COMMENT } from '../../parts/drafts.ts'
 import { saidNothing } from '../waiting/sort.ts'
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
@@ -69,5 +70,6 @@ export function placeInWords(name: string): string {
   if (/^(new )?line\b/.test(name)) return 'in a line of Done means'
   if (/^tick /.test(name)) return 'what you saw, for a line of Done means'
   if (/^comment/.test(name)) return 'in a comment'
+  if (name === OUTPUT_COMMENT) return 'in a comment on command output'
   return name === 'title' || name === 'description' ? `in the ${name}` : 'for this issue'
 }

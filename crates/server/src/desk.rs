@@ -53,6 +53,16 @@ pub trait Desk: Send + Sync {
         Err("Open this chat in the Mac app and try again.")
     }
 
+    /// The same pane with a field that has `now` in it. What stands there when the owner answers
+    /// is the `reason` of the answer. Only the person at the Mac can write in it.
+    fn write_command(
+        &self,
+        _pane: &crate::WorkPane,
+        _now: &str,
+    ) -> Result<Option<crate::WorkAnswer>, &'static str> {
+        Err("Open this folder in the Mac app and try again.")
+    }
+
     /// Only the Mac's password field sees what the owner types.
     fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped>;
 
@@ -598,6 +608,17 @@ impl Desk for StandIn {
 
     fn show_pane(&self, pane: &crate::WorkPane) -> Result<Option<crate::WorkAnswer>, &'static str> {
         Ok(self.work.as_ref().and_then(|show| show(pane)))
+    }
+
+    /// Whoever answers finds what stands in the field below the text.
+    fn write_command(
+        &self,
+        pane: &crate::WorkPane,
+        now: &str,
+    ) -> Result<Option<crate::WorkAnswer>, &'static str> {
+        let mut pane = pane.clone();
+        pane.text.push_str(&format!("\n[{now}]"));
+        self.show_pane(&pane)
     }
 
     fn ask_secret(&self, _: &AskFor) -> Result<Secret, NotTyped> {

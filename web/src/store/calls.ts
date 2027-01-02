@@ -564,6 +564,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   code_drafts: CodeDrafts
   code_draft: null
   code_find: CodeHits
+  code_runs: import('../wire/CodeRuns.ts').CodeRuns
+  code_run_text: import('../wire/CodeRunText.ts').CodeRunText
+  code_run_pane: null
+  code_run_stop: null
+  code_run_last: import('../wire/CodeRunLast.ts').CodeRunLast
+  code_run_send: number
   tools: ToolInventory
   same_tool: number[]
   set_chat_context: number[]
@@ -1002,6 +1008,12 @@ const windowKinds = {
   code_drafts: 'looks',
   code_draft: 'once',
   code_find: 'looks',
+  code_runs: 'looks',
+  code_run_text: 'looks',
+  code_run_pane: 'once',
+  code_run_stop: 'once',
+  code_run_last: 'once',
+  code_run_send: 'changes',
   tools: 'looks',
   same_tool: 'changes',
   set_chat_context: 'changes',
@@ -1021,7 +1033,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'show_docs_item', 'pick_docs_folder', 'code_save', 'write_docs_text', 'bring_look',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane', 'code_run_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -1037,7 +1049,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | N
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text', 'bring_in', 'bring_find',
-  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
+  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find', 'code_runs', 'code_run_pane',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
   'worktrees', 'show_folder', 'where_it_would_start', 'work_folder',

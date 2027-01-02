@@ -337,6 +337,12 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("Open an earlier version of the file and choose Restore as new version."),
     ),
     (
+        "attach_printed",
+        Err(
+            "You can’t undo this. Open the issue and move both the comment and the attached file to Trash.",
+        ),
+    ),
+    (
         "attach_to_page",
         Err("Take the file out of the text of the page instead."),
     ),

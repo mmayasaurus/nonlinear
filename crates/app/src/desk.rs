@@ -150,6 +150,24 @@ impl Mac {
         })
     }
 
+    fn pane(
+        &self,
+        pane: &nonlinear_server::WorkPane,
+        write: Option<String>,
+    ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
+        if !self.has_work_pane() {
+            return Err("Project access is off. Open this chat in the trial app.");
+        }
+        let (send, receive) = std::sync::mpsc::channel();
+        let pane = pane.clone();
+        crate::mac::later(move || {
+            let _ = send.send(crate::mac::work_pane(&pane, write.as_deref()));
+        });
+        receive
+            .recv()
+            .map_err(|_| "The question couldn’t open. Try again.")?
+    }
+
     fn sign_in_with(&self, name: &str, words: &str) -> io::Result<PathBuf> {
         let folder = folder_for_terminal(&self.data).map_err(io::Error::other)?;
         let path = folder.join(format!("Sign in to {name}.command"));
@@ -233,17 +251,15 @@ impl Desk for Mac {
         &self,
         pane: &nonlinear_server::WorkPane,
     ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
-        if !self.has_work_pane() {
-            return Err("Project access is off. Open this chat in the trial app.");
-        }
-        let (send, receive) = std::sync::mpsc::channel();
-        let pane = pane.clone();
-        crate::mac::later(move || {
-            let _ = send.send(crate::mac::work_pane(&pane));
-        });
-        receive
-            .recv()
-            .map_err(|_| "The question couldn’t open. Try again.")?
+        self.pane(pane, None)
+    }
+
+    fn write_command(
+        &self,
+        pane: &nonlinear_server::WorkPane,
+        now: &str,
+    ) -> Result<Option<nonlinear_server::WorkAnswer>, &'static str> {
+        self.pane(pane, Some(now.to_owned()))
     }
 
     fn ask_secret(&self, for_what: &AskFor) -> Result<Secret, NotTyped> {

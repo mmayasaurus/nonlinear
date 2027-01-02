@@ -44,6 +44,8 @@ pub struct Window {
     pub quick_key: String,
     pub desk: Arc<dyn Desk>,
     pub tabs: Arc<crate::Tabs>,
+    /// What the owner has started with Run and Test.
+    pub runs: Arc<crate::Runs>,
     pub copy: CopyKind,
     pub(crate) server: Arc<std::sync::OnceLock<std::sync::Weak<App>>>,
     /// Only the build with the Linear stand-in accepts a port, always on this Mac.
@@ -60,6 +62,7 @@ impl Window {
             quick_key: new_key(STARTS)?,
             desk,
             tabs: Arc::default(),
+            runs: Arc::default(),
             copy,
             server: Default::default(),
             linear_port: None,
@@ -1665,6 +1668,35 @@ pub(crate) async fn answer(
                 Ok(json!(buffer))
             })
             .await?
+        }
+        WindowOp::CodeRuns { id, folder } => {
+            blocking(move || {
+                app.in_place()?;
+                crate::code::runs::look(&app, &id, &folder).map(|runs| json!(runs))
+            })
+            .await?
+        }
+        WindowOp::CodeRunText { run } => Ok(json!(crate::code::runs::text(&app, run)?)),
+        WindowOp::CodeRunPane { id, folder, kind, write } => {
+            takes_its_time(link);
+            let turn = app.busy.with_dialog("run pane")?;
+            blocking(move || {
+                let _turn = turn;
+                app.in_place()?;
+                crate::code::runs::pane(&app, &id, &folder, kind, write).map(|()| Value::Null)
+            })
+            .await?
+        }
+        WindowOp::CodeRunStop { run } => {
+            crate::code::runs::stop(&app, run)?;
+            Ok(Value::Null)
+        }
+        WindowOp::CodeRunLast { run } => Ok(json!(crate::code::runs::last(&app, run)?)),
+        WindowOp::CodeRunSend { id, run, shown, say } => {
+            at_the_store(app, move |app| {
+                Ok(json!(crate::code::runs::send(app, &ctx, &id, run, shown, &say)?))
+            })
+            .await
         }
         WindowOp::CodeFind { id, folder, query, next, offset } => {
             blocking(move || {
