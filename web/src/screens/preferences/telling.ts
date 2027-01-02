@@ -47,9 +47,9 @@ export const groupsOfTellings: readonly { name: string; about: string; first: re
   },
   {
     name: 'Everything else',
-    about: 'Help in Rooms, reactions, page notes and suggested changes',
+    about: 'Help in Rooms, reactions, page and canvas notes, suggested changes',
     first: ['from_nonlinear', 'named_you', 'automation'],
-    more: ['went_in_circles', 'reaction', 'page_note', 'page_suggested'],
+    more: ['went_in_circles', 'reaction', 'page_note', 'canvas_note', 'page_suggested'],
   },
 ]
 
