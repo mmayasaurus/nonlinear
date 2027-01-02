@@ -20,6 +20,7 @@ import type { ReviewThread } from '../../wire/ReviewThread.ts'
 import { PullChecks } from '../issue/pulls.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { asOneLine } from '../said/folders.ts'
+import { counted } from '../said/said.ts'
 import type { Side } from './changes.tsx'
 import { OpenFile } from './code.tsx'
 import { nameOf } from './files.ts'
@@ -138,15 +139,15 @@ function Reader({ review, pull, hide }: { review: PullReview; pull: number; hide
                 <Button look="plain" label={asOneLine(path)} aria-pressed={file === one} onPress={() => { choose(path) }}>
                   <FolderPath>{path}</FolderPath>
                 </Button>
-                {count && <span><Icon name="comment" size={15} label={count === 1 ? 'Thread' : 'Threads'} /> {count}</span>}
+                {count && <span><Icon name="comment" size={15} label={count === 1 ? 'Conversation' : 'Conversations'} /> {count}</span>}
               </div>
             )
           })}
         </LongList>
         <div className="review-details">
-          <strong>{outstanding} open {outstanding === 1 ? 'thread' : 'threads'}</strong>
+          <strong>{counted(outstanding, 'open conversation')}</strong>
           {missing.length > 0 && <>
-            <h2>Threads on other files</h2>
+            <h2>Conversations on other files</h2>
             <Threads threads={missing} privateRepo={review.private} missing />
           </>}
           <Details review={review} />

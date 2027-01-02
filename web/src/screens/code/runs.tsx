@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Icon } from '../../icons/icon.tsx'
 import { StatusMark } from '../../icons/marks.tsx'
 import { useClock, When } from '../../parts/ago.tsx'
@@ -28,6 +29,7 @@ import './runs.css'
 // Run and Test below the files. A command is written and started in the Mac's own question alone:
 // the buttons here only ask for that question. What a program prints is drawn as plain text.
 
+const closePanel = 'Close panel without stopping the app or tests'
 const names: Record<CodeRunKind, string> = { run: 'App', test: 'Tests' }
 
 /** In words, because a color says nothing to some people. */
@@ -96,7 +98,10 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
           {isRunning
             ? <Button size="snug" icon={<StopMark size={10} />} off={off} isPending={run.stopping} onPress={() => { onStop(run) }}>Stop</Button>
             : slot.command !== null && <Button size="snug" icon="play" off={off ?? runs.why_not ?? undefined} isPending={isAsking} onPress={() => { onAsk(false) }}>{run ? 'Run again…' : `${start}…`}</Button>}
-          <IconButton icon="close" label="Close the run and test panel" size={28} onPress={onClose} />
+          <TooltipTrigger delay={250} closeDelay={0}>
+            <IconButton icon="close" label={closePanel} size={28} onPress={onClose} />
+            <Tooltip className="off-why" placement="top" offset={7}>{closePanel}</Tooltip>
+          </TooltipTrigger>
         </span>
       </div>
       {problem !== undefined && <p className="code-message" role="alert">{problem}</p>}

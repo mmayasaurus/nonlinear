@@ -410,7 +410,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |
 | `WayMoreNow` | Way of working with review round options | not built | | The last review covers the commit sent to GitHub, even if only one line changed. |
 | `IssueStepsNow`, `IssueStepsNowSmall` | Issue steps with joined agent and switch | not built | | |
-| `ReviewRunning` | Reviews before a pull request | not built | Issue steps | The project asks for two reviews even on Usual. Merino is fixing three problems Gemini found. The next reviewer waits for the fixes. |
+| `ReviewRunning` | Reviews before a pull request | begun | issue/commit-reviews.tsx | The issue shows the review number, state and findings. It doesn’t say who’s next. |
 | `ReviewLastRound` | Question after last review round (4 buttons) | not built | | |
 | `OpenedEarly` | Notice when PR opened before review rounds | not built | | |
 | `CommandsPane` | Native pane approving owner's own commands | not built | | |
@@ -422,8 +422,8 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `LiveKeyHeld` | Typing notice holding back suspected secret key | not built | | |
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
 | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/proof`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. Replaced by `TeamReviews`. |
-| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | not built | proof.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The team asks for one review and Claims and status asks for two. Reviewers show rates and the average cost after ten reviews. Replaced by `TeamReviews`. |
-| `ReviewersAdd` | Add reviewer | not built | Team settings > Proof | Search accounts and models. Choose agents with Who does it. The highlighted model shows its price in pages and a link to OpenRouter. |
+| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | begun | team/reviewers.tsx | The team and each project can set the number and order of reviews. Rates and average costs aren’t shown. Replaced by `TeamReviews`. |
+| `ReviewersAdd` | Add reviewer | begun | team/reviewers.tsx | Search accounts, models and agents. The price in pages and the link to OpenRouter are missing. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
 | `PracticeFind` | Practice section in Preferences General | built | `/preferences`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
 | `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/preferences/practice`, practice.tsx | |
@@ -588,7 +588,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `WatchCrew` | Crew page listing every agent's helpers and commands | `begun` | crew-page.tsx, live-crew.tsx | Crew shows counts without nested rows. |
 | `WatchPhone` | Phone view of an agent's helpers and commands | `not built` | | Phone helpers, background commands, and Stop controls |
 | `WatchPhonePage` | Phone screenshot of page an agent has open | `not built` | | Phone browser snapshot view with Refresh and Stop |
-| `Code`, `CodeDark`, `CodeSmall` | Live issue Code tab watching an agent write | `begun` | `/issue/:issue?view=code`, code.tsx, changes.tsx | The writer badge marks the last edit. No top buttons for Chat, App, Tests, Terminal, Show me or Edit. |
+| `Code`, `CodeDark`, `CodeSmall` | Live issue Code tab watching an agent write | `begun` | `/issue/:issue?view=code`, code.tsx, changes.tsx | The writer badge marks the last edit. The trial app offers App and Tests for a linked worktree. No top buttons for Chat, Terminal, Show me or Edit. |
 | `CodeBeside` | Side-by-side Before and Now file diff | `built` | `/issue/:issue?view=code`, code.tsx, changes.tsx | |
 | `CodeBelow` | Unified diff of one changed file | `built` | `/issue/:issue?view=code`, code.tsx, changes.tsx | |
 | `CodeNote` | Marking code lines and writing an inline note | `built` | `/issue/:issue?view=code`, changes.tsx, notes.tsx | |
@@ -610,8 +610,8 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AskUnknown` | Command approval for an unrecognized local script | `not built` | | Ask for another way opens `AskAnotherWay`. The command stays refused. |
 | `AskChanged` | Warning pane when a previously allowed script changed | `not built` | | Changed-script before/now diff approval pane |
 | `CodeMain` | Read-only main branch tree with edit-target chooser | `not built` | | Main-copy read-only browser and "Where shall this be changed?" popover |
-| `CodeReview` | Pull request review with GitHub comment threads | begun | code/review-threads.tsx | For the way in, see `GitHubOnIssue`. Review changes is built, on the Code tab. This older drawing shows a separate Review tab. |
-| `CodeReviewSend` | Confirmation dialog before posting review replies | `not built` | | Batch send-to-GitHub review confirmation dialog |
+| `CodeReview` | Pull request review with GitHub conversations | begun | `/issue/:issue?view=review`, code/review.tsx | Review changes opens the issue’s own Review tab, beside Issue and Code, as approved here. |
+| `CodeReviewSend` | Confirmation before posting review replies | built | code/review-answer.tsx, github/send.rs | The Mac asks once before sending the selected replies, resolutions and review comment to GitHub. |
 | `PhoneCode`, `PhoneCodeDark` | Phone summary of what changed and file list | `not built` | | Phone "What changed" screen |
 | `PhoneFile` | Phone view of one diff with inline note | `not built` | | Phone file diff and note thread |
 | `PhoneNote` | Phone sheet for writing a note on lines | `not built` | | Phone line-note composer |
@@ -730,7 +730,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AutomationPhone` | Phone list to view and toggle automations | begun | rules/rules.tsx, rules/rules.css | The narrow web layout keeps editing available. There’s no separate phone screen. |
 | `PullStates` | Reference sheet of every pull request card state | not built | | |
 | `PullBoard`, `PullBoardDark` | Board with PR check rings and why-not-ready popover | begun | issues/row.tsx, issue/pulls.tsx | `GitHubOnBoard` replaces the counts on cards. Reasons appear on hover. There’s no popover. |
-| `PullList` | Issue list grouped by PR readiness with chips | begun | issues/list.tsx, row.tsx, issue/pulls.tsx | `GitHubOnBoard` replaces the counts in rows. Grouping by pull request readiness is still drawn only. |
+| `PullList` | Pull requests grouped by status | begun | issues/pull-list.tsx | Pull requests is a separate view beside the other issue views for teams and projects. It has its own filters, group descriptions and Review queue. |
 | `PullIssue`, `PullIssueDark`, `PullIssueSmall` | Pull request detail block on issue page | replaced | | Replaced by `PullIssueFixed` |
 | `PullThreads` | Unresolved PR review comments popover | replaced | | Replaced by `PullThreadsAccount` |
 | `PullSame` | Same-files conflict warning between two agents | not built | | |
@@ -753,7 +753,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PullOutside`, `PullOutsideDark` | Fork/outside PR shown on issue without moving status | built | issue/issue-page.tsx, pulls.tsx | |
 | `PullThreadsAccount` | Review conversations across issues | begun | issue/pulls.tsx | For conversations on one issue, use `GitHubOnIssueOpen`. Keep this drawing for the list across issues. |
 | `PullIssueFixed` | Pull request details and manual linking | begun | issue/issue-page.tsx, pulls.tsx | `GitHubOnIssue` replaces the pull request block. Keep this drawing for linking and unlinking by hand. |
-| `GitHubOnIssue`, `GitHubOnIssueSmall` | Checks, comments and links to the other issues | begun | issue/issue-page.tsx, issue/pulls.tsx | The checks and file locations exist. The compact summary, links to the other issues and one Activity link to the shared review are drawn here. |
+| `GitHubOnIssue`, `GitHubOnIssueSmall` | Checks, comments and links to the other issues | begun | issue/issue-page.tsx, issue/pulls.tsx | Review changes opens the Review tab in `CodeReview`. The checks and file locations exist. The compact summary, links to the other issues and one Activity link to the shared review are drawn here. |
 | `GitHubOnIssueOpen`, `GitHubOnIssueDark` | People’s comments open, bots folded together | not built | issue/pulls.tsx | Reply opens the same review from every linked issue. Each comment belongs to the pull request alone. |
 | `GitHubOnIssueRed` | Failed check with the last lines of its log | not built | issue/pulls.tsx | Ask an agent to fix it or open the check on GitHub. |
 | `GitHubOnBoard` | Checks and open conversations on cards and in rows | begun | issues/row.tsx, issue/pulls.tsx | The check ring exists. Show the conversation count beside it only when there’s at least one open conversation. |
@@ -1121,7 +1121,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CanvasWidths`, `CanvasWidthsSmall` | A note at tablet width beside phone and desktop | not built | canvas_work.py | |
 | `CanvasCheck` | Three findings and Ask for a fix | not built | canvas_work.py | |
 | `CanvasCompare` | Two versions of alternative B and their differences | built | `/canvas/:canvas`, compare.tsx | Nobody has seen it in a window yet. A list of all versions stands below the differences, with stars. |
-| `CanvasPicked` | A later change beside the picked version | built | `/canvas/:canvas`, compare.tsx | Nobody has seen it in a window yet. |
+| `CanvasPicked` | A later change beside the picked version | built | `/canvas/:canvas`, compare.tsx | Keep leaves the pick alone and dismisses the reminder for the design shown in this pane. |
 | `CanvasBuild` | One issue from the pick, its files and selected notes | not built | canvas_work.py | |
 | `CanvasLook` | Spacing, shadows and the source of each value | not built | canvas_work.py | |
 | `CanvasSentence` | The first sentence, a suggested name and who draws each idea | not built | canvas_work.py | |

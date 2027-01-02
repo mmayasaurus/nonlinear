@@ -20,8 +20,8 @@ Use the Code tab to watch live changes in an issue’s Git work folder and ask a
 
 ## Good to know
 
-- Choose **Review changes** on a pull request. **Viewed** clears when the file changes.
-- Draft replies, mark threads as resolved or write a review comment. Choose **Choose what to send** to leave items out. Before sending, confirm the GitHub account, repository, commit and selected items on your Mac. This won’t approve the pull request. If sending is interrupted, check GitHub and refresh the review before trying again. Unsent drafts stay in Nonlinear.
+- Choose **Review changes** on a pull request to open the issue’s **Review** tab. Look for **Open conversations** in the **Pull requests** view. **Viewed** clears when the file changes.
+- Draft replies, mark conversations as resolved or write a review comment. Choose **Choose what to send** to leave items out. Before sending, confirm the GitHub account, repository, commit and selected items on your Mac. This won’t approve the pull request. If sending is interrupted, check GitHub and refresh the review before trying again. Unsent drafts stay in Nonlinear.
 - Choose **Copy to reply** to add your note to a draft reply in Nonlinear. Nothing goes to GitHub until you send it.
 - If you see **No work folder yet**, start an agent on this issue in the project’s Git folder.
 - Notes follow moving lines. To check a misplaced note, open the speech bubble and compare the lines. Use `button:No, choose other lines` or `button:Choose other lines` to mark the right ones.
