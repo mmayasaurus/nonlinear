@@ -129,6 +129,37 @@ pub struct OpinionGiven {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct OpinionsPage {
+    pub rounds: Vec<OpinionRound>,
+    pub total: u32,
+    pub next: Option<u32>,
+    /// The original link for the owner, even if the request is on an earlier page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub source: Option<OpinionSource>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum OpinionPage {
+    Read(i64),
+    Unavailable,
+}
+
+impl OpinionPage {
+    pub fn words(&self, non: &str) -> String {
+        match self {
+            Self::Read(id) => format!("Read the original page with `{non} page {id}`."),
+            Self::Unavailable => {
+                "You can’t read the original page. Ask the owner for access.".into()
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct OpinionRound {
     pub built: bool,
     pub round: i64,
@@ -142,6 +173,9 @@ pub struct OpinionRound {
     pub writer: Option<String>,
     pub writer_unavailable: bool,
     pub summary: Option<OpinionSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub page: Option<OpinionPage>,
 }
 
 /// The owner's confirmed preview. Existing requirements keep their authors and proofs.

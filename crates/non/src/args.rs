@@ -251,6 +251,12 @@ pub(crate) enum Command {
     Opinions {
         /// The issue
         id: String,
+        /// How many requests to show at once (default 10)
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+        limit: Option<u32>,
+        /// Skip this many requests, newest first
+        #[arg(long)]
+        live_offset: Option<u32>,
     },
     /// Give an opinion or write a summary. Use - to read JSON from stdin
     #[command(
@@ -272,10 +278,10 @@ Example:
         id: String,
         /// The request number shown by non opinions
         round: i64,
-        /// Your answer as JSON, or - to read it from stdin
+        /// Your answer as JSON
         #[arg(long, required_unless_present = "summary", conflicts_with = "summary")]
         answer: Option<String>,
-        /// Your summary as JSON, or - to read it from stdin
+        /// Your summary as JSON
         #[arg(long)]
         summary: Option<String>,
     },

@@ -2,10 +2,11 @@
 import type { AskedToVote } from "./AskedToVote.ts";
 import type { OpinionGiven } from "./OpinionGiven.ts";
 import type { OpinionOptions } from "./OpinionOptions.ts";
+import type { OpinionPage } from "./OpinionPage.ts";
 import type { OpinionSummary } from "./OpinionSummary.ts";
 
 export type OpinionRound = { built: boolean, round: number, options: OpinionOptions, asked: Array<AskedToVote>, until: number | null, ended: number | null, second: boolean, 
 /**
  * Only closed rounds. During a second round these are the original answers.
  */
-opinions: Array<OpinionGiven>, writer: string | null, writer_unavailable: boolean, summary: OpinionSummary | null, };
+opinions: Array<OpinionGiven>, writer: string | null, writer_unavailable: boolean, summary: OpinionSummary | null, page?: OpinionPage, };

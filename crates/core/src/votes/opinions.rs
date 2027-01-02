@@ -5,7 +5,8 @@ use super::*;
 use crate::issues::{Found, issue_name};
 use crate::sizes::{LONG, PATH, at_most_if_any};
 use nonlinear_wire::{
-    Opinion, OpinionGiven, OpinionOptions, OpinionReply, OpinionRound, OpinionSummary,
+    Opinion, OpinionGiven, OpinionOptions, OpinionPage, OpinionReply, OpinionRound, OpinionSummary,
+    OpinionsPage,
 };
 
 const AVAILABLE: &str = "votes v JOIN issues i ON i.id=v.issue_id JOIN teams t ON t.id=i.team_id
@@ -147,7 +148,13 @@ impl Store {
         })
     }
 
-    pub fn opinions(&self, actor: Actor, id: &str) -> Result<Vec<OpinionRound>, CoreError> {
+    pub fn opinions(
+        &self,
+        actor: Actor,
+        id: &str,
+        limit: Option<u32>,
+        offset: Option<u32>,
+    ) -> Result<OpinionsPage, CoreError> {
         self.read(|conn| {
             let issue = find_issue(conn, id)?;
             if !crate::access::can_see_team(conn, actor, issue.team)? {
@@ -155,20 +162,28 @@ impl Store {
                     "This issue belongs to another team.".into(),
                 ));
             }
+            let offset = offset.unwrap_or_default();
+            let limit = limit.unwrap_or(ROUNDS).max(1);
+            // Count each request once, even after a second ballot replaces the first.
+            let total: u32 = conn.query_row(
+                "SELECT count(*) FROM votes WHERE issue_id=?1 AND opinions IS NOT NULL AND first_round IS NULL",
+                [issue.id], |r| r.get(0),
+            )?;
             let mut query = conn.prepare_cached(
                 "SELECT v.id,v.opinions,v.until,v.ended_at,v.first_round,c.name,v.summary,v.settled_by,v.summary_by
                 FROM votes v LEFT JOIN crew c ON c.id=v.summary_by
                 WHERE v.issue_id=?1 AND v.opinions IS NOT NULL
                   AND NOT EXISTS(SELECT 1 FROM votes n WHERE n.first_round=v.id)
-                ORDER BY v.id DESC",
+                ORDER BY v.id DESC LIMIT ?2 OFFSET ?3",
             )?;
-            let mut rows = query.query([issue.id])?;
+            let mut rows = query.query(params![issue.id, limit, offset])?;
             let mut rounds = Vec::new();
             while let Some(r) = rows.next()? {
                 let round = r.get(0)?;
                 let ended: Option<Ms> = r.get(3)?;
                 let first: Option<i64> = r.get(4)?;
                 let mut options: OpinionOptions = serde_json::from_str(&r.get::<_, String>(1)?)?;
+                let page = page_for(conn, actor, &options)?;
                 if actor != Actor::Owner {
                     options.source = None;
                 }
@@ -178,6 +193,7 @@ impl Store {
                     _ => false,
                 };
                 rounds.push(OpinionRound {
+                    page,
                     built: built(conn, r.get(7)?)?,
                     round,
                     options,
@@ -193,7 +209,18 @@ impl Store {
                         .transpose()?,
                 });
             }
-            Ok(rounds)
+            let source = if actor == Actor::Owner && offset == 0 && total > 0 {
+                let source: Option<String> = conn.query_row(
+                    "SELECT opinions->'source' FROM votes WHERE issue_id=?1 AND opinions IS NOT NULL
+                     AND opinions->>'source' IS NOT NULL ORDER BY id DESC LIMIT 1",
+                    [issue.id], |r| r.get(0),
+                ).optional()?;
+                source.map(|s| serde_json::from_str(&s)).transpose()?
+            } else {
+                None
+            };
+            let end = offset.saturating_add(limit);
+            Ok(OpinionsPage { rounds, total, next: (end < total).then_some(end), source })
         })
     }
 
@@ -570,6 +597,24 @@ fn summarize(
     inbox::tell(tx, InboxKind::Activity, About::issue(issue))
 }
 
+fn page_for(
+    conn: &Connection,
+    actor: Actor,
+    options: &OpinionOptions,
+) -> Result<Option<OpinionPage>, CoreError> {
+    if options.docs
+        && actor != Actor::Owner
+        && let Some(nonlinear_wire::OpinionSource::Page { id, .. }) = options.source
+    {
+        return Ok(Some(if crate::pages::can_read(conn, actor, id)? {
+            OpinionPage::Read(id)
+        } else {
+            OpinionPage::Unavailable
+        }));
+    }
+    Ok(None)
+}
+
 pub(super) fn notice(
     conn: &Connection,
     crew: i64,
@@ -610,6 +655,10 @@ pub(super) fn notice(
                 "Give your opinion on {id}. Read `non view {id}` and `non opinions {id}`. \
                  Read only {materials}. Don’t claim, edit or build anything. Choose {sizes}. "
             ));
+            if let Some(page) = page_for(conn, Actor::Crew(crew), &options)? {
+                line.push_str(&page.words("non"));
+                line.push(' ');
+            }
             if second {
                 line.push_str(
                     "Read the first-round answers. If you change your mind, explain why. ",
@@ -621,7 +670,7 @@ pub(super) fn notice(
                 nonlinear_wire::OPINION_ANSWER
             ));
         }
-        ids.push(vote);
+        ids.push(if summary { -vote } else { vote });
     }
     Ok(())
 }
@@ -631,7 +680,7 @@ pub(super) fn heard(tx: &Tx, crew: i64, ids: &[i64]) -> Result<(), CoreError> {
         .conn
         .prepare_cached(
             "UPDATE votes SET summary_told=?1 WHERE summary_by=?2 AND summary_told IS NULL
-         AND id IN (SELECT value FROM json_each(?3)) RETURNING id,issue_id",
+         AND id IN (SELECT -value FROM json_each(?3) WHERE value<0) RETURNING id,issue_id",
         )?
         .query_map(params![tx.now, crew, json!(ids).to_string()], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))

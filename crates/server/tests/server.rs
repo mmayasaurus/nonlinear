@@ -1002,7 +1002,14 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
-        (Op::Opinions { id: id() }, true),
+        (
+            Op::Opinions {
+                id: id(),
+                limit: None,
+                offset: None,
+            },
+            true,
+        ),
         (
             Op::Opinion {
                 id: id(),

@@ -898,7 +898,17 @@ async fn how_big_an_issue_is() {
         }),
     )
     .await;
-    let rounds: Vec<nonlinear_wire::OpinionRound> = ask(&s, &agent, Op::Opinions { id }).await;
+    let page: nonlinear_wire::OpinionsPage = ask(
+        &s,
+        &agent,
+        Op::Opinions {
+            id,
+            limit: None,
+            offset: None,
+        },
+    )
+    .await;
+    let rounds = page.rounds;
     assert_eq!(rounds[0].opinions[0].answer.size, 2.);
     assert_eq!(rounds[0].writer.as_deref(), Some("agent-b"));
 }

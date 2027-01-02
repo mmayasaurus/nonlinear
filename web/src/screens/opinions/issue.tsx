@@ -3,7 +3,7 @@ import { useAskOpinions } from './asking.ts'
 import { pageHref } from '../find/leads.ts'
 import { roomHref } from '../rooms/words.ts'
 import { chatHref } from '../chats/chat.tsx'
-import { useRef, useState, type RefObject } from 'react'
+import { useId, useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
@@ -29,16 +29,16 @@ import './opinions.css'
 
 export function useOpinions(issue: IssueView) {
   const { id } = issue
-  const read = useAnswer({ opinions: { id } }, { issues: [id], parts: ['teams', 'crew'] })
-  const rounds = useLast(read.answer, id)
-  const [latest, ...past] = rounds ?? []
+  const read = useAnswer({ opinions: { id, limit: 1 } }, { issues: [id], parts: ['teams', 'crew'] })
+  const page = useLast(read.answer, id)
+  const latest = page?.rounds[0]
   const [later, setLater] = useState<number>()
   const show = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const failed = read.problem && <Refused what="Couldn’t load the opinions.">{read.problem}</Refused>
-  if (!latest) return { request: rounds ? null : undefined, beside: failed }
+  if (!page || !latest) return { request: page ? null : undefined, beside: failed }
   const waiting = latest.ended === null
-  const source = latest.options.source ?? past.find((one) => one.options.source)?.options.source
+  const source = page.source
   const from = source && ('page' in source ? pageHref(source.page)
     : 'chat' in source ? chatHref(source.chat.chat) + '&said=' + String(source.chat.said)
       : roomHref(source.room.room, source.room.post))
@@ -53,7 +53,7 @@ export function useOpinions(issue: IssueView) {
           requestAnimationFrame(() => { heading.current?.focus() })
         }}>Show opinions</Button>
         : <Back heading={heading} key={latest.round} value={latest} issue={issue} />)}
-      {past.length > 0 && <Earlier rounds={past} issue={issue} />}
+      {page.total > 1 && <Earlier key={latest.round} issue={issue} total={page.total - 1} />}
     </>,
     opinionActions: !waiting && later !== latest.round && <Decide key={latest.round} issue={issue} value={latest} onLater={() => {
       setLater(latest.round)
@@ -62,11 +62,19 @@ export function useOpinions(issue: IssueView) {
   }
 }
 
-function Earlier({ rounds, issue }: { rounds: OpinionRound[]; issue: IssueView }) {
-  const [open, setOpen] = useState(false)
+function Earlier({ total, issue }: { total: number; issue: IssueView }) {
+  const [limit, setLimit] = useState(0)
+  const open = limit > 0
+  const { id } = issue
+  const read = useAnswer(open ? { opinions: { id, limit, offset: 1 } } : undefined, { issues: [id], parts: ['teams', 'crew'] })
+  const page = useLast(read.answer, id)
   return <div className="opinion-earlier">
-    <Button look="quiet" aria-expanded={open} onPress={() => { setOpen(!open) }}>{open ? 'Hide earlier opinions' : 'Show earlier opinions'}</Button>
-    {open && <LongList label="Earlier opinions" rows={rounds} keyOf={(one) => one.round}>
+    <Button look="quiet" aria-expanded={open} onPress={() => { setLimit(open ? 0 : 3) }}>
+      {open ? 'Hide earlier opinions' : 'Show earlier opinions'} ({number(total)})
+    </Button>
+    {open && <LongList label="Earlier opinions" rows={page?.rounds ?? []} keyOf={(one) => one.round}
+      first={3} step={10} total={total} onMore={setLimit} onFewer={() => { setLimit(3) }}
+      isLoading={!read.answer && !read.problem} problem={read.problem}>
       {(shown) => shown.map((one) => <div key={one.round} data-key={one.round}><Back value={one} issue={issue} /></div>)}
     </LongList>}
   </div>
@@ -107,9 +115,11 @@ const order = ['do_it', 'do_it_but', 'dont'] as const
 
 function Reasons({ answer }: { answer: Opinion }) {
   return <div className="opinion-words">
-    <p><Words>{answer.why}</Words></p>
-    <p><strong>Approach</strong> · {answer.steps.map((step, index) => <span key={index}>{index > 0 && ' · '}<Words>{step}</Words></span>)}</p>
-    <p><strong>Biggest risk</strong> · <Words>{answer.risk}</Words></p>
+    <Markdown text={answer.why} />
+    <strong>Approach</strong>
+    <ol>{answer.steps.map((step, index) => <li key={index}><Markdown text={step} /></li>)}</ol>
+    <strong>Biggest risk</strong>
+    <Markdown text={answer.risk} />
     {answer.read.length > 0 && <div className="plan-quiet">Sources · {answer.read.map((text, i) => <Markdown key={i} text={text} />)}</div>}
   </div>
 }
@@ -131,24 +141,30 @@ function Back({ value, issue, heading }: { value: OpinionRound; issue: IssueView
   const [open, setOpen] = useState(() => sorted.slice(0, 1).map((one) => one.crew))
   const panel = useRef<HTMLElement>(null)
   const face = (name: string) => <Portrait name={name} face={basics.crew.find((one) => one.name === name)?.portrait} size={20} silent />
+  const prefix = useId()
   const lines = (title: string, rows: OpinionLine[]) => rows.length > 0 && <div>
     <h3><Words>{title}</Words></h3>
-    {rows.map(({ text, by }, i) => <MayBeOff key={i} className="opinion-line" onPress={() => {
-      setOpen(by)
-      requestAnimationFrame(() => {
-        panel.current?.querySelector<HTMLElement>('.opinion-heading[aria-expanded=true]')?.focus()
-      })
-    }}>
-      <Words>{text}</Words>
-      {opinions.filter((one) => by.includes(one.crew)).map(({ name }) => <span key={name} role="img" aria-label={name}>{face(name)}</span>)}
-    </MayBeOff>)}
+    {rows.map(({ text, by }, i) => {
+      const label = prefix + title.replaceAll(' ', '-') + String(i)
+      return <div key={i} className="opinion-line">
+        <div id={label}><Markdown text={text} /></div>
+        <MayBeOff aria-labelledby={label} onPress={() => {
+          setOpen(by)
+          requestAnimationFrame(() => {
+            panel.current?.querySelector<HTMLElement>('.opinion-heading[aria-expanded=true]')?.focus()
+          })
+        }}>
+          {opinions.filter((one) => by.includes(one.crew)).map(({ name }) => <span key={name} role="img" aria-label={name}>{face(name)}</span>)}
+        </MayBeOff>
+      </div>
+    })}
   </div>
   return <section className="opinions" aria-label="Opinions" ref={panel}>
     <div className="opinion-title">
       <h2 ref={heading} tabIndex={-1}>Opinions</h2><span className="plan-quiet">{counts}</span>
       {summary && writer && <span className="plan-quiet">{face(writer)} Summary by <Words>{writer}</Words></span>}
     </div>
-    {value.options.question && value.options.question !== issue.description && <p><Words>{value.options.question}</Words></p>}
+    {value.options.question && value.options.question !== issue.description && <Markdown text={value.options.question} outside={issue.outside} />}
     {summary ? <>
       {lines('Where they agree', summary.agree)}
       {lines('Where they differ', summary.differ)}

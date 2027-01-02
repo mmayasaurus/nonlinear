@@ -45,17 +45,33 @@
       margin-left: auto;
     }
   }
-  .opinion-line, .opinion-heading {
-    width: 100%;
-    text-align: left;
-
-    &[data-hovered] {
-      background: var(--well);
-    }
-  }
   .opinion-line {
+    position: relative;
     gap: 4px;
     padding-block: 2px;
+
+    &:has(> button[data-hovered]) {
+      background: var(--well);
+    }
+    > div {
+      min-width: 0;
+
+      /* The line opens its opinions. Links and the Markdown controls still work. */
+      :is(a, button) {
+        position: relative;
+        z-index: 1;
+      }
+    }
+    > button {
+      display: flex;
+      gap: 4px;
+
+      &::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+      }
+    }
   }
   .opinion-answer {
     border-top: 1px solid var(--line);
@@ -65,9 +81,14 @@
     }
   }
   .opinion-heading {
+    width: 100%;
+    text-align: left;
     min-height: 40px;
     font-weight: 600;
 
+    &[data-hovered] {
+      background: var(--well);
+    }
     &[aria-expanded='true'] > svg:first-child {
       transform: rotate(90deg);
     }
@@ -85,10 +106,11 @@
   .opinion-words {
     margin: 0 0 13px 22px;
 
-    > p:first-child {
-      white-space: pre-wrap;
+    > ol {
+      list-style: decimal;
+      padding-left: 20px;
     }
-    > div {
+    > ol, > div {
       margin-block: 7px;
     }
   }

@@ -2379,7 +2379,13 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let vote = vote.running.unwrap().id;
     record(&|| b.store.end_vote(&owner(), vote).unwrap());
     record(&|| drop(b.store.settle_vote(&owner(), vote).unwrap()));
-    let current = || b.store.opinions(Actor::Owner, &sized).unwrap()[0].round;
+    let current = || {
+        b.store
+            .opinions(Actor::Owner, &sized, None, None)
+            .unwrap()
+            .rounds[0]
+            .round
+    };
     record(&|| {
         b.store
             .request_opinions(

@@ -985,10 +985,10 @@ impl Ready {
                         .join("\n")
                 },
             ),
-            Command::Opinions { id } => self.look(
+            Command::Opinions { id, limit, live_offset } => self.look(
                 command,
-                Op::Opinions { id: id.clone() },
-                |_, rounds: Vec<nonlinear_wire::OpinionRound>| crate::votes::opinions(&rounds),
+                Op::Opinions { id: id.clone(), limit: *limit, offset: *live_offset },
+                |show, page| crate::votes::opinions(show, id, &page),
             ),
             Command::Opinion { id, round, answer, summary } => {
                 use nonlinear_wire::OpinionReply;

@@ -339,4 +339,52 @@ fn nobody_sees_an_opinion_before_it_is_over() {
     b.does(&command);
     let over = a.does(&["opinions", &id]);
     assert!(SAID.iter().all(|s| over.contains(s)), "{over}");
+    team.owner(json!({"owner": {"request_opinions": {
+        "id": id, "who": ["agent-a"], "until": null,
+        "options": {"code": true, "docs": true, "brain": true, "second": false}
+    }}}));
+    let newest = a.does(&["opinions", &id, "--limit", "1"]);
+    assert!(newest.contains("1 of 2 requests") && newest.contains("--live-offset 1"));
+    assert!(!newest.contains(SAID[1]));
+    let earlier = a.does(&["opinions", &id, "--limit", "1", "--live-offset", "1"]);
+    assert!(earlier.contains(SAID[1]) && !earlier.contains("--live-offset"));
+}
+
+#[test]
+fn an_opinion_points_to_the_page_only_while_the_agent_can_read_it() {
+    let (team, _) = private_round();
+    let agent = team.agent("agent-a");
+    let page = team.owner(json!({"new_page": {"name":"Notes","text":"Read this paragraph."}}));
+    let id = team.issue("Review the notes");
+    team.owner(json!({"owner": {"request_opinions": {
+        "id": id, "who": ["agent-a"], "until": null,
+        "options": {"code":false,"docs":true,"brain":false,"second":false,
+            "source":{"page":{"id":page,"project":null}}}
+    }}}));
+    let read = || agent.does(&["opinions", &id]);
+    let command = format!("non page {page}");
+    assert!(read().contains(&command));
+    assert!(
+        agent
+            .does(&["page", &page.to_string()])
+            .contains("Read this paragraph.")
+    );
+    team.server
+        .store
+        .change_page(
+            &owner_ctx(),
+            page.as_i64().unwrap(),
+            &nonlinear_wire::PageAction::Access {
+                private: true,
+                only_owner_writes: true,
+                suggests: false,
+            },
+        )
+        .unwrap();
+    let denied = read();
+    assert!(
+        denied.contains("You can’t read the original page") && !denied.contains(&command),
+        "{denied}"
+    );
+    agent.fails(1, &["page", &page.to_string()]);
 }

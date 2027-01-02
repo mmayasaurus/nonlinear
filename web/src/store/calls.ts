@@ -187,7 +187,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
-  opinions: import('../wire/OpinionRound.ts').OpinionRound[]
+  opinions: import('../wire/OpinionsPage.ts').OpinionsPage
   opinion: null
   votes: import('../wire/VotesPage.ts').VotesPage
   vote: import('../wire/VoteTaken.ts').VoteTaken

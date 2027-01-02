@@ -635,8 +635,15 @@ pub enum Op {
         name: Option<String>,
         all: bool,
     },
+    /// The newest requests first, with both rounds of each together. Answers `OpinionsPage`.
     Opinions {
         id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        offset: Option<u32>,
     },
     Opinion {
         id: String,

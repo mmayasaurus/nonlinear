@@ -1461,7 +1461,9 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
-            Op::Opinions { id } => value(store.opinions(ctx.actor, &id)),
+            Op::Opinions { id, limit, offset } => {
+                value(store.opinions(ctx.actor, &id, limit, offset))
+            }
             Op::Opinion { id, round, reply } => value(store.opinion(ctx, &id, round, &reply)),
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))

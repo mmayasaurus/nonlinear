@@ -494,7 +494,13 @@ fn an_opinion_reads_and_changes_nothing() {
     b.store
         .opinion(&other.ctx(), &id, round, &opinion("Another", 5.))
         .unwrap();
-    let read = || b.store.opinions(Actor::Owner, &id).unwrap().remove(0);
+    let read = || {
+        b.store
+            .opinions(Actor::Owner, &id, None, None)
+            .unwrap()
+            .rounds
+            .remove(0)
+    };
     let second = read();
     assert!(second.second && second.ended.is_none() && second.opinions.len() == 2);
     assert!(
@@ -525,6 +531,25 @@ fn an_opinion_reads_and_changes_nothing() {
         .unwrap();
     b.store.end_opinions(&owner_ctx(), one).unwrap();
     assert!(read().ended.is_some() && !read().second);
+
+    for _ in 0..10 {
+        let next = b
+            .store
+            .request_opinions(&owner_ctx(), &id, &who, None, &options(false))
+            .unwrap();
+        b.store.end_opinions(&owner_ctx(), next).unwrap();
+    }
+    let page = b.store.opinions(Actor::Owner, &id, None, None).unwrap();
+    assert_eq!(page.rounds.len(), 10);
+    assert_eq!((page.total, page.next), (12, Some(10)));
+    let tail = b
+        .store
+        .opinions(Actor::Owner, &id, Some(2), page.next)
+        .unwrap();
+    assert_eq!((tail.total, tail.next), (12, None));
+    assert_eq!(tail.rounds[0].round, one);
+    assert_eq!(tail.rounds[1].round, second.round);
+    assert_eq!(json!(tail.rounds[1].opinions), json!(after.opinions));
 }
 
 #[test]
@@ -576,10 +601,45 @@ fn the_summary_names_who_said_it() {
     assert!(send(&writer, writer.id, 1).is_err());
     assert!(send(&writer, a.id, 4).is_err());
     send(&writer, a.id, 3).unwrap();
-    let result = b.store.opinions(Actor::Owner, &id).unwrap().remove(0);
+    let result = b
+        .store
+        .opinions(Actor::Owner, &id, None, None)
+        .unwrap()
+        .rounds
+        .remove(0);
     assert_eq!(result.writer.as_deref(), Some("agent-b"));
     assert_eq!(result.summary.unwrap().agree[0].by, vec![a.id]);
     assert!(send(&writer, a.id, 1).is_err());
+
+    // The invitation can be in flight when the owner asks the same agent to summarize.
+    let next = b
+        .store
+        .request_opinions(
+            &owner_ctx(),
+            &id,
+            &["agent-a".into(), "agent-b".into()],
+            None,
+            &options(false),
+        )
+        .unwrap();
+    let invite = b.store.notice_for(writer.id).unwrap().unwrap();
+    assert!(invite.votes.contains(&next));
+    b.store
+        .opinion(&a.ctx(), &id, next, &opinion("Compare", 3.))
+        .unwrap();
+    b.store.end_opinions(&owner_ctx(), next).unwrap();
+    b.store
+        .choose_summary_writer(&owner_ctx(), next, "agent-b")
+        .unwrap();
+    b.store.told(writer.id, &invite).unwrap();
+    let request = b
+        .store
+        .notice_for(writer.id)
+        .unwrap()
+        .expect("summary still owed");
+    assert!(request.line.contains("Summarize the opinions"));
+    b.store.told(writer.id, &request).unwrap();
+    assert!(b.store.notice_for(writer.id).unwrap().is_none());
 }
 
 #[test]
@@ -620,7 +680,13 @@ fn nothing_is_built_without_the_owner() {
     ask.who.push("agent-a".into());
     let id = b.store.ask_about_idea(&owner_ctx(), &ask).unwrap();
     assert_eq!(id, "TST-1");
-    let read = || b.store.opinions(Actor::Owner, &id).unwrap().remove(0);
+    let read = || {
+        b.store
+            .opinions(Actor::Owner, &id, None, None)
+            .unwrap()
+            .rounds
+            .remove(0)
+    };
     assert!(read().options.source.is_some());
     let round = read().round;
     let mut plan = OpinionPlan {
