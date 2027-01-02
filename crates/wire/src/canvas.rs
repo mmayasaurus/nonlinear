@@ -50,11 +50,73 @@ pub struct CanvasRow {
     /// Where the owner linked it. Only the window is told.
     #[serde(default)]
     pub links: Vec<CanvasLink>,
+    /// Only in the list of an issue, and only for the window: what the issue is about here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<IssueDesign>>"))]
+    pub designs: Vec<IssueDesign>,
+    /// Only on the page of an issue: what it was made of and another issue has now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<HasAnotherIssue>>"))]
+    pub elsewhere: Vec<HasAnotherIssue>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub title_by: Option<String>,
+}
+
+/// What of a canvas goes onto an issue that is there already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CanvasPiece {
+    Note(i64),
+    Design {
+        canvas: i64,
+        thing: u32,
+        /// What the owner saw of the pick. `null` only if the pick doesn't say it.
+        kept: Option<PickedAs>,
+    },
+}
+
+/// A note that becomes a line of "done means".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct NoteLine {
+    pub note: i64,
+    pub line: String,
+}
+
+/// What an issue was made of, and which issue has it now. That one came while this was in the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HasAnotherIssue {
+    /// `null`: it is the design.
+    pub note: Option<i64>,
+    /// The design, or what the note is on.
+    pub thing: Option<u32>,
+    pub issue: String,
+}
+
+/// A design that an issue was made of, or that the owner linked there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct IssueDesign {
+    pub thing: u32,
+    pub name: String,
+    /// The version that the issue was made of. `null` for a drawing, and for a link.
+    pub version: Option<u32>,
+    /// How it looked when it was picked for the issue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub kept: Option<PickedAs>,
+    /// What the canvas shows by now.
+    pub now: Option<u32>,
+    /// It was removed from the canvas since.
+    pub gone: bool,
+    /// How many open notes are on it.
+    pub notes: u32,
 }
 
 /// Something that shows a canvas as it is now: a card that opens it, or a chat that is given
@@ -182,26 +244,12 @@ impl CanvasRow {
     /// different by now. Nothing for a pick that doesn't say.
     pub fn picked_as(&self) -> Option<String> {
         let kept = self.picked.as_ref()?.kept.as_ref()?;
-        let ((w, h), id) = (kept.size, self.id);
-        if kept.version.is_none() {
-            return Some(format!(
-                "It is {w} × {h}. See it as it was picked with non canvas {id} --at {}.",
-                kept.change
-            ));
-        }
-        let mode = if kept.dark { "dark" } else { "light" };
-        let styles = match &kept.look {
-            Some(_) => {
-                format!("Its colors and fonts are under picked.kept in non canvas {id} --json.")
-            }
-            None => "The project had no styles then.".into(),
-        };
-        Some(format!("It is {w} × {h} in {mode} mode. {styles}"))
+        Some(kept.said(self.id, true))
     }
 }
 
 /// With its HTML, this is all that its picture is made of.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct PickedAs {
@@ -218,6 +266,40 @@ pub struct PickedAs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub look: Option<ProjectLook>,
+}
+
+impl PickedAs {
+    /// Whether both are the same pick. A version stays as it is whenever somebody looked at it. What was
+    /// drawn has only the change.
+    pub fn is_same(&self, other: &PickedAs) -> bool {
+        let mut other = other.clone();
+        if self.version.is_some() {
+            other.change = self.change;
+        }
+        *self == other
+    }
+
+    /// `is_now`: it is what is picked on that canvas today. Only then its styles stand there.
+    pub fn said(&self, canvas: i64, is_now: bool) -> String {
+        let (w, h) = self.size;
+        if self.version.is_none() {
+            return format!(
+                "It is {w} × {h}. See it as it was picked with non canvas {canvas} --at {}.",
+                self.change
+            );
+        }
+        let mode = if self.dark { "dark" } else { "light" };
+        let styles = match &self.look {
+            Some(_) if !is_now => String::new(),
+            Some(_) => {
+                format!(
+                    " Its colors and fonts are under picked.kept in non canvas {canvas} --json."
+                )
+            }
+            None => " The project had no styles then.".into(),
+        };
+        format!("It is {w} × {h} in {mode} mode.{styles}")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,6 +349,41 @@ pub struct ScreenMark {
     pub by: Option<String>,
     /// The agent that was asked to fill it.
     pub waits_for: Option<String>,
+    /// When that was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub since: Option<crate::Ms>,
+    /// The note that asked for it: the last one. Whoever stops, reminds or asks somebody else names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub request: Option<i64>,
+    /// Nobody makes it anymore, and why. Whoever was asked can still send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub ended: Option<WaitEnded>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WaitEnded {
+    /// Who was asked.
+    pub who: String,
+    /// Who ended it: that agent, or `owner`.
+    pub by: String,
+    pub why: String,
+}
+
+/// Asks another agent for a screen that is still empty, or reminds the one who was asked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AskInstead {
+    pub canvas: i64,
+    pub thing: u32,
+    /// The request that the owner saw. Nothing happens if there is a newer one.
+    pub request: i64,
+    /// `null`: a reminder for whoever was asked.
+    pub who: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

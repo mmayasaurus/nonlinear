@@ -28,7 +28,9 @@ const FILES_NAMED: i64 = 10;
 /// How many of its pull requests are. Strangers can open many that name it.
 const PULLS_NAMED: usize = 5;
 /// How many of its canvases are.
-const CANVASES_NAMED: i64 = 5;
+const CANVASES_NAMED: usize = 5;
+/// How many designs on one of them are.
+const DESIGNS_NAMED: usize = 5;
 /// How many of the open notes on its code are, and how many lines and letters of each.
 const NOTES_NAMED: i64 = 5;
 const NOTE_LINES: usize = 20;
@@ -168,6 +170,17 @@ pub(crate) fn who(name: &str) -> String {
 
 pub(crate) fn author(name: &str, person: bool) -> String {
     if person { name.to_owned() } else { who(name) }
+}
+
+/// The styles of a pick are those of its day. Without one, today's are all there is.
+fn how_to_read(canvas: i64, n: u32, version: Option<u32>, is_today: bool) -> Vec<String> {
+    let version = version.map_or_else(String::new, |v| format!(" --version {v}"));
+    let html =
+        format!("Save the design’s HTML with non canvas html {canvas} '#{n}'{version} --to FILE.");
+    let look = is_today.then(|| {
+        format!("For the project’s current colors and fonts, run non canvas look {canvas}.")
+    });
+    std::iter::once(html).chain(look).collect()
 }
 
 impl About<'_> {
@@ -583,81 +596,209 @@ impl About<'_> {
         Ok(lines)
     }
 
-    /// What the owner decided on a canvas, and how many notes are still open there. The notes
-    /// themselves are one command away, because this part is never shortened.
+    /// What the owner decided on a canvas, and how many notes are still open there. If something on it
+    /// was filed with this issue, only its own notes count: the owner left the others out. The notes
+    /// themselves are one command away, because this part is never shortened. The canvas with the
+    /// design that the issue was made of comes first.
     fn canvases(&self) -> Result<Vec<String>, CoreError> {
+        use crate::canvas::filed::{designs, elsewhere, has_filings, open_notes};
         let mut statement = self.conn.prepare(
-            "SELECT id, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
-                 AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled'),
-                 (SELECT group_concat('#' || thing, ', ') FROM canvas_links
-                     WHERE canvas_id = canvases.id AND to_kind = 'issue' AND to_ref = ?1 AND thing > 0)
-             FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
+            "SELECT id FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
                  SELECT canvas_id FROM canvas_links WHERE to_kind = 'issue' AND to_ref = ?1))
-             ORDER BY id DESC",
+             ORDER BY id IN (SELECT after ->> 'canvas' FROM events
+                 WHERE issue_id = ?1 AND kind IN ('canvas.issue', 'canvas.filed', 'note.issue')) DESC, id DESC",
         )?;
         let mut rows = statement.query([self.issue.id])?;
         let mut lines = Vec::new();
-        let mut named = 0;
-        while let Some(row) = rows.next()?
-            && named < CANVASES_NAMED
-        {
-            let (id, open): (i64, i64) = (row.get(0)?, row.get(1)?);
+        let (mut named, mut more) = (0, 0);
+        while let Some(row) = rows.next()? {
+            let id: i64 = row.get(0)?;
             // One that is linked here can be another team's.
             let canvas = match crate::canvas::get(self.conn, self.ctx.actor, id) {
                 Err(CoreError::NotFound(_)) => continue,
                 found => found?.row,
             };
+            if named == CANVASES_NAMED {
+                more += 1;
+                continue;
+            }
             named += 1;
-            let notes =
-                nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
-            let label = format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title");
+            let only = has_filings(self.conn, id, self.issue.id)?.then_some(self.issue.id);
+            let open = open_notes(self.conn, id, None, only)?;
+            let notes = nonlinear_wire::counted(open, "open note");
+            let label = match only {
+                // `non canvas` also prints what the owner left out. The lines below say how to read the rest.
+                Some(_) => format!("Canvas {id} ({notes} for this issue). Title"),
+                None => format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title"),
+            };
             lines.push(field_by(
                 &label,
                 &canvas.title,
                 canvas.outside,
                 canvas.title_by.as_deref().and_then(|by| self.another(by)),
             ));
-            if let Some(these) = row.get::<_, Option<String>>(2)? {
+            let mut designs = designs(self.conn, id, self.issue.id)?;
+            // One that is linked and picked is named once, with all that the pick says.
+            let picked = canvas.picked.as_ref().map(|pick| pick.thing);
+            let is_linked = designs
+                .iter()
+                .any(|one| !one.made && Some(one.thing) == picked);
+            designs.retain(|one| one.made || Some(one.thing) != picked);
+            for design in designs.iter().take(DESIGNS_NAMED) {
+                lines.push(self.design(&canvas, design, only)?);
+            }
+            if designs.len() > DESIGNS_NAMED {
                 lines.push(format!(
-                    "The owner linked {these} on canvas {id} to this issue."
+                    "Not named here: {} on canvas {id} that this issue was made of or is linked to.",
+                    nonlinear_wire::counted(designs.len() - DESIGNS_NAMED, "more design")
                 ));
             }
-            let Some(pick) = &canvas.picked else {
-                continue;
-            };
-            let label = format!(
-                "Design the owner picked on canvas {id} ({})",
-                pick.in_numbers()
-            );
-            lines.push(field(&label, &pick.name, canvas.outside));
-            lines.extend(canvas.moved_on());
-            lines.extend(canvas.picked_as());
-            let version = pick.kept.as_ref().and_then(|kept| kept.version);
-            let is_html: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
-                     AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
-                params![id, pick.thing],
-                |r| r.get(0),
-            )?;
-            // A drawing that became a screen since has HTML, but not that of what was picked.
-            if version.is_some() || (is_html && pick.kept.is_none()) {
-                let version = version.map_or_else(String::new, |v| format!(" --version {v}"));
+            if let Some(pick) = &canvas.picked
+                && !designs.iter().any(|one| one.thing == pick.thing)
+            {
+                if is_linked || designs.is_empty() {
+                    lines.push(self.picked(&canvas, pick)?);
+                } else {
+                    let label = format!(
+                        "For canvas {id} as a whole, the owner picked another design (#{}). This \
+                         issue isn’t about that one",
+                        pick.thing
+                    );
+                    lines.push(field(&label, &pick.name, canvas.outside));
+                }
+            }
+            for (note, _, now) in elsewhere(self.conn, self.ctx.actor, id, self.issue.id)? {
+                let what = note.map_or("This design".into(), |note| format!("Note {note}"));
+                let now = now.map(|now| format!(": {now}")).unwrap_or_default();
+                lines.push(format!("{what} has another issue now{now}."));
+            }
+            if open > 0 {
+                let of = match only {
+                    Some(_) => format!(" --issue {}", self.view.id),
+                    None => String::new(),
+                };
                 lines.push(format!(
-                    "Save the design’s HTML with non canvas html {id} '#{}'{version} --to FILE.",
-                    pick.thing
+                    "Read the notes with non notes --canvas {id}{of}. Reply with non note NUMBER \
+                     \"Your reply\"."
                 ));
-                // With `kept`, the styles are those of the pick. Today's would be others.
-                if pick.kept.is_none() {
+            }
+            // Its own canvas is a part of its work, also what nobody filed with it.
+            let is_own =
+                matches!(&canvas.of, nonlinear_wire::CanvasOf::Issue(of) if *of == self.view.id);
+            if only.is_some() && is_own {
+                let others = open_notes(self.conn, id, None, None)?.saturating_sub(open);
+                if others > 0 {
                     lines.push(format!(
-                        "For the project’s current colors and fonts, run non canvas look {id}."
+                        "There {} {} on this canvas. Read all of them with non notes --canvas {id}.",
+                        if others == 1 { "is" } else { "are" },
+                        nonlinear_wire::counted(others, "other open note")
                     ));
                 }
             }
-            if !pick.why.is_empty() {
-                lines.push(field("Why", &pick.why, canvas.outside));
-            }
+        }
+        if more > 0 {
+            lines.push(format!(
+                "{more} more {} on this issue. To see all of them: non canvas list {}",
+                if more == 1 {
+                    "canvas is"
+                } else {
+                    "canvases are"
+                },
+                self.view.id
+            ));
         }
         Ok(lines)
+    }
+
+    /// What is picked on the canvas, for an issue that it is linked to.
+    fn picked(
+        &self,
+        canvas: &nonlinear_wire::CanvasRow,
+        pick: &nonlinear_wire::CanvasPick,
+    ) -> Result<String, CoreError> {
+        let (id, n) = (canvas.id, pick.thing);
+        let label = format!(
+            "Design the owner picked on canvas {id} ({})",
+            pick.in_numbers()
+        );
+        let mut lines = vec![field(&label, &pick.name, canvas.outside)];
+        lines.extend(canvas.moved_on());
+        lines.extend(canvas.picked_as());
+        let version = pick.kept.as_ref().and_then(|kept| kept.version);
+        let is_html: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
+                 AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
+            params![id, n],
+            |r| r.get(0),
+        )?;
+        // A drawing that became a screen since has HTML, but not that of what was picked.
+        if version.is_some() || (is_html && pick.kept.is_none()) {
+            lines.extend(how_to_read(id, n, version, pick.kept.is_none()));
+        }
+        if !pick.why.is_empty() {
+            lines.push(field("Why", &pick.why, canvas.outside));
+        }
+        Ok(lines.join("\n"))
+    }
+
+    /// One design that the issue is about, and how to read exactly that. What was picked when the issue
+    /// was made counts here, and not what is picked or shown by now.
+    fn design(
+        &self,
+        canvas: &nonlinear_wire::CanvasRow,
+        design: &crate::canvas::filed::Design,
+        only: Option<i64>,
+    ) -> Result<String, CoreError> {
+        let (id, n, then) = (canvas.id, design.thing, design.version);
+        let label = match &design.pick {
+            Some(pick) => format!(
+                "This issue is about a design on canvas {id} ({})",
+                pick.in_numbers()
+            ),
+            None if design.made => format!("This issue is about a design on canvas {id} (#{n})"),
+            None => format!("The owner linked #{n} on canvas {id} to this issue"),
+        };
+        let mut lines = vec![field(&label, &design.name, canvas.outside)];
+        let open = crate::canvas::filed::open_notes(self.conn, id, Some(n), only)?;
+        if open > 0 {
+            lines.push(format!(
+                "{} on it.",
+                nonlinear_wire::counted(open, "open note")
+            ));
+        }
+        let now_picked = canvas.picked.as_ref().filter(|pick| pick.thing == n);
+        let is_now = design.pick.is_some() && now_picked == design.pick.as_ref();
+        if let Some(then) = then {
+            let mut since = Vec::new();
+            if design.gone {
+                since.push("The design has since been removed from the canvas.".to_owned());
+            } else if let Some(now) = design.now.filter(|now| *now != then) {
+                since.push(format!("The canvas now shows version {now}."));
+            }
+            let again = now_picked.and_then(|pick| pick.kept.as_ref()?.version);
+            if let Some(again) = again.filter(|again| *again != then) {
+                since.push(format!("The owner has since picked version {again}."));
+            }
+            if !since.is_empty() {
+                since.push(format!(
+                    "Build version {then} unless the owner says otherwise."
+                ));
+                lines.push(since.join(" "));
+            }
+        } else if design.gone {
+            lines.push("The design has since been removed from the canvas.".into());
+        } else if is_now {
+            lines.extend(canvas.moved_on());
+        }
+        let kept = design.pick.as_ref().and_then(|pick| pick.kept.as_ref());
+        lines.extend(kept.map(|kept| kept.said(id, is_now)));
+        if then.is_some() || design.now.is_some() {
+            lines.extend(how_to_read(id, n, then, kept.is_none()));
+        }
+        if let Some(pick) = design.pick.as_ref().filter(|pick| !pick.why.is_empty()) {
+            lines.push(field("Why", &pick.why, canvas.outside));
+        }
+        Ok(lines.join("\n"))
     }
 
     /// Who added a version of a file, if it wasn't whoever proved with it: a
