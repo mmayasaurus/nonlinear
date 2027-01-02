@@ -19,7 +19,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CHANGED: &str =
     "The folder or its settings changed. Choose Just talk, then choose the folder again.";
@@ -146,8 +146,25 @@ pub(super) struct Rights {
     commands: BTreeSet<(Folder, String)>,
 }
 
+/// What the program reported since its message was sent. It says which changes are its own.
+#[derive(Default)]
+struct Turn {
+    before: Option<i64>,
+    steps: nonlinear_core::TurnSteps,
+    /// By the number that the program gave each command: since when, and whether it runs tests.
+    running: BTreeMap<String, (nonlinear_core::Ms, bool)>,
+    after: Option<i64>,
+}
+
 #[derive(Default)]
 struct Here {
+    turn: Turn,
+    /// Every file that this chat changed since it got the folder.
+    own: BTreeSet<String>,
+    facts: Option<nonlinear_wire::WorkFacts>,
+    untested: bool,
+    tested: Option<nonlinear_core::Ms>,
+    latest: i64,
     approved: ChatContext,
     started_with: permissions::Decision,
     warned: bool,
@@ -361,6 +378,62 @@ impl Folder {
     }
 }
 
+/// A text about the code needs no tests.
+fn is_code(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').is_some_and(|(_, kind)| {
+        !matches!(
+            &*kind.to_ascii_lowercase(),
+            "md" | "txt" | "rst" | "adoc" | "png" | "jpg" | "jpeg" | "gif" | "svg" | "pdf" | "log"
+        )
+    })
+}
+
+/// Whether a command runs tests, by the words that the usual programs have for it.
+fn runs_tests(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|'])
+        .map(|part| part.split_whitespace().collect::<Vec<_>>())
+        .any(|words| {
+            words.iter().enumerate().any(|(i, word)| {
+                let program = word.rsplit('/').next().unwrap_or(word);
+                matches!(
+                    program,
+                    "pytest"
+                        | "vitest"
+                        | "jest"
+                        | "rspec"
+                        | "phpunit"
+                        | "ctest"
+                        | "tox"
+                        | "nextest"
+                ) || (matches!(
+                    program,
+                    "cargo"
+                        | "npm"
+                        | "pnpm"
+                        | "yarn"
+                        | "bun"
+                        | "deno"
+                        | "go"
+                        | "swift"
+                        | "make"
+                        | "just"
+                        | "mix"
+                        | "dotnet"
+                        | "gradle"
+                        | "gradlew"
+                        | "mvn"
+                        | "rake"
+                        | "zig"
+                ) && words[i + 1..]
+                    .iter()
+                    .take(3)
+                    .any(|next| *next == "test" || *next == "t" || next.starts_with("test:")))
+            })
+        })
+}
+
 fn project_name(app: &App, ctx: &Ctx, id: i64) -> Result<String, Refusal> {
     app.store
         .projects(ctx)?
@@ -467,6 +540,11 @@ impl Work {
             until,
             expired,
         } = decision;
+        // Two locks in one expression would both be held, and the second would wait for good.
+        let (asking, facts) = {
+            let here = lock(&self.here);
+            (here.question.is_some(), here.facts)
+        };
         ChatWork {
             path: visible(&self.path().to_string_lossy()),
             own_copy: true,
@@ -483,7 +561,8 @@ impl Work {
             source: Some(source),
             until,
             expired,
-            asking: self.asking(),
+            asking,
+            facts,
         }
     }
 
@@ -674,7 +753,7 @@ impl Work {
         if let Some(branch) = nonlinear_wire::branch_at(self.path()) {
             facts.push(format!("Branch · {}", visible(&branch)));
         }
-        match crate::code::uncommitted(app, &self.root) {
+        match crate::code::uncommitted(app, &self.root, None) {
             Ok(names) => facts.extend(
                 names
                     .iter()
@@ -789,9 +868,129 @@ impl Work {
                 .is_some_and(|a| a.id == said && a.ending.is_none() && a.stopping.is_none())
     }
 
-    pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &AtomicBool) {
-        if let Some(app) = to.app.upgrade()
-            && !stop.load(Ordering::SeqCst)
+    /// A step wrote this file, by the path that the program gave.
+    pub(crate) fn wrote(&self, path: &Value) {
+        let Some(name) = path.as_str() else { return };
+        let full = self.path().join(name);
+        let real = destination(&full).unwrap_or(full);
+        let root = self.path();
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        if let Ok(inside) = real.strip_prefix(&root)
+            && let Some(name) = inside.to_str()
+        {
+            let mut here = lock(&self.here);
+            here.untested |= is_code(name);
+            here.turn.steps.named.insert(name.to_owned());
+        }
+    }
+
+    pub(crate) fn command_began(&self, id: &str, command: &Value, now: nonlinear_core::Ms) {
+        let tests = command.as_str().is_some_and(runs_tests);
+        let turn = &mut lock(&self.here).turn;
+        turn.running.insert(id.to_owned(), (now, tests));
+    }
+
+    /// It has to be allowed first. Until then it does nothing, and a no leaves it at that.
+    pub(crate) fn command_waits(&self, id: &str) {
+        lock(&self.here).turn.running.remove(id);
+    }
+
+    pub(crate) fn command_ended(&self, id: &str, now: nonlinear_core::Ms) {
+        let mut here = lock(&self.here);
+        if let Some((since, tests)) = here.turn.running.remove(id) {
+            here.turn.steps.commands.push((since, Some(now)));
+            // Also if they failed: then the agent knows, and nobody has to ask for them.
+            if tests {
+                here.untested = false;
+                here.tested = Some(now);
+            }
+        }
+    }
+
+    fn count(&self, app: &App, said: i64, mut turn: Turn) {
+        let (Some(before), Some(after)) = (turn.before, turn.after) else {
+            return;
+        };
+        turn.steps
+            .commands
+            .extend(turn.running.values().map(|(since, _)| (*since, None)));
+        let mut budget = nonlinear_core::TurnBudget::default();
+        let mut own = BTreeSet::new();
+        let mut code = None;
+        let result =
+            app.store
+                .turn_changes(before, after, &turn.steps, &mut budget, |path, at, ours| {
+                    if ours {
+                        own.insert(path.to_owned());
+                    }
+                    if is_code(path) {
+                        code = code.max(at);
+                    }
+                });
+        let saved = result.and_then(|changed| {
+            let Some(changed) = changed else {
+                return Ok(());
+            };
+            // A failed final save is retried with the same report.
+            let gate = app.talks.gate(self.chat);
+            let _one = lock(&gate);
+            let mut book = app.talks.book();
+            if let Some(report) = book
+                .answers
+                .get_mut(&self.chat)
+                .filter(|answer| answer.id == said)
+                .and_then(|answer| answer.report.as_mut())
+            {
+                report.usage.changed = Some(changed);
+                return Ok(());
+            }
+            drop(book);
+            app.store.save_turn_changes(said, changed)
+        });
+        if saved.is_err() {
+            app.settings
+                .log
+                .line("Couldn't list the files that a chat changed. The files are kept.");
+        }
+        {
+            let mut here = lock(&self.here);
+            here.own.extend(own);
+            here.untested |= code > here.tested;
+            here.latest = here.latest.max(said);
+        }
+        app.live.name(Part::Chats);
+        let names = if Instant::now() < budget.until
+            && budget.bytes > 0
+            && !lock(&self.here).own.is_empty()
+        {
+            crate::code::uncommitted(app, &self.root, Some(&budget)).ok()
+        } else {
+            None
+        };
+        let mut here = lock(&self.here);
+        let untested = here.untested;
+        if here.latest == said {
+            here.facts = Some(nonlinear_wire::WorkFacts {
+                uncommitted: names
+                    .is_some_and(|names| names.iter().any(|name| here.own.contains(name))),
+                untested: here.untested,
+            });
+        } else if let Some(facts) = &mut here.facts {
+            facts.untested = untested;
+        }
+        drop(here);
+        app.live.name(Part::Chats);
+    }
+
+    pub(crate) fn after(
+        &self,
+        to: &ReplyTo,
+        turn: i64,
+        stop: &AtomicBool,
+        end: crate::talk::Heard,
+    ) {
+        let Some(app) = to.app.upgrade() else { return };
+        if !stop.load(Ordering::SeqCst)
             && let Err(TalkError::Says(why)) = self.keep(&app, turn, Some(to.said), stop)
             && !stop.load(Ordering::SeqCst)
         {
@@ -803,6 +1002,19 @@ impl Work {
                 answer.note = Some(why);
             }
         }
+        // Sending the end can start the next turn. Take this turn's steps with us.
+        let finished = {
+            let book = app.talks.book();
+            self.live(&book, to.said)
+                .then(|| std::mem::take(&mut lock(&self.here).turn))
+        };
+        let Some(finished) = finished.filter(|turn| turn.after.is_some()) else {
+            to.send(end);
+            return;
+        };
+        let _counting = app.store.counting_turn(to.said);
+        to.send(end);
+        self.count(&app, to.said, finished);
     }
 
     // Before the turn there is only a starting request. Afterwards the
@@ -841,6 +1053,23 @@ impl Work {
             &options,
         )
         .map_err(copy_problem)?;
+        match answer {
+            None => {
+                lock(&self.here).turn = Turn {
+                    before: Some(saved.state),
+                    ..Turn::default()
+                }
+            }
+            Some(said) => {
+                let book = app.talks.book();
+                if !self.live(&book, said) {
+                    return Err(TalkError::Failed);
+                }
+                let mut here = lock(&self.here);
+                here.turn.after = Some(saved.state);
+                here.turn.steps.recent = saved.recent;
+            }
+        }
         let mut large = false;
         let mut other = false;
         for (_, reason) in saved.left_out {

@@ -12,6 +12,11 @@ interface QuoteInCommentProps {
   /** True when nothing can be written now (such as in a read-only backup copy). */
   disabled: boolean
   onQuote: (selected: string) => void
+  label?: string
+  /** What a chosen text has to stand in. */
+  quotable?: string
+  /** Several chats can stand on one page, so only an issue offers it in ⌘K. */
+  inCommands?: boolean
 }
 
 interface Chosen {
@@ -23,7 +28,7 @@ interface Chosen {
     comments, and registered with ⌘K while something is chosen. Works for both mouse and keyboard
     selection, never covers the selected words, and disappears when nothing is chosen or nothing
     can be written. */
-export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInCommentProps) {
+export function QuoteInComment({ container, field, disabled, onQuote, label = 'Quote in a comment', quotable, inCommands = true }: QuoteInCommentProps) {
   const active = usePaneActive()
   const [chosen, setChosen] = useState<Chosen | null>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -40,7 +45,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
       setChosen(null)
       return
     }
-    const next = readQuotableSelection(container.current, field.current)
+    const next = readQuotableSelection(container.current, field.current, quotable)
     setChosen((prev) => {
       if (!next) return prev === null ? prev : null
       if (
@@ -59,8 +64,8 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
 
   useEffect(() => {
     if (!active || disabled) return
-    const stopReader = registerQuoteReader(() => {
-      const found = readQuotableSelection(container.current, field.current)
+    const stopReader = !inCommands ? () => undefined : registerQuoteReader(() => {
+      const found = readQuotableSelection(container.current, field.current, quotable)
       if (!found) return undefined
       return {
         text: found.text,
@@ -103,7 +108,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
       window.removeEventListener('resize', onMove)
       scroller?.removeEventListener('scroll', onMove)
     }
-  }, [active, disabled, container, field])
+  }, [active, disabled, container, field, quotable, inCommands])
 
   // Position the portal directly before paint so it never flickers or shows an old spot.
   useLayoutEffect(() => {
@@ -149,7 +154,7 @@ export function QuoteInComment({ container, field, disabled, onQuote }: QuoteInC
           onQuote(words)
         }}
       >
-        Quote in a comment
+        {label}
       </Button>
     </div>,
     document.body,

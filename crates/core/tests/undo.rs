@@ -577,7 +577,7 @@ const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end
     issue.reaction issue.woke trash.empty trash.finished
     company_key.change company_key.limit company_key.pick
     docs_folder.add docs_folder.change docs_folder.permission docs_folder.kept docs_folder.written page.new page.version page.change page.check page.wrong page.settle page.suggest page.suggest_why page.suggest_answer
-    chat.refresh chat.refreshed chat.brought chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune chat.took_offer tuning.usual
+    chat.refresh chat.refreshed chat.brought chat.again chat.answer chat.model chat.name chat.new chat.say chat.tune chat.took_offer chat.chapter chat.branch tuning.usual
     mac_engine.change mac_model.add mac_model.away mac_model.back mac_model.change mac_model.open
     code.save code.heard canvas.heard";
 

@@ -108,6 +108,10 @@ impl Process {
         Ok(Self { child, link })
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.program.id()
+    }
+
     pub fn ended(&self) -> bool {
         self.link.inbox().closed || self.child.has_ended()
     }

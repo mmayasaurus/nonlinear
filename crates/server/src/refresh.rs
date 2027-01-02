@@ -543,8 +543,10 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
                 Running {
                     context: run.context,
                     chat,
+                    root: Running::root(&*opened),
                     program: opened,
                     spoke: true,
+                    knows: false,
                     retire: false,
                     account: Some(nonlinear_wire::WhichAccount {
                         program,
@@ -617,7 +619,7 @@ fn switch_program(
             drop(book);
             run.end(app);
         } else {
-            book.running.insert(chat, run);
+            book.activate(app, run);
         }
     }
 }
@@ -642,12 +644,24 @@ fn a_slow_stop_cannot_hide_the_replacement_from_shutdown() {
     let (app, fake, chat) = prepared_chat(b.store);
     let (started, stopping) = mpsc::channel();
     let (finish, allow) = mpsc::channel();
-    let next = app.talks.book().running.remove(&chat).unwrap();
+    let mut next = app.talks.book().running.remove(&chat).unwrap();
+    let root = |pid| nonlinear_wire::Process {
+        pid,
+        began: "now".into(),
+    };
+    next.root = Some(root(102));
     let old = Running {
         program: Box::new(Slow(started, allow)),
+        root: Some(root(101)),
         ..next
     };
-    app.talks.book().running.insert(chat, old);
+    let tasks = || {
+        crate::running::of(&app, RunningFor::Chat(chat))
+            .unwrap()
+            .tells
+    };
+    app.talks.book().activate(&app, old);
+    assert_ne!(tasks(), nonlinear_wire::Tells::Nothing);
     let copy = app.clone();
     let switch = thread::spawn(move || {
         let gate = copy.talks.gate(chat);
@@ -656,9 +670,12 @@ fn a_slow_stop_cannot_hide_the_replacement_from_shutdown() {
     });
     stopping.recv_timeout(WAIT).unwrap();
     assert!(!app.talks.book().running.contains_key(&chat));
+    assert_eq!(tasks(), nonlinear_wire::Tells::Nothing);
     finish.send(()).unwrap();
     switch.join().unwrap();
+    assert_ne!(tasks(), nonlinear_wire::Tells::Nothing);
     app.stop_chats().unwrap();
+    assert_eq!(tasks(), nonlinear_wire::Tells::Nothing);
     assert!(!app.talks.book().running.contains_key(&chat));
     assert!(fake.ended().contains(&chat));
 }
