@@ -1351,10 +1351,11 @@ impl Asked<'_> {
                 part,
                 to_save,
                 beside,
-            } => value(if let Some(other) = beside {
-                store.screen_beside(ctx.actor, canvas, &thing, version, other)
-            } else if to_save == Some(true) {
+            } => value(if to_save == Some(true) {
+                // First: nothing else that is asked for skips this check.
                 store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else if let Some(other) = beside {
+                store.screen_beside(ctx.actor, canvas, &thing, version, other)
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),

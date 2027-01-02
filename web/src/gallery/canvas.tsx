@@ -162,7 +162,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
         return Promise.resolve()
       }}
       onPart={(change, _, saved) => server.changePart(change).then(saved)}
-      onScreenBack={(thing, version) => server.screenBack(thing, version)}
+      onScreenBack={(thing, version, seen) => server.screenBack(thing, version, seen)}
       onCanvasBack={(to) => server.bringBack(to)}
       useDrafts={store.useDrafts}
       getPicture={(sha) => { const file = server.files.get(sha); return file ? asPicture(new Blob([file])) : Promise.reject(new Error('It is not there.')) }}

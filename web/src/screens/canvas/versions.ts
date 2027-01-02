@@ -68,6 +68,13 @@ export function shownChange(change: CanvasChange, before: CanvasView, after: Can
 export const afterRestoring = (from: ScreenSide, saved: { version: number }): { from: ScreenSide; to: ScreenSide } =>
   ({ from: { thing: from.thing, version: from.version }, to: { thing: from.thing, version: saved.version } })
 
+/** What can be put in the place of the version on the canvas, by the last one that somebody saw there.
+    `show`: nobody has seen that one yet, so it has to stand at the right first. */
+export function canRestore(from: ScreenSide, to: ScreenSide, current: number | undefined): { seen: number } | { show: number } | undefined {
+  if (from.thing !== to.thing || current === undefined || from.version === current) return undefined
+  return to.version === current ? { seen: current } : { show: current }
+}
+
 /** Each answer has the list of its moment, and versions are only ever added. So the longest is the newest. */
 export const newestList = (lists: readonly (readonly ScreenVersion[] | undefined)[]): readonly ScreenVersion[] =>
   lists.reduce<readonly ScreenVersion[]>((best, one) => (one && one.length > best.length ? one : best), [])

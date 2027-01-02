@@ -188,6 +188,23 @@ pub(super) fn made_by(conn: &Connection, item: &CanvasThing) -> Result<Option<St
     designer(conn, id)
 }
 
+/// Who made one version of it.
+pub(super) fn made_version(
+    conn: &Connection,
+    canvas: i64,
+    n: u32,
+    version: u32,
+) -> Result<Option<String>, CoreError> {
+    let id: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM canvas_screens WHERE canvas_id=?1 AND n=?2 AND version=?3",
+            params![canvas, n, version],
+            |r| r.get(0),
+        )
+        .optional()?;
+    id.map_or(Ok(None), |id| designer(conn, id))
+}
+
 pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, CoreError> {
     // The owner may have changed a word in it. It is still the agent's screen.
     Ok(conn
@@ -816,11 +833,23 @@ impl Store {
             .iter()
             .map(|part| (part, super::find_again(part, &view.parts)))
             .collect();
-        // A likely match never takes the place of a certain one.
-        for sure in [Found::Sure, Found::Guess] {
+        // A name or an ID says more than equal words, and a likely match never takes the place of
+        // a certain one.
+        let is_named = |one: &ScreenPart, other: &ScreenPart| {
+            let same = |a: &Option<String>, b: &Option<String>| {
+                a == b && a.as_ref().is_some_and(|said| !said.trim().is_empty())
+            };
+            same(&one.name, &other.name) || same(&one.id, &other.id)
+        };
+        for turn in 0..3 {
             for (part, (at, how)) in &found {
                 if let Some(at) = at
-                    && *how == sure
+                    && turn
+                        == match how {
+                            _ if is_named(part, &view.parts[*at]) => 0,
+                            Found::Sure => 1,
+                            _ => 2,
+                        }
                     && beside[*at].is_none()
                 {
                     beside[*at] = Some(part.path.clone());

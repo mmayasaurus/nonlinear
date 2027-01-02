@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { partsLeftOut, screenDifferences, thingDifferences, type Page } from './differences.ts'
+import { partsLeftOut, screenDifferences, thingDifferences, toRestore, type Page } from './differences.ts'
 import { versionMarks, versionSaid, withMark } from './versions.ts'
 
 const at = { x: 0, y: 0, w: 0, h: 0 }
@@ -30,7 +30,7 @@ test('what was added, moved, reworded, resized or taken away is said once, at th
   )
   expect(screenDifferences(before, after).map(({ says }) => says)).toEqual([
     '“All replies” became “Replies to you”.',
-    'Button “Save”: taller, rounder corners, says “Save changes” now.',
+    'Button “Save”: taller, rounder corners, now reads “Save changes”.',
     'Text “one”: moved.',
     'New: area since.',
     'Removed: link “Open the app”.',
@@ -46,6 +46,9 @@ test('a part that went somewhere else is a difference, and what went along with 
   const says = (now: Node[]) => screenDifferences(before, page(now, parts, ['0', '0/0', '1'])).map((one) => one.says)
   expect(says(at([0, 0], [150, 20]))).toEqual(['Button “Save”: moved.'])
   expect(says(at([0, 50], [20, 70]))).toEqual(['Area card: moved.'])
+  // It is still there, but nobody sees it.
+  const [card, skip] = at([0, 0], [20, 20])
+  expect([{ visibility: 'hidden' }, { opacity: '0' }].map((style) => says([card, { ...skip, style }] as Node[]))).toEqual([['Button “Skip”: hidden now.'], ['Button “Skip”: hidden now.']])
   // It got wider around its middle.
   expect(says(at([0, 0], [10, 20], [120, 20]))).toEqual(['Button “Save”: wider.'])
 })
@@ -63,7 +66,19 @@ test('two states of a canvas name each thing once, and the words in a box with t
   const words = (text: string) => ({ type: 'text', text, containerId: 's1', x: 5, y: 5 })
   const before = [thing(1, 1, box), thing(2, 1, words('yes')), thing(3, 1, { ...box, type: 'ellipse' }, 'Sun'), thing(4, 1, box, 'Same')]
   const after = [thing(1, 1, box), thing(2, 2, words('no')), thing(4, 1, box, 'Same'), thing(5, 2, box, 'Extra')]
-  expect(thingDifferences(before, after).map(({ says }) => says)).toEqual(['Box “yes”: says “no” now.', 'New: box Extra.', 'Removed: circle Sun.'])
+  expect(thingDifferences(before, after).map(({ says }) => says)).toEqual(['Box “yes”: now reads “no”.', 'New: box Extra.', 'Removed: circle Sun.'])
+})
+
+test('what comes back with an earlier canvas is what the core puts back, also when only a label looks different', () => {
+  const box = { type: 'rectangle', x: 0, y: 0, width: 90, height: 40, version: 1 }
+  const words = { type: 'text', text: 'yes', containerId: 's1', x: 5, y: 5, fontSize: 20, strokeColor: '#111111', version: 1 }
+  const before = [thing(1, 1, box), thing(2, 1, words), thing(3, 1, box, 'Plan')]
+  const says = (after: CanvasThing[]) => toRestore(before, after).map((row) => row.says)
+  const since = (body: object) => [thing(1, 1, box), thing(2, 2, { ...words, ...body, version: 2 }), thing(3, 1, box, 'Plan'), thing(4, 2, box, 'Extra')]
+  expect(says(since({ strokeColor: '#ff0000' }))).toEqual(['Box “yes”: label color changed.'])
+  expect(says(since({ fontSize: 36 }))).toEqual(['Box “yes”: label font size changed.'])
+  // Saved again, and as it was: there is nothing to put back.
+  expect(says(since({}))).toEqual([])
 })
 
 test('a name or a star of a version leaves everything else in the shape alone', () => {

@@ -176,7 +176,8 @@ type Loaded = typeof import('./excalidraw.ts')
 /** What somebody is about to pick, as they saw it when they pressed the button. */
 interface Picking {
   thing: CanvasThing
-  change: number
+  /** What was drawn a moment ago belongs to it too, and may still have to be saved. */
+  change: Promise<number>
   as: ToPick
 }
 type Side = 'check' | 'talk' | 'notes' | 'changes' | 'things'
@@ -1372,11 +1373,13 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const shape = byN.get(thing.n)
     const { w, h } = shape ? placeOf(shape) : { w: 0, h: 0 }
     const version = thing.screen?.html ? thing.screen.version : undefined
-    setPicking({ thing, change: sync.seen(), as: as ?? {
+    const change = sync.savedAs()
+    change.catch(() => undefined) // It is tried again, and said, when somebody confirms.
+    setPicking({ thing, change, as: as ?? {
       ...(version !== undefined && { version }), size: [Math.round(w), Math.round(h)], dark: !!shape && isDarkScreen(shape), ...(version !== undefined && props.look && { look: props.look }),
     } })
   }
-  /** Beside what was picked, if it changed since. Else beside the version before, or another idea. */
+  /** Beside what was picked, if it changed since. Else beside the version before, one that was undone, or another idea. */
   const compareScreen = (thing: CanvasThing) => {
     const { picked, picked_now: now } = canvas
     const version = thing.screen?.version ?? 1
@@ -1385,10 +1388,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       setComparing({ what: 'screens', from: { thing: thing.n, version: picked.kept.version, asPicked: true }, to })
       return
     }
-    const before = shownScreens.get(thing.id)?.view.versions.findLast((one) => one.version < version)
+    const versions = shownScreens.get(thing.id)?.view.versions ?? []
+    const before = versions.findLast((one) => one.version < version) ?? versions.findLast((one) => one.version !== version)
     const other = designs.find((one) => one.n !== thing.n && one.screen?.html)
     if (before) setComparing({ what: 'screens', from: { thing: thing.n, version: before.version }, to })
     else if (other?.screen) setComparing({ what: 'screens', from: to, to: { thing: other.n, version: other.screen.version } })
+    else toast({ text: 'There’s no other version or design to compare with this screen.', wrong: true })
   }
   /** Exactly what one change did, whatever came after it. A new version of a screen shows its parts. */
   const compareChange = (change: CanvasChange, said?: Said) => {
@@ -1963,10 +1968,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             const why = drafting.drafts['pick why']?.text ?? ''
             const { thing, as } = picking
             const name = nameOf(thing, inside.get(thing.id), false).name
-            // What was drawn a moment ago belongs to it too.
-            const isOwn = sync.state().unsaved > 0
-            if (isOwn) await sync.saved()
-            await onPick({ thing: thing.n, name, why: why.trim(), kept: { change: isOwn ? sync.seen() : picking.change, ...as }, ...(instead.length > 0 && { instead }) })
+            const change = await picking.change.catch(() => sync.savedAs())
+            await onPick({ thing: thing.n, name, why: why.trim(), kept: { change, ...as }, ...(instead.length > 0 && { instead }) })
             drafting.putAway('pick why', why)
           }}
         />

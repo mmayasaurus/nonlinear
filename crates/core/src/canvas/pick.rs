@@ -1,6 +1,6 @@
 //! The name of a canvas, the design that was picked on it, and where it is linked. All are edits like
 //! any other, so the history, undo and "changed since" are those of an edit.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::{CanvasLink, CanvasPick, CanvasRow, CanvasThing, Field, LinkedTo, PickedNow};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -78,6 +78,15 @@ pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Resu
     if *field == Field::Links {
         return links::set(tx, canvas, rule, to);
     }
+    let to = &match object::<CanvasPick>(to) {
+        // What is taken back says what was decided that day.
+        Some(pick)
+            if *field == Field::Picked && tx.call.is_none_or(|call| call.undoes.is_none()) =>
+        {
+            json!(considered(tx.conn, canvas.id, pick)?)
+        }
+        _ => to.clone(),
+    };
     let before = now(tx.conn, canvas, *field)?;
     if before == *to {
         return Ok(());
@@ -115,6 +124,35 @@ pub(crate) fn set(tx: &Tx, canvas: &Thing, rule: &Rule, change: &Change) -> Resu
         tell(tx, canvas.id, was, object::<CanvasPick>(to))?;
     }
     Ok(())
+}
+
+/// The other designs that the owner could have picked: what stands on the canvas or stood there
+/// then, each once.
+fn considered(
+    conn: &Connection,
+    canvas: i64,
+    mut pick: CanvasPick,
+) -> Result<CanvasPick, CoreError> {
+    let then = pick.kept.as_ref().map(|kept| kept.change.max(0));
+    let mut named = BTreeSet::from([pick.thing]);
+    let mut stood = Vec::new();
+    for other in pick.instead.take().into_iter().flatten() {
+        if !named.insert(other.thing) {
+            continue;
+        }
+        let Some(item) = thing(conn, canvas, &format!("#{}", other.thing))? else {
+            continue;
+        };
+        let was_there = match then {
+            Some(then) if item.gone => !undo::thing_at(conn, canvas, item, then)?.gone,
+            _ => !item.gone,
+        };
+        if was_there {
+            stood.push(other);
+        }
+    }
+    pick.instead = (!stood.is_empty()).then_some(stood);
+    Ok(pick)
 }
 
 /// The window says which version the owner saw when they picked it. An agent can have sent a newer
@@ -183,6 +221,8 @@ fn looks_the_same(was: &CanvasThing, now: &CanvasThing) -> bool {
         }
         _ => one == other,
     };
+    // What the drawing takes where an agent said nothing.
+    let arrow = (now.body["type"] == "arrow").then_some("arrow");
     let fields = was.body.as_object().into_iter().flatten();
     fields
         .filter(|(key, _)| !UNSEEN.contains(&key.as_str()))
@@ -194,9 +234,19 @@ fn looks_the_same(was: &CanvasThing, now: &CanvasThing) -> bool {
         && [
             ("strokeColor", json!("#1e1e1e")),
             ("backgroundColor", json!("transparent")),
+            ("fillStyle", json!("solid")),
+            ("strokeWidth", json!(2)),
             ("strokeStyle", json!("solid")),
+            ("roughness", json!(1)),
+            ("roundness", Value::Null),
             ("angle", json!(0)),
             ("opacity", json!(100)),
+            ("fontSize", json!(20)),
+            ("fontFamily", json!(5)),
+            ("textAlign", json!("left")),
+            ("verticalAlign", json!("top")),
+            ("startArrowhead", Value::Null),
+            ("endArrowhead", json!(arrow)),
         ]
         .iter()
         .all(|(key, usual)| {
@@ -281,6 +331,26 @@ fn is_redrawn(
 /// Behind the number of the event, for somebody who heard of an earlier pick on this canvas.
 const KNOWS: &str = " knows";
 
+/// Who made one of these ideas, and who made the version that was picked. Another agent can have
+/// sent a newer one since.
+fn makers(
+    conn: &Connection,
+    canvas: i64,
+    pick: &CanvasPick,
+) -> Result<BTreeSet<String>, CoreError> {
+    let mut who = BTreeSet::new();
+    let others = pick.instead.iter().flatten().map(|other| other.thing);
+    for n in others.chain([pick.thing]) {
+        if let Some(item) = thing(conn, canvas, &format!("#{n}"))? {
+            who.insert(screens::made_by(conn, &item)?.unwrap_or(item.by));
+        }
+    }
+    if let Some(version) = pick.kept.as_ref().and_then(|kept| kept.version) {
+        who.extend(screens::made_version(conn, canvas, pick.thing, version)?);
+    }
+    Ok(who)
+}
+
 /// Everybody who made one of the ideas hears of it in their next answer, and so does whoever works
 /// on the issue. Only the event is noted, and the words are read when they hear it.
 fn tell(
@@ -289,13 +359,25 @@ fn tell(
     was: Option<CanvasPick>,
     now: Option<CanvasPick>,
 ) -> Result<(), CoreError> {
-    let mut who = std::collections::BTreeSet::new();
-    for pick in was.iter().chain(&now) {
-        let others = pick.instead.iter().flatten().map(|other| other.thing);
-        for n in others.chain([pick.thing]) {
-            if let Some(item) = thing(tx.conn, canvas, &format!("#{n}"))? {
-                who.insert(screens::made_by(tx.conn, &item)?.unwrap_or(item.by));
-            }
+    let event: i64 = tx.conn.query_row(
+        "SELECT max(id) FROM events WHERE kind='canvas.pick'",
+        [],
+        |r| r.get(0),
+    )?;
+    // Who heard of a pick before this one, since the last time that nothing was picked.
+    let mut heard = BTreeSet::new();
+    if was.is_some() {
+        let mut earlier = tx.conn.prepare_cached(
+            "SELECT after FROM events WHERE kind='canvas.pick' AND after ->> 'canvas'=?1 AND id<?2
+             ORDER BY id DESC",
+        )?;
+        let mut rows = earlier.query([canvas, event])?;
+        while let Some(row) = rows.next()? {
+            let after: Value = serde_json::from_str(&row.get::<_, String>(0)?)?;
+            let Some(pick) = object::<CanvasPick>(&after["fields"]["picked"]) else {
+                break;
+            };
+            heard.extend(makers(tx.conn, canvas, &pick)?);
         }
     }
     let mut works = tx.conn.prepare_cached(
@@ -303,14 +385,19 @@ fn tell(
          AND issue_id IN (SELECT issue_id FROM canvases WHERE id=?1
              UNION SELECT to_ref FROM canvas_links WHERE canvas_id=?1 AND to_kind='issue')",
     )?;
+    let mut who = match &now {
+        Some(pick) => makers(tx.conn, canvas, pick)?,
+        None => BTreeSet::new(),
+    };
     for name in works.query_map([canvas], |r| r.get::<_, String>(0))? {
-        who.insert(name?);
+        let name = name?;
+        // Whoever began since then read of it in the issue.
+        if was.is_some() {
+            heard.insert(name.clone());
+        }
+        who.insert(name);
     }
-    let event: i64 = tx.conn.query_row(
-        "SELECT max(id) FROM events WHERE kind='canvas.pick'",
-        [],
-        |r| r.get(0),
-    )?;
+    who.extend(heard.iter().cloned());
     for name in who.iter().filter(|name| name.starts_with("crew:")) {
         let key = format!("pick:{name}:{canvas}");
         let waiting: Option<String> = tx
@@ -321,7 +408,7 @@ fn tell(
             .optional()?;
         // Somebody can know of an earlier pick, and not yet of the last one. Nobody has to hear that
         // nothing is picked anymore if they never heard that something was.
-        let knows = waiting.map_or(was.is_some(), |value| value.ends_with(KNOWS));
+        let knows = waiting.map_or(heard.contains(name), |value| value.ends_with(KNOWS));
         tx.conn
             .execute("DELETE FROM settings WHERE key=?1", [&key])?;
         if now.is_some() || knows {

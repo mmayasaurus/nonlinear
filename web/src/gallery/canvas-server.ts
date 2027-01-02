@@ -59,7 +59,9 @@ export class CanvasServer {
     const body = (its?.body ?? {}) as { width?: number; height?: number; customData?: { dark?: boolean } }
     const { version, size, dark, change } = picked.kept
     const gone = !its || its.gone
-    const same = version === undefined ? (its?.change ?? 0) <= change
+    const was = this.#states.get(change)?.find(({ n }) => n === picked.thing)?.body as Body | undefined
+    // Where it lies doesn't count. What lies on it isn't looked at here, only in the core.
+    const same = version === undefined ? !its?.screen?.html && ['width', 'height', 'angle', 'text', 'strokeColor', 'backgroundColor', 'strokeWidth', 'opacity'].every((key) => was?.[key] === undefined || was[key] === (body as Body)[key])
       : its?.screen?.version === version && body.width === size[0] && body.height === size[1] && (body.customData?.dark === true) === dark
     this.row.picked_now = { gone, changed: gone || !same, version: gone ? null : its.screen?.version ?? null }
   }
@@ -73,7 +75,8 @@ export class CanvasServer {
   }
   async bringBack(to: number) {
     await this.#turn()
-    const before = this.at(to).things.filter((one) => one.change !== this.things.get(one.id)?.change)
+    // A frame that was filled since stays as it is, as in the core.
+    const before = this.at(to).things.filter((one) => one.change !== this.things.get(one.id)?.change && !(this.things.get(one.id)?.screen?.html && !one.screen?.html))
     this.save('owner', this.row.change, `Restored the canvas to just after change ${String(to)}`, before.map((one) => ({ whole: { ...(one.body as Body), id: one.id } })))
     for (const one of before) {
       const now = this.things.get(one.id)
@@ -111,6 +114,7 @@ export class CanvasServer {
   }
 
   save(by: string, seen: number, say: string, steps: Draw['steps'], undoes: number | null = null): Drawn {
+    this.#states.set(this.row.change, [...this.things.values()])
     const change = this.row.change + 1
     const overtook: Drawn['overtook'] = []
     const before: (CanvasThing | null)[] = []
@@ -177,11 +181,12 @@ export class CanvasServer {
     const { width = 390, height = 844, customData } = its.body as { width?: number; height?: number; customData?: { dark?: boolean } }
     return { thing, name: its.name, change: this.row.change, version: page.version, html: page.html, parts: page.parts, versions, stood: { size: [width, height], dark: customData?.dark === true } }
   }
-  async screenBack(thing: number, version: number) {
+  async screenBack(thing: number, version: number, seen: number) {
     await this.#turn()
     const page = [...this.#pages.values()].find((one) => one.thing === thing && one.version === version)
     const its = [...this.things.values()].find(({ n }) => n === thing)
     if (!its || !page) throw new Error('That screen isn’t on this canvas.')
+    if (its.screen?.version !== seen) throw new Error('The screen changed. Review the current version before trying again.')
     this.putScreen('owner', its.name, page.html, page.parts)
     return { version: this.things.get(its.id)?.screen?.version ?? 0 }
   }

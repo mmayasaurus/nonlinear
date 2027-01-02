@@ -1775,7 +1775,7 @@ fn a_pick_of_a_drawing_sees_what_is_drawn_on_it() {
     let s = &b.store;
     let issue = common::create(&b, common::new_issue("Sketch"));
     let new = NewCanvas {
-        of: CanvasOf::Issue(issue),
+        of: CanvasOf::Issue(issue.clone()),
         title: "Plan".into(),
     };
     let id = s.add_canvas(&owner_ctx(), new).unwrap();
@@ -1813,8 +1813,93 @@ fn a_pick_of_a_drawing_sees_what_is_drawn_on_it() {
     let plain = json!([{"change":{"thing":"yes","to":{"backgroundColor":"transparent"}}}]);
     change(4, plain);
     assert!(!changed());
-    change(5, json!([{"change":{"thing":"yes","to":{"angle":0.5}}}]));
+    // An agent said nothing of how thick it is, and so it was 2.
+    for (seen, thick) in [(5, 4), (6, 2)] {
+        change(
+            seen,
+            json!([{"change":{"thing":"yes","to":{"strokeWidth":thick}}}]),
+        );
+        assert_eq!(changed(), thick == 4);
+    }
+    change(7, json!([{"change":{"thing":"yes","to":{"angle":0.5}}}]));
     assert!(changed());
+    // The HTML that came into the frame since isn't what was picked.
+    let a = b.agent("agent-a", "test");
+    let html = json!({"canvas":id,"name":"Idea","html":"<p>new</p>","seen":8});
+    s.put_screen(&a.ctx(), serde_json::from_value(html).unwrap())
+        .unwrap();
+    let brief = s.brief(&a.ctx(), &issue, None).unwrap();
+    assert!(brief.contains(&format!("non canvas {id} --at 1")) && !brief.contains("canvas html"));
+}
+
+#[test]
+fn a_pick_reaches_who_made_that_version_and_everybody_who_heard_of_one_hears_its_end() {
+    let (b, a, id) = design("<p>one</p>");
+    let s = &b.store;
+    let (z, c) = (b.agent("agent-b", "test"), b.agent("agent-c", "test"));
+    send_screen(&b, id, &z.ctx(), "<p>two</p>").unwrap();
+    let other = json!({"canvas":id,"name":"Other","html":"<p>three</p>","seen":2});
+    s.put_screen(&c.ctx(), serde_json::from_value(other).unwrap())
+        .unwrap();
+    let picks = [
+        Value::Null,
+        json!({"thing":1,"name":"Settings","why":"","kept":{"change":3,"version":1,"size":[390,844]}}),
+        json!({"thing":2,"name":"Other","why":"","kept":{"change":3,"version":1,"size":[390,844]}}),
+        Value::Null,
+    ];
+    let pick = |from: usize| {
+        let edit = json!([{"what":{"canvas":id},"changes":[
+            {"field":"picked","from":picks[from],"to":picks[from + 1]}]}]);
+        s.edit(
+            &owner_ctx(),
+            &serde_json::from_value::<Vec<_>>(edit).unwrap(),
+        )
+        .unwrap();
+    };
+    let hears = |crew: i64| {
+        let notice = s.notice_for(crew).unwrap();
+        notice.map(|notice| {
+            s.told(crew, &notice).unwrap();
+            notice.line
+        })
+    };
+    // Version 1 is by agent-a, and the newest by agent-b.
+    pick(0);
+    assert!(hears(a.id).unwrap().contains("picked #1, version 1"));
+    assert!(hears(z.id).is_some());
+    assert_eq!(hears(c.id), None);
+    pick(1);
+    assert!(hears(a.id).unwrap().contains("picked #2"));
+    pick(2);
+    assert!(hears(a.id).unwrap().contains("cleared the design choice"));
+    assert!(hears(z.id).unwrap().contains("cleared the design choice"));
+    assert_eq!(hears(c.id), None, "it never heard of a pick");
+}
+
+#[test]
+fn what_comes_back_finds_a_free_name() {
+    let (b, _, id) = design("<p>one</p>");
+    let draw = |seen, steps| {
+        b.store
+            .draw(&owner_ctx(), drawing(id, seen, steps))
+            .unwrap()
+    };
+    let long = "n".repeat(95);
+    let add = |name: &str| json!({"add":{"type":"rectangle","name":name,"x":0,"y":0,"width":9,"height":9}});
+    draw(1, json!([add("Box"), add(&long)]));
+    draw(
+        2,
+        json!([{"change":{"thing":"#2","to":{"name":"Old"}}},{"remove":{"thing":"#3"}}]),
+    );
+    draw(
+        3,
+        json!([add("Box"), add("Box (from change 2)"), add(&long)]),
+    );
+    b.store.canvas_back(&owner_ctx(), id, 2, 4).unwrap();
+    let things = b.store.canvas(Actor::Owner, id, None).unwrap().things;
+    let name = |n: u32| things.iter().find(|one| one.n == n).unwrap().name.clone();
+    assert_eq!(name(2), "Box (from change 2, 2)");
+    assert!(name(3).ends_with("n (from change 2)"));
 }
 
 #[test]

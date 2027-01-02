@@ -49,6 +49,17 @@
       height: 100%;
     }
   }
+  .canvas-compare-scroll {
+    /* A sign at the edge of the page stands half beside it. */
+    position: absolute;
+    inset: -12px -12px 0 0;
+    padding-top: 12px;
+    overflow: hidden auto;
+
+    > div {
+      position: relative;
+    }
+  }
   .canvas-difference {
     flex: none;
     display: grid;

@@ -276,10 +276,20 @@ impl Store {
                     continue;
                 }
                 // Its name can be somebody else's by now.
-                let taken = super::thing(tx.conn, id, &item.name)?
-                    .is_some_and(|other| other.n != n && !other.gone && !item.name.is_empty());
-                if taken {
-                    let name = format!("{} (from change {to})", item.name);
+                let is_taken = |name: &str| {
+                    super::thing(tx.conn, id, name).map(|other| {
+                        other.is_some_and(|other| other.n != n && !other.gone && !name.is_empty())
+                    })
+                };
+                if is_taken(&item.name)? {
+                    // With what comes behind it, a long one would be too long.
+                    let its: String = item.name.chars().take(crate::sizes::NAME - 40).collect();
+                    let mut name = format!("{its} (from change {to})");
+                    let mut more = 2;
+                    while is_taken(&name)? {
+                        name = format!("{its} (from change {to}, {more})");
+                        more += 1;
+                    }
                     item.body["name"] = serde_json::json!(name);
                     item.name = name;
                 }

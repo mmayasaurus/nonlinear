@@ -639,7 +639,8 @@ impl About<'_> {
                 params![id, pick.thing],
                 |r| r.get(0),
             )?;
-            if is_html || version.is_some() {
+            // A drawing that became a screen since has HTML, but not that of what was picked.
+            if version.is_some() || (is_html && pick.kept.is_none()) {
                 let version = version.map_or_else(String::new, |v| format!(" --version {v}"));
                 lines.push(format!(
                     "Save the design’s HTML with non canvas html {id} '#{}'{version} --to FILE.",

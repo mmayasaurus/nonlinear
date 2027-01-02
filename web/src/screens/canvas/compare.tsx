@@ -22,7 +22,7 @@ import type { ScreenView } from '../../wire/ScreenView.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { changeSaid } from './changes.tsx'
-import { partsLeftOut, screenDifferences, signAt, thingDifferences, type Difference, type Page } from './differences.ts'
+import { partsLeftOut, screenDifferences, signAt, thingDifferences, toRestore, type Difference, type Page } from './differences.ts'
 import { areaOfPart, cssOf, fill } from './frames.ts'
 import { around } from './marks.ts'
 import { nameOf } from './said.ts'
@@ -30,7 +30,7 @@ import { coverOutside } from './preview.tsx'
 import { ClosedFrame, type GetScreen, type Shown } from './screens.tsx'
 import { Sketch } from './sketch.tsx'
 import { Zoom } from './tools.tsx'
-import { afterRestoring, keepName, newestList, versionMarks, versionSaid, type VersionMark } from './versions.ts'
+import { afterRestoring, canRestore, keepName, newestList, versionMarks, versionSaid, type VersionMark } from './versions.ts'
 import './compare.css'
 
 // Two of something beside each other, at one scale, with what is different between them. A version is the
@@ -269,7 +269,8 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLat
   children: ReactNode
 }) {
   const [doc, setDoc] = useState<Document>()
-  const [grown, setGrown] = useState<{ id: string; h: number }>()
+  /** How high its frame is, and how long the page in it. */
+  const [tall, setTall] = useState<{ id: string; h: number; all: number }>()
   const tell = useEffectEvent(onReady)
   const late = useEffectEvent(onLate)
   const waits = useRef<() => void>(undefined)
@@ -278,17 +279,32 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLat
     waits.current = stop
     return stop
   }, [id])
-  const high = grown?.id === id ? grown.h : h
+  const { h: high, all: long } = tall?.id === id ? tall : { h, all: h }
   useEffect(() => {
     if (!doc) return
     let isOver = false
-    fill(doc, view.html, css, dark)
+    // A bar at the side would make the page narrower than its screen.
+    fill(doc, view.html, `${css}html{scrollbar-width:none}html::-webkit-scrollbar{display:none}`, dark)
+    const next = (then: () => void) => { requestAnimationFrame(() => { requestAnimationFrame(() => { if (!isOver) then() }) }) }
+    const done = () => { waits.current?.(); tell({ key: id, doc, view }) }
+    const places = () => [...doc.body.querySelectorAll('*')].map((one) => one.getBoundingClientRect())
     Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))]).then(() => {
       if (isOver) return
-      // All of a long page shows, so that no difference is out of sight. Then it is measured as it stands.
-      const all = Math.max(h, doc.documentElement.scrollHeight)
-      setGrown({ id, h: all })
-      requestAnimationFrame(() => { requestAnimationFrame(() => { if (isOver) return; waits.current?.(); tell({ key: id, doc, view }) }) })
+      setTall(undefined)
+      next(() => {
+        const all = Math.max(h, doc.documentElement.scrollHeight)
+        if (all === h) { done(); return }
+        // All of a long page shows, so that no difference is out of sight. But one that goes by the height of its
+        // window would be another design in a higher one: it keeps the height that it has, and scrolls.
+        const own = places()
+        setTall({ id, h: all, all })
+        next(() => {
+          const isOther = places().some(({ x, y, width, height }, i) => { const was = own[i]; return !was || Math.max(Math.abs(was.x - x), Math.abs(was.y - y), Math.abs(was.width - width), Math.abs(was.height - height)) >= 1 })
+          if (!isOther) { done(); return }
+          setTall({ id, h, all })
+          next(done)
+        })
+      })
     }, () => undefined) // Neither of the two ever fails.
     return () => { isOver = true }
   }, [doc, view, css, dark, h, id])
@@ -297,9 +313,19 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLat
       <div className="canvas-page" inert data-is={dark ? 'dark' : 'light'} style={{ width: w, height: high, '--zoom': scale, transform: `scale(${String(scale)})` } as CSSProperties}>
         <ClosedFrame title={title} onLoad={setDoc} />
       </div>
-      {children}
+      {long > high ? (
+        // The page itself takes no press. This lies over it, as long as the page is, and takes it along.
+        <div className="canvas-compare-scroll" tabIndex={0} role="region" aria-label={`Full preview of ${title}`} onScroll={({ currentTarget }) => { doc?.defaultView?.scrollTo({ top: currentTarget.scrollTop / scale, behavior: 'instant' }) }}>
+          <div style={{ height: long * scale }}>{children}</div>
+        </div>
+      ) : children}
     </div>
   )
+}
+/** On the whole page, however far it is scrolled. */
+const areaOnPage = (doc: Document, path: string): Area | null => {
+  const area = areaOfPart(doc, path)
+  return area && { ...area, y: area.y + (doc.defaultView?.scrollY ?? 0) }
 }
 
 function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf, look, drafting, getScreen, onCompare, onPick, onRestore, onMark, onClose, off, readOnly }: Omit<Props, 'comparing'> & {
@@ -381,7 +407,7 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
   }
   const isOne = from.thing === to.thing
   const current = currentOf(from.thing)
-  const canRestore = isOne && current !== undefined && from.version !== current
+  const back = canRestore(from, to, current)
   const versions = isOne ? versionsOf(from.thing) : []
   const rows = differences ?? []
   const problem = sides.slice(0, shownSides.length).flatMap((its) => (its && 'problem' in its ? [its.problem] : []))[0] ?? (late && ids.slice(0, shownSides.length).includes(late.id) ? late.why : undefined)
@@ -419,7 +445,7 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
                   <Paper key={i} id={id} view={its.view} css={its.css} dark={its.as.dark} size={its.as.size} scale={scale} title={title} onReady={(page) => { const now = { ...page, as: its.as }; setReady((was) => (i === 0 ? [now, was[1]] : [was[0], now])) }} onLate={(which, why) => { setLate({ id: which, why }) }}>
                     <Signs chosen={chosen} scale={scale} onChoose={choose} signs={rows.map((row, at) => {
                       const path = i === 0 ? row.before : row.after
-                      return { id: row.id, number: at + 1, area: page && path !== null ? areaOfPart(page.doc, path) : null }
+                      return { id: row.id, number: at + 1, area: page && path !== null ? areaOnPage(page.doc, path) : null }
                     })} />
                   </Paper>
                 ) : <p role="status">Loading screen…</p>}
@@ -463,7 +489,8 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
             {pickRight && <Button onPress={onClose}>{`Keep version ${String(from.version)}`}</Button>}
             {pickRight && <Button look="primary" off={readOnly ?? off ?? (right ? undefined : 'This version is still loading.')} onPress={() => { onPick(to.thing, pickRight) }}>{from.version === to.version ? `Pick version ${String(to.version)} as it is now…` : `Pick version ${String(to.version)}…`}</Button>}
             {!pickRight && isOne && thingAt(from.thing) && <Button off={readOnly} onPress={() => { name(from.version) }}>{`Name version ${String(from.version)}…`}</Button>}
-            {!pickRight && canRestore && <Button off={readOnly ?? off} onPress={() => { restore({ version: from.version, seen: current }) }}>{`Restore version ${String(from.version)}…`}</Button>}
+            {!pickRight && back && 'show' in back && <Button onPress={() => { change({ to: { thing: from.thing, version: back.show } }) }}>{`Compare with version ${String(back.show)}`}</Button>}
+            {!pickRight && back && <Button off={readOnly ?? off ?? ('show' in back ? `First compare with version ${String(back.show)}, the current version on the canvas.` : left && right ? undefined : 'This version is still loading.')} onPress={() => { if ('seen' in back) restore({ version: from.version, seen: back.seen }) }}>{`Restore version ${String(from.version)}…`}</Button>}
           </>}
         />
       </div>
@@ -597,9 +624,7 @@ function TwoStates({ comparing, head, canvas, things, changes, change, look, get
   }
   const startBack = () => {
     if (!before) return
-    // What was added since isn't touched, so it isn't among what comes back.
-    const back = thingDifferences(before, things).filter((row) => row.before && !(row.after?.screen?.html && !row.before.screen?.html))
-    bring({ seen: change, rows: back.map((row) => ({ id: row.id, says: row.says })), stays: things.filter((one) => !before.some(({ n }) => n === one.n)).length })
+    bring({ seen: change, rows: toRestore(before, things).map((row) => ({ id: row.id, says: row.says })), stays: things.filter((one) => !before.some(({ n }) => n === one.n)).length })
   }
   return (
     <>
