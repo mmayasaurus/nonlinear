@@ -32,6 +32,7 @@ import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import { IssueCanvases } from '../canvas/live.tsx'
 import { roomHref } from '../rooms/live.tsx'
 import { saidKey } from '../rooms/words.ts'
+import { typesOf } from '../said/said.ts'
 import { roomExtras } from '../rooms/write.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
@@ -116,10 +117,6 @@ function OneIssue({ id, name }: { id: string; name: string }) {
   return <Page issue={now} name={name} />
 }
 
-/** What an issue can be, as `non` names it. A team can have others, and they are found by its rules
-    for proof and by its issues. */
-const types = ['bug', 'feature', 'chore', 'docs']
-
 const inGroup = ({ group, name }: LabelView) => (group === null ? name : `${group} › ${name}`)
 const unique = (all: readonly (string | null)[]) => [...new Set(all)].filter((one) => one !== null)
 
@@ -128,12 +125,11 @@ export function useChoices({ team: prefix }: Pick<IssueView, 'team'>): Choices {
   const rows = useRows({ team: prefix })
   return useMemo(() => {
     const team = teams.find((one) => one.prefix === prefix)
-    const ruled = Object.keys(team?.proof_rules ?? {}).filter((one) => one !== '*')
     return {
       statuses: team?.statuses ?? [],
       labels: labels.filter((one) => one.team === null || one.team === prefix),
       projects: projects.filter((one) => isOfTeam(one, prefix)),
-      types: unique([...types, ...ruled, ...rows.map(({ type }) => type)]),
+      types: typesOf(team ? [team] : [], rows),
       areas: unique(rows.map(({ area }) => area)).sort(),
     }
   }, [teams, labels, projects, rows, prefix])

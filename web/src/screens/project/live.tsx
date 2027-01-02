@@ -21,6 +21,7 @@ import { addEach, useAdding } from './adding.ts'
 import { ProjectNew } from './new.tsx'
 import { LivePlan } from './plan.tsx'
 import { ProjectPlace, TrashingProject } from './place.tsx'
+import { ProjectPermission } from '../preferences/permissions.tsx'
 import { ContextDefaults, LongChat } from '../chats/context.tsx'
 import { ProjectSettings } from './settings.tsx'
 
@@ -58,6 +59,7 @@ export function SettingsOfProject({ project }: ScreenProps) {
   return (
     <>
       <ProjectSettings
+        permission={<ProjectPermission project={project} />}
         contextSettings={<ContextDefaults project={project.id} />}
         longChat={<LongChat level={{ project: project.id }} />}
         {...{ project, crew, today, off, useUnsaved }}

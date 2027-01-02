@@ -1006,6 +1006,9 @@ pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WaitingOnYou {
     pub waiting: u32,
+    /// How many of them each team has, by its prefix. None that has nothing. What belongs to no
+    /// team, such as a notice, is only in `waiting`.
+    pub teams: Vec<(String, u32)>,
     pub waits_for_me: Option<u32>,
     /// Agents on shift for whom new work is on hold.
     pub held_agents: u32,

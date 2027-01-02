@@ -8,19 +8,7 @@ import type { IssueView } from '../../wire/IssueView.ts'
 import type { WaitingOnYou } from '../../wire/WaitingOnYou.ts'
 import { useFoldersOver } from '../crew/live-folders.tsx'
 import { onHold } from './sort.ts'
-
-// The sidebar and the page share one answer, including checks whose issues haven't arrived yet.
-const top = { window: 'waiting_on_you' } as const
-
-function useSummary() {
-  return useAnswer(top, { anyIssue: true, parts: ['asks', 'crew', 'teams'] })
-}
-
-/** How many things need the owner: open questions, notices, and work that only the owner can
-    accept. Nothing as long as nobody knows. */
-export function useHowManyWait(): number | undefined {
-  return useSummary().answer?.waiting
-}
+import { top, useSummary } from './summary.ts'
 
 /** Several issues at once, each as the server has it. The same list as long as none of them
     changed. */

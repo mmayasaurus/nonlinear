@@ -3,7 +3,7 @@
 mod common;
 use common::edits::{change_it, drag, row, set, status};
 use nonlinear_core::{
-    Actor, Field, What,
+    Actor, Clock, Field, What,
     testing::{Bench, owner_ctx},
 };
 use serde_json::{Value, json};
@@ -72,9 +72,20 @@ fn two_ends_while_asleep() {
     b.store.tick().unwrap();
     assert_eq!(row(&b, &open).cycle, Some(first[2].id));
     assert_eq!(row(&b, &done).cycle, Some(first[0].id));
+    assert!(
+        b.store.cycles(Actor::Owner, "TST").unwrap()[0]
+            .reopened
+            .is_empty()
+    );
+    let reopened = (done.clone(), b.clock.now());
     drag(&b, &done, status(&b, "TST", "todo"), None).unwrap();
+    // It is begun again a day later. It was reopened when it was reopened.
+    b.clock.sleep(common::DAY);
+    drag(&b, &done, status(&b, "TST", "progress"), None).unwrap();
     let now = b.store.cycles(Actor::Owner, "TST").unwrap();
     assert_eq!(now.len(), 5);
+    assert_eq!(now[0].reopened, [reopened]);
+    assert!(now[1..].iter().all(|cycle| cycle.reopened.is_empty()));
     assert_eq!(now[0].days.last().unwrap().done, 1);
     assert_eq!(now[0].days.iter().find(|day| day.all == 2).unwrap().done, 0);
     assert_eq!(now[0].done, std::slice::from_ref(&done));
@@ -624,4 +635,37 @@ fn switched_on_again_the_same_day_the_next_cycles_follow_the_new_settings() {
         assert_eq!(day(&pair[0].ends_on).tomorrow().unwrap(), begins);
         assert_eq!(begins.until(day(&pair[1].ends_on)).unwrap().get_days(), 13);
     }
+}
+
+/// As an import leaves one: no event says when it became done.
+#[test]
+fn what_was_done_from_the_start_says_when_it_was_reopened() {
+    let b = Bench::quick();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    )
+    .unwrap();
+    let first = b.store.cycles(Actor::Owner, "TST").unwrap()[0].id;
+    let id = b.issue("Done from the start");
+    let (done, now) = (status(&b, "TST", "done"), b.clock.now());
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE issues SET status_id=?1,finished_at=?2", [done, now])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    set(&b, &id, Field::Cycle, json!(null), json!(first)).unwrap();
+    b.clock.sleep(8 * common::DAY);
+    b.store.tick().unwrap();
+    let at = b.clock.now();
+    drag(&b, &id, status(&b, "TST", "todo"), None).unwrap();
+    b.clock.sleep(common::DAY);
+    drag(&b, &id, status(&b, "TST", "progress"), None).unwrap();
+    let now = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(now[0].reopened, [(id, at)]);
 }

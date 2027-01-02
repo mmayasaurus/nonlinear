@@ -2,7 +2,10 @@
 #![allow(clippy::unwrap_used)]
 
 use nonlinear_core::testing::{Bench, owner_ctx};
-use nonlinear_core::{AiProgram, Limit, Name, RoomId, RoomLine, SaidId, Say, WhichAccount};
+use nonlinear_core::{
+    AiProgram, Change, Field, Limit, Name, RoomId, RoomLine, SaidId, Say, WhichAccount,
+};
+use serde_json::json;
 
 fn say(room: RoomId, text: &str, names: Vec<Name>) -> Say {
     Say {
@@ -356,4 +359,94 @@ fn a_reading_keeps_skipped_messages_and_rechecks_access_on_retry() {
             .said
             .is_empty()
     );
+}
+
+#[test]
+fn an_older_message_that_looks_different_is_named_and_a_new_one_is_not() {
+    let b = Bench::new();
+    let a = b.agent("agent-a", "codex");
+    let issue = b.issue("A change");
+    let room = RoomId::Issue(issue.clone());
+    let named = |change: &dyn Fn()| {
+        let at = b.store.newest().unwrap().event;
+        change();
+        b.store.changes_since(at).unwrap().said
+    };
+    let mut ids = Vec::new();
+    for (to, names) in [(&room, vec![Name::Holder]), (&RoomId::One(a.id), vec![])] {
+        let said = b
+            .store
+            .say(&owner_ctx(), &say(to.clone(), "A question", names));
+        ids.push(said.unwrap().id);
+    }
+    let [comment, message] = ids[..] else {
+        unreachable!()
+    };
+    let more = named(&|| {
+        b.store
+            .say(&owner_ctx(), &say(RoomId::Everyone, "More", vec![]))
+            .unwrap();
+        b.store.comment(&a.ctx(), &issue, "More").unwrap();
+    });
+    assert_eq!(more, Some(vec![]));
+    // Whoever has the issue is the holder that the message names.
+    let claimed = named(&|| {
+        b.store.claim(&a.ctx(), &issue, false, &[]).unwrap();
+    });
+    assert_eq!(claimed, Some(vec![comment]));
+    let told = named(&|| {
+        let notice = b.store.notice_for(a.id).unwrap().unwrap();
+        b.store.told(a.id, &notice).unwrap();
+    });
+    assert_eq!(told, Some(vec![comment, message]));
+    let read = named(&|| {
+        b.store.read_room(&a.ctx(), &room, None).unwrap();
+    });
+    assert_eq!(read, Some(vec![comment]));
+    // A file in a comment says where it is from, and so does a mark on its issue.
+    let (sha, _) = b.store.save_blob(&owner_ctx(), &b"first"[..]).unwrap();
+    let file = b
+        .store
+        .attach(&owner_ctx(), &issue, "one.txt", &sha)
+        .unwrap();
+    let mut with_file = say(room.clone(), "", vec![]);
+    with_file.files.push(nonlinear_core::ProofFile {
+        id: file.id,
+        version: Some(file.version),
+    });
+    let filed = b.store.say(&owner_ctx(), &with_file).unwrap().id;
+    let outside = named(&|| {
+        let change = Change {
+            field: Field::Title,
+            from: json!("A change"),
+            to: json!("A change from elsewhere"),
+        };
+        b.store
+            .edit_issue(&owner_ctx(), &issue, &[change], [(&[], &[]); 3], true)
+            .unwrap();
+    });
+    assert_eq!(outside, Some(vec![filed]));
+    let again = named(&|| {
+        let (sha, _) = b.store.save_blob(&owner_ctx(), &b"second"[..]).unwrap();
+        b.store
+            .attach(&owner_ctx(), &issue, "one.txt", &sha)
+            .unwrap();
+    });
+    assert_eq!(again, Some(vec![filed]));
+    // The one message an hour has been told, and the owner's file along with it. What came
+    // meanwhile has to wait longer now.
+    let c = b.agent("agent-c", "codex");
+    let before = b.store.crew_talk().unwrap().settings;
+    let mut one = before;
+    one.numbers.an_hour = Some(1);
+    b.store.set_crew_talk(&owner_ctx(), before, one).unwrap();
+    let ask = |text: &str| {
+        let pair = RoomId::Pair(a.id, c.id);
+        b.store.say(&c.ctx(), &say(pair, text, vec![])).unwrap().id
+    };
+    let first = ask("One");
+    let notice = b.store.notice_for(a.id).unwrap().unwrap();
+    let second = ask("Two");
+    let full = named(&|| b.store.told(a.id, &notice).unwrap());
+    assert_eq!(full, Some(vec![filed, first, second]));
 }

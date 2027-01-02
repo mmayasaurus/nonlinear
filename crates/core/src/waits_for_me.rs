@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, named_params, params};
 use serde_json::json;
 
 use crate::claims::{ON_SHIFT, awake_until};
-use crate::inbox::waiting;
+use crate::inbox::{waiting, waiting_by_team};
 use crate::store::newest_event;
 use crate::undo::Event;
 use crate::undo_rules::events_of_step;
@@ -66,6 +66,7 @@ impl Store {
             };
             Ok(WaitingOnYou {
                 waiting,
+                teams: waiting_by_team(conn)?,
                 waits_for_me,
                 held_agents,
             })

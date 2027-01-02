@@ -7,8 +7,8 @@ import type { LinkedTo } from '../../wire/LinkedTo.ts'
 import { usePortion } from '../chats/portion.tsx'
 import { useChatList } from '../chats/list.ts'
 import { useLook } from '../find/look.ts'
-import { finishes } from '../issues/flags.ts'
-import { search } from '../issues/search.ts'
+import { useOlderRows } from '../history/titles.ts'
+import { useIssuesFound } from '../issues/found.ts'
 import { useSaidHere } from '../panes/said-here.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit } from '../shell/noted.ts'
@@ -19,7 +19,7 @@ import type { Destination, ToSend } from './send-to.tsx'
 // Where a canvas can be sent and linked, with what the store has. The agents are added by the page
 // itself: what they get is a note on the canvas.
 
-/** So many issues are listed. Whoever looks for another one types more of it. */
+/** So many of each kind are listed. Whoever looks for another one types more of it. */
 const MOST = 40
 
 /** A link of the canvas, with what it leads to in words. */
@@ -59,10 +59,10 @@ export function useDestinations(canvas: CanvasRow, typed: string, choosing: bool
   /** Only what is new or goes, so that nobody's other link is touched. */
   const setLinks = (to: { add?: CanvasLink[]; remove?: CanvasLink[] }) => edit([{ what: { canvas: canvas.id }, changes: [{ field: 'links', from: null, to }] }])
   const link = (to: LinkedTo, thing: number | null) => setLinks({ add: [{ to, thing }] })
-  const open = useMemo(() => rows.filter(({ status_kind }) => !finishes(status_kind)), [rows])
-  const found = useMemo(() => search(open, typed).slice(0, MOST), [open, typed])
+  const issues = useIssuesFound(typed)
+  const linkedIssues = useOlderRows(useMemo(() => canvas.links.flatMap(({ to }) => 'issue' in to ? [to.issue] : []), [canvas.links]))
   const places: Destination[] = [
-    ...found.map((row): Destination => ({
+    ...(issues.found ?? []).map((row): Destination => ({
       id: `issue ${row.id}`, name: `${row.id} ${row.title}`, icon: <StatusMark kind={row.status_kind} size={17} />, group: 'Issues',
       linked: 'The issue shows the latest drawing and a link to the canvas.',
       send: async (what) => {
@@ -106,12 +106,17 @@ export function useDestinations(canvas: CanvasRow, typed: string, choosing: bool
     })),
   ]
   const nameOf = ({ to, thing }: CanvasLink) => {
-    const title = 'issue' in to ? [to.issue, rows.find(({ id }) => id === to.issue)?.title].filter(Boolean).join(' ') : nameOfChat(named?.find(({ id }) => id === to.chat)?.name)
+    const title = 'issue' in to ? [to.issue, (rows.find(({ id }) => id === to.issue) ?? linkedIssues.get(to.issue))?.title].filter(Boolean).join(' ') : nameOfChat(named?.find(({ id }) => id === to.chat)?.name)
     return thing === null ? title : `${title} (#${String(thing)})`
   }
+  const ofChats = hasChats && (chats.problem ?? (!matches ? 'Looking for chats…' : shown.buttons && <>Chats · {shown.buttons}</>))
   return {
     places,
-    chatFoot: hasChats && choosing && (chats.problem ?? (!matches ? 'Looking for chats…' : shown.buttons && <>Chats · {shown.buttons}</>)),
+    nothing: issues.nothing,
+    foot: choosing && (issues.foot || ofChats) ? <>
+      {issues.foot && <div>Issues · {issues.foot}</div>}
+      {ofChats && <div>{ofChats}</div>}
+    </> : undefined,
     links: canvas.links.map((one): LinkRow => ({ link: one, name: nameOf(one), href: 'issue' in one.to ? addressOf('/issue/:issue', { issue: one.to.issue }) : undefined })),
     takeOff: (gone: CanvasLink) => setLinks({ remove: [gone] }),
   }
