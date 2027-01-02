@@ -136,18 +136,25 @@ struct Receipt {
     line: Option<usize>,
 }
 
+type Fits = fn(&Reviewer, &Reviewer) -> bool;
+
+fn same_paid_model(a: &Reviewer, b: &Reviewer) -> bool {
+    let name = |one: &Reviewer| match one {
+        Reviewer::Model {
+            place: crate::ChatPlace::Key { .. },
+            name,
+            ..
+        } => Some(name.clone()),
+        _ => None,
+    };
+    name(a).is_some_and(|one| Some(one) == name(b))
+}
+
 /// Receipts go along with their lines when the list changes. A line that moved is still itself,
 /// and one with another effort or key stands for the one it replaced, so that no change of a
 /// setting buys a second review. Lines that were paid for find theirs first.
 fn follow(paid: &mut [Receipt], old: &[Reviewer], new: &[Reviewer]) {
-    let same_line = |a: &Reviewer, b: &Reviewer| a == b;
-    let same_model = |a: &Reviewer, b: &Reviewer| {
-        matches!((a, b), (
-            Reviewer::Model { place: crate::ChatPlace::Key { .. }, name: one, .. },
-            Reviewer::Model { place: crate::ChatPlace::Key { .. }, name: other, .. },
-        ) if one == other)
-    };
-    let ways: [&dyn Fn(&Reviewer, &Reviewer) -> bool; 2] = [&same_line, &same_model];
+    let ways = [PartialEq::eq as Fits, same_paid_model];
     let mut open: Vec<usize> = (0..new.len()).collect();
     let mut now = vec![None; old.len()];
     let mut lines: Vec<usize> = (0..old.len()).collect();
