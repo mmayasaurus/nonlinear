@@ -5,4 +5,8 @@ export type TriageRule = { needs: Array<TriageNeed>, agents_wait: boolean,
 /**
  * The crew number survives a rename.
  */
-sorted_by: number | null, };
+sorted_by: number | null, 
+/**
+ * Others who sort beside that one. Each issue goes to one of them all.
+ */
+also?: Array<number>, };

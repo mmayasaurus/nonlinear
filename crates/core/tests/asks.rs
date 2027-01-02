@@ -1037,3 +1037,46 @@ fn a_question_reads_back_everything_about_it() {
     assert_eq!(reopened.reopened_at, Some(asked.asked_at + 2000));
     assert_eq!(reopened.reason.as_deref(), Some("Because.\n"));
 }
+
+#[test]
+fn a_question_that_isnt_needed_frees_its_issue_and_can_still_be_answered() {
+    let (b, a, z) = two();
+    let offered = || b.store.next(&z.ctx(), None, 0).unwrap();
+    let taken_back = ask(&b, &a, "TST-1", "Which color?");
+    assert!(offered().is_empty());
+    let other = b.store.ask_not_needed(&z.ctx(), taken_back);
+    assert!(matches!(other, Err(CoreError::Forbidden(_))), "{other:?}");
+    // Whoever took it back knows that.
+    b.store.ask_not_needed(&a.ctx(), taken_back).unwrap();
+    assert_eq!(hears(&b, &a), None);
+    assert_eq!(offered().len(), 1);
+    let asked = ask(&b, &a, "TST-1", "Which sound?");
+    b.store.ask_not_needed(&owner_ctx(), asked).unwrap();
+    let line = hears(&b, &a).unwrap();
+    assert!(
+        line.contains("Your question about TST-1 was closed without an answer"),
+        "{line}"
+    );
+    assert_eq!(open(&b), [0; 0]);
+    let one = shown(&b, "TST-1", asked);
+    assert_eq!(one.withdrawn_by.as_deref(), Some("owner"));
+    let saved = b.store.brain(None, None, 10).unwrap();
+    assert!(saved.lines.is_empty());
+    // An answer that comes later counts like any other.
+    owner_says(&b, asked, "The bell");
+    assert_eq!(hears(&b, &a).as_deref(), Some(HEARD));
+    assert_eq!(shown(&b, "TST-1", asked).withdrawn_by, None);
+    assert!(b.store.ask_not_needed(&owner_ctx(), asked).is_err());
+    // One that was reported, disputed and then closed has no answer that `next` could tell of.
+    let id = b.issue("two");
+    let disputed = ask(&b, &a, &id, "Which shape?");
+    reports(&b, &a, &disputed.to_string(), Some("Round"));
+    b.store.reject_report(&owner_ctx(), disputed).unwrap();
+    b.store.ask_not_needed(&owner_ctx(), disputed).unwrap();
+    let why = offered()
+        .into_iter()
+        .find(|one| one.issue.id == id)
+        .unwrap()
+        .why;
+    assert_eq!(why, nonlinear_wire::NextKind::Work);
+}

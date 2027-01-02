@@ -4,6 +4,7 @@ import { isKeyFor, letterOf } from '../../keys.ts'
 import { lettersAreShortcuts } from '../../parts/lines.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { scaleOf } from '../estimates/scale.ts'
+import { toSnooze } from '../yours/snoozed-row.tsx'
 import type { Group } from './arrange.ts'
 import { wayOf } from './carry.ts'
 import type { RowsLook } from './row.tsx'
@@ -185,15 +186,16 @@ export function useRows({ known, groups, chosen, onChoose, onOpen, onChange, onL
           turn(id)
           return
         }
-        // Only one at a time can be put away, so not while several are chosen.
-        const row = groups.flatMap(({ rows }) => rows).find((one) => one.id === id)
-        const isSnooze = letterOf(event) === 'H' && snoozing && chosen.size === 0
+        const all = groups.flatMap(({ rows }) => rows)
+        const row = all.find((one) => one.id === id)
+        const isSnooze = letterOf(event) === 'H' && snoozing
         const cycle = isKeyFor('cycle', event.nativeEvent) && known.teams.some((team) => team.prefix === row?.team && team.cycles)
         const estimate = isKeyFor('estimate', event.nativeEvent) && scaleOf(known, row?.team) !== undefined
         const what = cycle ? 'cycle' : estimate ? 'estimate' : isSnooze ? 'snooze' : keys[key.toLowerCase()]
-        // A finished one can't be put away, nor one that is on its way, and nothing while the server is away.
+        // While some are chosen, the key is for those. A finished one can't be put away, nor one that is
+        // on its way, and nothing while the server is away.
         // A menu that opens and closes at once would take the next key with it.
-        if (!what || !row || !onChange || (isSnooze && (off !== undefined || row.finished_at !== null || snoozing.going.has(id)))) return
+        if (!what || !row || !onChange || (isSnooze && (off !== undefined || toSnooze(chosen.size > 0 ? all.filter((one) => chosen.has(one.id)) : [row], snoozing).length === 0))) return
         // Or the letter would be written into the line to search with.
         event.preventDefault()
         // It can have the focus and be out of sight, after somebody scrolled.

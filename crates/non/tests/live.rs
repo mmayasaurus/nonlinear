@@ -155,8 +155,9 @@ fn window_asks(server: &Server, key: &str, op: Value) -> Value {
     serde_json::from_str::<Value>(&text).unwrap()["ok"].clone()
 }
 
-/// What `non view` printed, without the one line that is only there for `non edit`. A copy
-/// that is pasted somewhere has no use for it.
+/// What `non view` printed, without what is only there for `non edit`: the line with the number
+/// of title and description, and the number of each comment. A copy that is pasted somewhere
+/// has no use for them.
 fn without_what_is_for_agents(printed: &str) -> String {
     let number = "Title and description number: ";
     let who = "\n\nNonlinear couldn't identify your agent. This reading won't count toward a check \
@@ -167,12 +168,13 @@ fn without_what_is_for_agents(printed: &str) -> String {
     let named = lines.iter().filter(|line| line.starts_with(number));
     assert_eq!(named.count(), 1, "{printed}");
     let rest = lines.into_iter().filter(|line| !line.starts_with(number));
-    rest.collect::<Vec<_>>().join("\n")
+    let rest = rest.collect::<Vec<_>>().join("\n");
+    rest.replace("\nComment 1 by ", "\nComment by ")
 }
 
 /// "Copy as Markdown" in the window is what `non view` prints for the owner, to the letter,
 /// for an issue of which `non view` shows everything and names no command for more. Only what
-/// is for agents isn't in it: the number that `non edit` asks for, and that a reading without
+/// is for agents isn't in it: the numbers that `non edit` asks for, and that a reading without
 /// a name doesn't count.
 #[test]
 fn the_window_copies_an_issue_as_non_view_prints_it() {
@@ -202,7 +204,9 @@ fn the_window_copies_an_issue_as_non_view_prints_it() {
     let owner = team.nobody().with("TZ", zone);
     // Twice, in case midnight is between the two: then a time gets its day.
     let same = (0..2).any(|_| {
-        let printed = without_what_is_for_agents(&owner.does(&["view", &id]));
+        let printed = owner.does(&["view", &id]);
+        assert!(printed.contains("\nComment 1 by "), "{printed}");
+        let printed = without_what_is_for_agents(&printed);
         let copied = window_asks(
             &server,
             &key,

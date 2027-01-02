@@ -995,6 +995,9 @@ pub enum WindowOp {
         path: String,
         anyway: bool,
     },
+    /// Somebody pressed “Refresh”: the plans are looked at again at once. Only what Nonlinear does
+    /// by itself waits ten minutes.
+    RefreshLimits,
     ReadStyles {
         look: Option<crate::ProjectLook>,
         css: String,

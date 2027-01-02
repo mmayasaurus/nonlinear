@@ -78,6 +78,10 @@ pub struct IssueView {
     pub parent: Option<String>,
     pub labels: Vec<String>,
     pub claim: Option<ClaimView>,
+    /// The agent that it waits for, as long as nobody has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub next_for: Option<NextFor>,
     /// It is in review and nobody has it.
     pub needs_owner: bool,
     pub owners: Vec<String>,
@@ -293,6 +297,10 @@ pub struct CommentView {
     /// Written by someone other than the owner or the crew.
     pub outside: bool,
     pub at: Ms,
+    /// When its words were changed last. The history has those from before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub edited_at: Option<Ms>,
     /// The file that came with it, unless that is in the trash.
     pub attachment: Option<AttachmentView>,
     /// That file, if it is.
@@ -393,6 +401,19 @@ pub struct AskView {
     /// what Nonlinear says to that, and nothing that the owner said.
     #[serde(default)]
     pub closed_itself: bool,
+    /// Who said that it isn't needed any more: `owner`, or the agent that asked. Then `answer`
+    /// only says that, and the owner never answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub withdrawn_by: Option<String>,
+}
+
+/// An issue waits for this agent, which wasn't on shift when the owner gave it the issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct NextFor {
+    pub crew: String,
+    pub since: Ms,
 }
 
 /// What an agent hasn't heard: what became of its questions, which of its issues have
@@ -548,6 +569,10 @@ pub struct NextItem {
     pub issue: IssueView,
     /// As a claim would report them. None for a check, which changes no files.
     pub overlaps: Vec<Overlap>,
+    /// The owner keeps it for whoever asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+    pub kept: bool,
     // Who asked the question that brought this issue to the top.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_by: Option<String>,

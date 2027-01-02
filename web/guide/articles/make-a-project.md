@@ -15,7 +15,7 @@ Add a project inside the active team to group related issues under one goal, mar
 2. Open `screen:/projects/new` by pressing the plus button beside **Projects** in the sidebar, pressing `button:Add a project` when the team has none yet, or choosing **Add a project** in `key:command`.
 3. Type a **Name** for the project (the only required field). To add several at once, paste a list there instead: a name, below it what it is for, then an empty line. You see all of them before you press the button.
 4. Optionally fill in **Description**—every agent reads this before starting work on any issue in the project.
-5. Optionally choose a color under **Color** and pick an agent under **Lead**.
+5. Optionally choose a color under **Color** and pick yourself or an agent under **Lead**.
 6. Press `button:Add` (the button shows your project’s name, or `button:Add project` while empty), or press Enter in **Name**, or `key:send` in **Description**.
 
 ## Good to know

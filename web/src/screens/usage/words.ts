@@ -173,18 +173,6 @@ export function headline(accounts: readonly PlanAccount[], now: Ms): Headline {
   return { look: over.length > 0 ? 'stuck' : 'prog', first, rest: rest.join(' ') }
 }
 
-/** Why these can't be asked yet, if none of them can: the server asks each account at most
-    every 10 minutes. Nothing if a press would ask at least one. */
-export function tooEarly(accounts: readonly PlanAccount[], now: Ms): string {
-  const waits = accounts.map(({ ask_again_at }) => (ask_again_at !== null && ask_again_at > now ? ask_again_at : undefined))
-  const times = waits.filter((at) => at !== undefined)
-  if (times.length === 0 || times.length < accounts.length) return ''
-  const again = atTime(Math.min(...times), now)
-  return accounts.length === 1
-    ? `You can refresh this account ${again}.`
-    : `You can refresh the first available account ${again}.`
-}
-
 const steps = [1, 2, 2.5, 5, 10]
 
 /** Two or three round numbers for the lines behind bars, from 0 on, and where the chart ends. */

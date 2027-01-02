@@ -1645,12 +1645,11 @@ test.describe('at the right', () => {
     await button(page, 'End claim').click()
     await expect(page.getByRole('dialog')).toContainText('The issue stays in In review, and what agent-a found out stays with it.')
     await page.keyboard.press('Escape')
-    // A check that ends leaves the issue where it is, and nobody can be given it there.
+    // A check that ends leaves the issue where it is, and somebody else can have it.
     await page.evaluate(() => {
       window.madeUp.change(({ claim }) => ({ status: 'Needs a check', status_kind: 'needs_check', claim: claim && { ...claim, kind: 'check' } }))
     })
-    await expect(button(page, 'Reassign…')).toHaveCount(0)
-    await expect(part(page, 'agent-a is checking this')).toContainText('Work is finished. Only a check remains, so you can’t assign a work claim.')
+    await expect(button(page, 'Reassign…')).toBeVisible()
     await page.mouse.move(5, 5)
     await button(page, 'End claim').click()
     await expect(page.getByRole('dialog')).toContainText('The issue stays in Needs a check. agent-a is told at its next step.')
@@ -1658,14 +1657,15 @@ test.describe('at the right', () => {
     await page.evaluate(() => {
       window.madeUp.change(() => ({ claim: null }))
     })
-    await expect(part(page, 'Unclaimed')).toContainText('Work is finished. Only a check remains, so you can’t assign a work claim.')
-    await expect(button(page, 'Assign…')).toHaveCount(0)
+    await button(page, 'Assign review…').click()
+    await page.getByRole('menuitem', { name: /agent-b/ }).click()
+    await expectCalls(page, ['give', 'agent-b', null])
   })
 
-  test('it is given to somebody on shift, and whoever has it isn’t passed over', async ({ page }) => {
+  test('it is given to somebody, on shift or not, and whoever has it isn’t passed over', async ({ page }) => {
     await open(page, 'free')
     await button(page, 'Assign…').click()
-    await expect(page.getByRole('menuitem', { name: /agent-d/ })).toBeDisabled()
+    await expect(page.getByRole('menuitem', { name: /agent-d/ })).toBeEnabled()
     await page.getByRole('menuitem', { name: /agent-b/ }).click()
     await expectCalls(page, ['give', 'agent-b', null])
 

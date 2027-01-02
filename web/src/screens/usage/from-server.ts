@@ -45,7 +45,7 @@ function answerOf({ known, can_ask }: AccountLimits): PlanAnswer {
 
 export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewView[], rows: readonly IssueRow[]): PlanAccount[] {
   return limits.map((plan) => {
-    const { account, name, program, known, can_ask } = plan
+    const { account, name, program, can_ask } = plan
     const agents = crew.filter((one) => one.account === name)
     const has = (row: IssueRow) => agents.some((one) => one.name === row.claim?.crew)
     const issues = rows.filter(has)
@@ -58,7 +58,6 @@ export function plansOf(limits: readonly AccountLimits[], crew: readonly CrewVie
       credits: null,
       canAsk: can_ask,
       isAsking: plan.is_asking,
-      ask_again_at: known && can_ask ? known.at + 600_000 : null,
       answer: answerOf(plan),
     }
   })

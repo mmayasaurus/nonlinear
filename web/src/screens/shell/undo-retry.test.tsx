@@ -277,3 +277,20 @@ test('a line of “Done means” that is tried again on its page: ⌘Z waits for
   ;(await isHeld('It is dry')).answer([1201])
   await vi.waitFor(() => { expect(undone()).toEqual([1201]) })
 })
+
+test('⌘Z takes back that an issue was reserved, and stops at a claim that ended', async () => {
+  const { server, store, undoing, undone, isHeld } = await opened(5_000)
+  server.byHand.add('end_claim')
+  const assign = async (undoEvent?: number) => {
+    const answer = store.call({ owner: { end_claim: { id: 'TST-1', move_to: 1, had: null } } })
+    ;(await isHeld('end_claim')).answer(null, undoEvent)
+    await answer
+  }
+  await assign(5_001)
+  undoing.undoLast()
+  await vi.waitFor(() => { expect(undone()).toEqual([5_001]) })
+  await assign()
+  undoing.undoLast()
+  await aMoment()
+  expect(undone()).toEqual([5_001])
+})

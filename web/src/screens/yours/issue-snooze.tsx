@@ -3,7 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import { useClock } from '../../parts/ago.tsx'
 import type { Anchor } from '../../parts/hanging.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
-import { Face, issueMenu, useOwnDoing, type People } from '../issue/pieces.tsx'
+import { issueMenu, useOwnDoing } from '../issue/pieces.tsx'
 import { isOnItsWay, type Writing } from '../issue/props.ts'
 import { SavingNote } from '../issue/saving.tsx'
 import type { Snoozed, SnoozeOp } from './made-of.ts'
@@ -30,14 +30,13 @@ const none: IssueSnooze = { open: undefined, bar: null, fact: null, findsAgain: 
 
 interface Given {
   issue: IssueView
-  people: People
   writing: Writing
   snooze: IssueYours['snooze']
   off: string | undefined
 }
 
 /** Everything about snoozing on the page of an issue. */
-export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): IssueSnooze {
+export function useIssueSnooze({ issue, writing, snooze, off }: Given): IssueSnooze {
   /** What it hangs on, while it is open. */
   const [at, setAt] = useState<{ by: 'menu' | 'bar' | 'fact' } | null>(null)
   const change = useRef<HTMLButtonElement>(null)
@@ -116,7 +115,6 @@ export function useIssueSnooze({ issue, people, writing, snooze, off }: Given): 
     hanging: (
       <SnoozeAt
         id={issue.id}
-        claim={issue.claim && { crew: issue.claim.crew, since: issue.claim.since, face: <Face of={issue.claim.crew} people={people} size={22} plain /> }}
         anchor={anchor}
         isOpen={at !== null}
         isFinished={isOver}

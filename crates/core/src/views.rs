@@ -315,6 +315,7 @@ pub(crate) fn issue_view_for(
                 cycle_number: r.get(31)?,
                 labels: Vec::new(),
                 claim: None,
+                next_for: None,
                 needs_owner: false,
                 owners: Vec::new(),
                 blocked_by: Vec::new(),
@@ -383,6 +384,7 @@ pub(crate) fn issue_view_for(
     view.comments = comments(conn, issue)?;
     view.attachments = attachments(conn, issue)?;
     (view.asks, view.waiting) = of_issue(conn, issue)?;
+    view.next_for = crate::next_for::of(conn, issue)?.map(|(_, kept)| kept);
     Ok(view)
 }
 
@@ -839,7 +841,8 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
              attachments.id, attachments.name, comments.attachment_version,
              (SELECT max(version) FROM attachment_versions
                  WHERE attachment_id = attachments.id),
-             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL, comments.check_mark
+             {}, comments.id, gone.id, gone.emptied_at IS NOT NULL, comments.check_mark,
+             comments.edited_at
          FROM comments
          LEFT JOIN attachments
            ON attachments.id = comments.attachment_id AND attachments.trashed_at IS NULL
@@ -861,6 +864,7 @@ fn comments(conn: &Connection, issue: i64) -> Result<Vec<CommentView>, CoreError
                 body: r.get(2)?,
                 outside: r.get(3)?,
                 at: r.get(4)?,
+                edited_at: r.get(14)?,
                 attachment: attached(r, 5)?,
                 gone_file: gone_file(r, 11)?,
             })

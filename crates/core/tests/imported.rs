@@ -4420,7 +4420,7 @@ fn a_comment_refusal_quotes_the_person_only_once() {
     .unwrap_err()
     .to_string();
     assert!(
-        why.starts_with("\"agent-a\" (from outside) wrote that comment"),
+        why.starts_with("\"agent-a\" (from outside) wrote this comment"),
         "{why}"
     );
 }

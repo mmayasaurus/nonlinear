@@ -1084,6 +1084,9 @@ impl Ready {
                         let mut lines = Vec::new();
                         for item in queue.waiting {
                             let mut line = show.list(&[item.issue]);
+                            if let Some(sorter) = item.sorter {
+                                line.push_str(&format!("\nFor review by {}.", show.who(&sorter)));
+                            }
                             if let Some(away) = item.away {
                                 line.push_str(&format!(
                                     "\nSnoozed until {}.",
@@ -1428,14 +1431,42 @@ impl Ready {
                     }
                 })
             }
-            Command::Comment { id, text, outside } => {
+            Command::Comment {
+                id,
+                text,
+                edit: Some(number),
+                ..
+            } => {
+                // The edit has to name the words that it replaces.
+                let all: Vec<CommentView> = self.before(command, Op::Comments { id: id.clone() })?;
+                let old = all.into_iter().find(|one| one.id == *number).ok_or_else(|| {
+                    Failed::new(format!(
+                        "{id} has no comment {number}. Run `{non} comments {id}` to see the comment numbers."
+                    ))
+                })?;
+                let change = nonlinear_wire::Change {
+                    field: nonlinear_wire::Field::Body,
+                    from: old.body.into(),
+                    to: text.join(" ").into(),
+                };
+                let edit = nonlinear_wire::Edit {
+                    what: nonlinear_wire::What::Comment(*number),
+                    changes: vec![change],
+                };
+                self.change(command, Op::Edit(vec![edit]), |_, _: Vec<i64>| {
+                    format!("Edited comment {number} on {id}. History keeps the previous text.")
+                })
+            }
+            Command::Comment { id, text, outside, .. } => {
                 let op = Op::Comment {
                     outside: *outside,
                     id: id.clone(),
                     body: text.join(" "),
                 };
-                self.change(command, op, |_, _: i64| {
-                    format!("Comment added to {id}. Read all comments with {non} comments {id}")
+                self.change(command, op, |_, number: i64| {
+                    format!(
+                        "Comment {number} added to {id}. Read all comments with {non} comments {id}"
+                    )
                 })
             }
             Command::Resolve { id, text } => {
@@ -1566,6 +1597,12 @@ impl Ready {
                     )
                 })
             }
+            Command::Ask {
+                what: Some(Asks::Withdraw { ask }),
+                ..
+            } => self.change(command, Op::AskNotNeeded { ask: *ask }, |_, (): ()| {
+                format!("Withdrew question {ask}. No one is waiting for an answer.")
+            }),
             Command::Ask {
                 what: None,
                 id,

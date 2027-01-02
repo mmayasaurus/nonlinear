@@ -369,6 +369,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         needs: vec![],
         agents_wait: true,
         sorted_by: None,
+        also: vec![],
     };
     says(
         &|| {
@@ -382,6 +383,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
                             needs: vec![],
                             agents_wait: false,
                             sorted_by: None,
+                            also: vec![],
                         },
                     )
                     .unwrap(),
@@ -555,6 +557,14 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    // It waits for one that isn't there, and then for nobody.
+    let away = b.agent("agent-away", "three");
+    b.store.sign_off(&away.ctx()).unwrap();
+    let later = b.issue("For later");
+    for to in [Some(away.id), None] {
+        let give = || b.store.end_claim(&owner_ctx(), &later, to, None);
+        says(&|| give().unwrap(), &[]);
+    }
     let missed: Vec<String> = all_kinds()
         .into_iter()
         .filter(|kind| can_go_back(kind) && !OF_THE_TRASH.contains(&**kind))
@@ -571,7 +581,7 @@ const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.mergi
     initiative.save cycle.dates issue.cycle team.cycles team.estimates team.reviewers issue.review
     automation.save issue.own issue.snooze_time owner.favorites owner.sidebar owner.tools owner.chat_context bell.set view.save own_field.save
     issue.area issue.description issue.done_means issue.due_on issue.estimate issue.flag
-    issue.label issue.milestone issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
+    issue.label issue.milestone issue.next_for issue.not_related issue.order issue.outside issue.owners issue.parent issue.priority issue.project
     issue.proof_level issue.relate issue.snooze issue.starts_on issue.status issue.stuck issue.team issue.title
     issue.touches issue.type issue.unrelate vote.settle label.color label.group label.join label.name
     label.pick_one label.unjoin owner.name owner.pause crew.talk chat.keep chat.offer_choice owner.waits_for_me look.wear look.name font.name page.move project.agreement project.color project.due_on project.goal project.health project.labels
@@ -591,7 +601,7 @@ const OF_THE_TRASH: &str = "status.trash status.put_back canvas.trash canvas.put
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.state note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.state note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told ask.withdraw attachment.add
     bell.arrived cycle.end house_rule.told automation.run automation.skip automation.unskip automation.stop automation.tell automation.undo note.give note.line
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.rest run.limit claim.start claim.told clock.gap comment.add crew.add
@@ -1154,7 +1164,7 @@ fn what_an_agent_acted_on_cant_be_undone() {
         &|| {
             b.store.ask(&a.ctx(), question(&id)).unwrap();
         },
-        "A question can't be undone, because an agent waits for its answer.",
+        "You can’t undo asking a question. Choose “Close without answering” instead.",
     );
     let ask = b.store.open_asks().unwrap()[0].id;
     refused(
@@ -1818,7 +1828,15 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     b.store.claim(&a.ctx(), &fifth, false, &[]).unwrap();
     let older = change(a.ctx(), &fifth, 0, 1);
     change(owner_ctx(), &fifth, 1, 2);
-    b.store.comment(&a.ctx(), &fifth, "Check this.").unwrap();
+    // It corrects its own comment. Both go together, and come back together.
+    let said = b.store.comment(&a.ctx(), &fifth, "Check this.").unwrap();
+    let correct = edit(
+        What::Comment(said),
+        Field::Body,
+        json!("Check this."),
+        json!("Check that."),
+    );
+    b.store.edit(&a.ctx(), &[correct]).unwrap();
     let newer = change(a.ctx(), &fifth, 2, 3);
     change(owner_ctx(), &fifth, 3, 4);
     let choices = [older, newer];
@@ -1829,7 +1847,9 @@ fn taking_back_one_agents_changes_checks_the_preview_and_is_one_undo() {
     assert_eq!(row(&b, &fifth).priority, 0);
     assert!(b.store.view_issue(&fifth).unwrap().comments.is_empty());
     undo(&b, taken.events[0]).unwrap();
-    assert_eq!(b.store.view_issue(&fifth).unwrap().comments.len(), 1);
+    let comments = b.store.view_issue(&fifth).unwrap().comments;
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0].body, "Check that.");
     assert_eq!(row(&b, &fifth).priority, 4);
 }
 

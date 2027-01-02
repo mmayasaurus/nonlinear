@@ -842,9 +842,15 @@ fn words(
             } else {
                 "Agent findings skip Triage"
             };
-            let who = match rule["sorted_by"].as_i64() {
-                Some(id) => format!("you and {}", name_of(conn, id)?),
-                None => "only you".into(),
+            let also = rule["also"].as_array().into_iter().flatten();
+            let who = std::iter::once(&rule["sorted_by"])
+                .chain(also)
+                .filter_map(Value::as_i64)
+                .map(|id| name_of(conn, id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let who = match who.is_empty() {
+                true => "only you".into(),
+                false => format!("you and {}", who.join(", ")),
             };
             let needs = rule["needs"]
                 .as_array()
@@ -1014,6 +1020,8 @@ fn words(
                 number("ask").map(|id| one(conn, "SELECT question FROM asks WHERE id = ?1", id));
             return Ok(asked(ask.transpose()?.flatten()));
         }
+        "ask.withdraw" => return Ok(asked(text("question"))),
+        "issue.next_for" => crew()?,
         "ask.answer" | "ask.reopen" | "ask.report" => text("answer"),
         "triage.told" | "ask.told" | "claim.told" | "room.told" | "house_rule.told"
         | "review.told" | "opinion.told" | "opinion.writer" | "vote.told" | "canvas.heard"

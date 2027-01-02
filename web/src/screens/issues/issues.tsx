@@ -335,7 +335,7 @@ export function Issues(props: IssuesProps) {
   const filtering = { view, onView, rows, known, today, showsProject, canSnooze: snoozing !== undefined }
   const { onTrash, snoozing: asleep } = leavingHere(props, useNoteTrashed(mine))
   const menu = useRowMenu({
-    ...props, shown, picked, line, returnTo, onTrash, snoozing: asleep, snoozeKey: chosen.size === 0,
+    ...props, shown, picked, line, returnTo, onTrash, snoozing: asleep, snoozeKey: true,
     isDragging: carried !== null, onPreview: looks && looking.panel.onGo,
   })
   const showing = {
@@ -359,8 +359,8 @@ export function Issues(props: IssuesProps) {
     },
   }
   const single = open?.on === undefined || open.on === null ? undefined : shown.find(({ id }) => id === open.on)
-  // Its row is gone. The menu doesn't come back with it.
-  if (open && open.on !== null && !single) setOpen(null)
+  // Its row is gone, or all that were chosen. The menu doesn't come back with them.
+  if (open && (open.on === null ? picked.length === 0 : !single)) setOpen(null)
   const closeMenu = useCallback(() => {
     setOpen(null)
   }, [])
@@ -479,13 +479,14 @@ export function Issues(props: IssuesProps) {
               rows={picked}
               {...{ known, onMove, onCopy, off, returnTo }}
               onTrash={onTrash}
+              snoozing={asleep}
               onNone={() => {
                 choose(new Set())
               }}
               onGone={() => {
                 focusBack()
               }}
-              open={open?.on === null && open.what !== 'snooze' ? open.what : null}
+              open={open?.on === null ? open.what : null}
               onOpen={(what) => {
                 setOpen(what && { what, on: null })
               }}
@@ -496,15 +497,8 @@ export function Issues(props: IssuesProps) {
         {menu.menu}
         {looks && <LookSaid>{looking.said}</LookSaid>}
         {looks && looking.row && <LookPanel {...{ looks, known, today, line, returnTo }} {...looking.panel} onOpen={props.onOpen} row={looking.row} around={place} isCard={isBoard} />}
-        {open?.what === 'snooze' && single && asleep && (
-          <SnoozeRow
-            row={single}
-            {...{ known, off, returnTo }}
-            anchor={line}
-            snoozing={asleep}
-            onSnooze={(op) => { asleep.onSnooze(single.id, op) }}
-            onClose={closeMenu}
-          />
+        {open?.what === 'snooze' && asleep && single && (
+          <SnoozeRow rows={[single]} {...{ off, returnTo }} anchor={line} snoozing={asleep} onClose={closeMenu} />
         )}
         {open && open.what !== 'snooze' && single && (
           <ChangeMenu

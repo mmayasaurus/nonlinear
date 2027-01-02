@@ -32,6 +32,7 @@ import { forget, SavingNote } from './saving.tsx'
 
 interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underReport' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder' | 'onShowTexts'> {
   onAttach: (files: File[]) => void
+  underAnswer?: ((ask: AskView) => ReactNode) | undefined
   days: readonly OneDay[]
   commentIsGoing: boolean
   isMore: boolean
@@ -92,7 +93,7 @@ export function Activity({ days, isMore, people, to, writing, commentField, comm
 
 type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 
-function One({ one, people, to, writing, reactions, talkHref, underReport, underComment, onEditComment, onTrashComment, onShowTexts }: OneProps) {
+function One({ one, people, to, writing, reactions, talkHref, underReport, underAnswer, underComment, onEditComment, onTrashComment, onShowTexts }: OneProps) {
   const under = (about: string, what: ReactsTo) => reactions && <Under about={about} what={what} reactions={reactions} />
   const { at, by } = one
   if (one.is === 'talk') {
@@ -117,7 +118,7 @@ function One({ one, people, to, writing, reactions, talkHref, underReport, under
       </li>
     )
   }
-  const said = (title: string, inner: ReactNode, outside = false) => (
+  const said = (title: string, inner: ReactNode, outside = false, edited?: number) => (
     <li data-key={one.key} tabIndex={one.is === 'ask' ? -1 : undefined} className="issue-said">
       {/* Somebody outside can have the name of an agent, and doesn't get its face. */}
       {outside ? <Portrait name={by} size={22} silent /> : <Face of={by} people={people} plain={one.is === 'comment' && one.comment.author_is_person} />}
@@ -128,6 +129,7 @@ function One({ one, people, to, writing, reactions, talkHref, underReport, under
           </strong>
           <span className="issue-note">
             <When at={at} form="time" />
+            {edited !== undefined && <>, edited <When at={edited} form="near" /></>}
           </span>
           {outside && <FromOutside />}
         </div>
@@ -135,7 +137,7 @@ function One({ one, people, to, writing, reactions, talkHref, underReport, under
       </div>
     </li>
   )
-  if (one.is === 'ask') return said(askTitle(one.ask), <><Asked ask={one.ask} people={people} />{one.ask.reported_by !== null && underReport?.(one.ask)}</>)
+  if (one.is === 'ask') return said(askTitle(one.ask), <><Asked ask={one.ask} people={people} />{one.ask.reported_by !== null ? underReport?.(one.ask) : one.ask.answer !== null && one.ask.crew !== null && underAnswer?.(one.ask)}</>)
   if (one.is === 'handoff') return said(one.title, <><Left handoff={one.handoff} />{!reactions?.onIssue && under(`the handoff by ${called(by)}`, { handoff: at })}</>)
   const { comment, title } = one
   const author = comment.outside ? by : called(by)
@@ -147,6 +149,7 @@ function One({ one, people, to, writing, reactions, talkHref, underReport, under
       {underComment?.(comment)}
     </>,
     comment.outside,
+    comment.edited_at,
   )
 }
 
@@ -185,6 +188,11 @@ export function Asked({ ask, people }: { ask: AskView; people: People }) {
       </p>
       {answer === null ? (
         <p className="issue-open">Not answered yet</p>
+      ) : ask.withdrawn_by !== undefined ? (
+        <p className="issue-note">
+          <Words>{`${called(ask.withdrawn_by)} closed the question because it was no longer needed`}</Words>
+          {at !== null && <>, <When at={at} form="near" /></>}
+        </p>
       ) : (
         <div className="issue-answer">
           <Face of="owner" people={people} size={20} />

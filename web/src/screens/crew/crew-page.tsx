@@ -131,7 +131,7 @@ export function useSelection(does: CrewPageProps, list: RefObject<HTMLElement | 
           }} />
       </span>
     ),
-    menu: (crew: CrewView, stopped: boolean) => selected.length > 1 && checked.includes(crew.id) ? (
+    menu: (crew: CrewView) => selected.length > 1 && checked.includes(crew.id) ? (
       <Actions name={`${String(selected.length)} selected agents`}>
         <SeveralAgents count={selected.length} off={does.moving ? 'Moving agents…' : off}
           move={() => { requestAnimationFrame(() => { chooseAccount(true) }) }} clear={clear} />
@@ -144,7 +144,7 @@ export function useSelection(does: CrewPageProps, list: RefObject<HTMLElement | 
         off={off}
         isWriting={isWritingAbout(writing.drafts, crew.id)}
         returnTo={() => list.current}
-        onPause={stopped ? undefined : does.onPause && (() => { does.onPause?.(crew) })}
+        onPause={does.onPause && (() => { does.onPause?.(crew) })}
         onTakeBack={does.onTakeBack && (() => { does.onTakeBack?.(crew) })}
         onChange={() => { does.onChange(crew) }}
         onShowSignOn={() => { does.onShowSignOn(crew) }}

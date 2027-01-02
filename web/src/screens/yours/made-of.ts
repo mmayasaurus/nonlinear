@@ -1,6 +1,5 @@
 import type { FlagKind } from '../../icons/marks.tsx'
 import type { Color, Colors } from '../../theme/palettes.ts'
-import type { Had } from '../../wire/Had.ts'
 import type { FieldKind, OwnChoice, OwnField, OwnValue } from '../table/own.ts'
 
 // The window adds pending changes and display names to the stored values.
@@ -17,9 +16,6 @@ export interface Snoozed {
 
 export interface SnoozeOp {
   until: Ms | null
-  /** Which claim ends with it, as it was asked: whose, and since when. If somebody else has the issue by now,
-      or the same agent with a later claim, the server has to refuse. `null`: nobody had it. */
-  end_claim: Had | null
 }
 
 // ---- Reactions

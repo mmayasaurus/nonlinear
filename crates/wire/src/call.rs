@@ -694,6 +694,10 @@ pub enum Op {
         round: i64,
         reply: crate::OpinionReply,
     },
+    /// A question isn't needed any more. For the agent that asked it, and for the owner.
+    AskNotNeeded {
+        ask: i64,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers

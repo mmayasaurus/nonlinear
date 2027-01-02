@@ -86,6 +86,8 @@ export interface InTriage
   found_at: string | null
   /** It was put away, until this day or without one. */
   away: Snoozed | null
+  /** The agent that sorts this one, beside the owner. */
+  sorter?: string | undefined
   suggestions: readonly Suggestion[]
   /** The issues that it is linked to. */
   links: readonly Pick<IssueView['links'][number], 'kind' | 'issue'>[]

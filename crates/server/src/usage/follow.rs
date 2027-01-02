@@ -54,6 +54,13 @@ impl Counting {
         self.reported.notify_one();
     }
 
+    fn is_urgent(&self, account: WhichAccount) -> bool {
+        self.urgent
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&account)
+    }
+
     fn asking(&self) -> MutexGuard<'_, Option<WhichAccount>> {
         self.asking.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -307,6 +314,18 @@ pub(crate) fn ask_again(app: &App) {
     }
 }
 
+/// Somebody pressed "Refresh", so every account that can be asked is asked now. One that is being
+/// asked at this moment isn't asked a second time.
+pub(crate) fn refresh(app: &App) -> Result<(), CoreError> {
+    let asking = *app.counting.asking();
+    for account in app.store.accounts()? {
+        if plan(app, &account)?.1 && asking != Some(account.which()) {
+            app.counting.limit_reported(account.which());
+        }
+    }
+    Ok(())
+}
+
 fn due(app: &App, account: &Account, known: Option<&KnownAllowances>) -> bool {
     let tried = app
         .counting
@@ -330,7 +349,7 @@ pub(crate) fn limits(app: &App) -> Result<Vec<AccountLimits>, CoreError> {
             // This request also queues the other accounts that are due.
             is_asking: asking.is_some_and(|which| {
                 which == account.which() || (can_ask && due(app, &account, known.as_ref()))
-            }),
+            }) || app.counting.is_urgent(account.which()),
             account: account.id,
             family: account.family().into(),
             name: account.label,
@@ -529,7 +548,9 @@ async fn a_report_only_wakes_the_account_that_reported_it() {
     let b = Bench::new();
     let bin = b.dir.path().join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    stand_in(&bin.join("claude"), "exit 1");
+    let runs = b.dir.path().join("runs");
+    let note = format!("echo run >> '{}'\nexit 1", runs.display());
+    stand_in(&bin.join("claude"), &note);
     stand_in(&bin.join("agy"), "exit 1");
     let settings = crate::Settings {
         places: Some(crate::Places::under(b.dir.path())),
@@ -556,6 +577,20 @@ async fn a_report_only_wakes_the_account_that_reported_it() {
     assert!(!known(AiProgram::Claude));
     ask_again(&app);
     wait(AiProgram::Claude).await;
+    // By itself Nonlinear waits ten minutes now. A press doesn't.
+    let ran = || std::fs::read_to_string(&runs).unwrap().lines().count();
+    let before = ran();
+    ask_again(&app);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(ran(), before);
+    refresh(&app).unwrap();
+    timeout(Duration::from_secs(20), async {
+        while ran() == before {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     app.counting.stop();
     reader.await.unwrap();
 }

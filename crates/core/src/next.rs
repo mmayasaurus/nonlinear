@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::claims::{NEEDS_CHECK, awake_until, holder, may_work_in, own_session, quiet_before};
 use crate::issues::{Found, area_key};
 use crate::milestones::{HELD_BACK, PRESENT};
+use crate::next_for::KEPT_FOR;
 use crate::overlaps::overlaps;
 use crate::proof::{begun, may_take_check};
 use crate::views::{BY_URGENCY, blockers, issue_view};
@@ -18,6 +19,8 @@ struct Candidate {
     area: Option<String>,
     status_kind: String,
     asked_by: Option<String>,
+    /// The agent that the owner keeps it for.
+    kept_for: Option<i64>,
 }
 
 impl Store {
@@ -85,8 +88,13 @@ impl Store {
                 if area.is_some() && candidate.area.as_deref().map(name_key) != area {
                     continue;
                 }
+                let kept = match candidate.kept_for {
+                    Some(other) if other != crew => continue,
+                    kept => kept.is_some(),
+                };
                 if let Some(rank) = rank(conn, now, crew, &mut candidate)? {
                     if waiting.is_some()
+                        && !kept
                         && rank.0 == NextKind::Work
                         && !begun(conn, candidate.issue.id)?
                     {
@@ -98,7 +106,8 @@ impl Store {
                         skipped.get_or_insert(p);
                         continue;
                     }
-                    offered.push((rank, candidate));
+                    // What the owner keeps for this agent comes first.
+                    offered.push(((!kept, rank), candidate));
                 }
             }
             // Keeps the order by urgency within each rank.
@@ -109,9 +118,10 @@ impl Store {
             let items: Vec<_> = offered
                 .into_iter()
                 .take(wanted)
-                .map(|((why, _), candidate)| {
+                .map(|((others, (why, _)), candidate)| {
                     Ok(NextItem {
                         asked_by: candidate.asked_by,
+                        kept: !others,
                         why,
                         issue: issue_view(self, conn, candidate.issue.id, quiet_before, ctx.actor)?,
                         // An answered one may be a check too.
@@ -164,7 +174,8 @@ fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
     let mut statement = conn.prepare(&format!(
         "WITH candidates AS MATERIALIZED (
          SELECT i.id, i.team_id, t.prefix || '-' || i.number AS name, i.area, s.kind, i.project_id,
-                i.priority, i.created_at, i.cycle_id, t.cycles, i.milestone_id FROM issues i
+                i.priority, i.created_at, i.cycle_id, t.cycles, i.milestone_id,
+                {KEPT_FOR} AS kept_for FROM issues i
          JOIN teams t ON t.id = i.team_id
          JOIN statuses s ON s.id = i.status_id
          WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL
@@ -173,13 +184,14 @@ fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
            AND NOT EXISTS(SELECT 1 FROM projects p WHERE p.id = i.project_id
                           AND p.state = 'paused' AND p.trashed_at IS NULL)
            AND NOT EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)
-           AND ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
-                       WHERE o.issue_id = i.id), 1)
+           AND (kept_for IS NOT NULL
+                OR ifnull((SELECT max(o.crew_id IS NOT NULL) FROM issue_owners o
+                           WHERE o.issue_id = i.id), 1))
          ), present AS MATERIALIZED (
              SELECT i.project_id, {PRESENT} AS milestone
              FROM (SELECT DISTINCT project_id FROM candidates WHERE milestone_id IS NOT NULL) i
          )
-         SELECT i.id, i.team_id, i.name, i.area, i.kind, i.project_id FROM candidates i
+         SELECT i.id, i.team_id, i.name, i.area, i.kind, i.project_id, i.kept_for FROM candidates i
          LEFT JOIN present ON present.project_id = i.project_id
          ORDER BY i.priority <> 1, {HELD_BACK},
              NOT EXISTS(SELECT 1 FROM cycles c WHERE c.id = i.cycle_id AND c.end_event IS NULL
@@ -191,6 +203,7 @@ fn candidates(conn: &Connection, now: Ms) -> Result<Vec<Candidate>, CoreError> {
         .query_map([crate::cycles::today(now)?.to_string()], |r| {
             Ok(Candidate {
                 asked_by: None,
+                kept_for: r.get(6)?,
                 issue: Found {
                     id: r.get(0)?,
                     team: r.get(1)?,
@@ -253,7 +266,7 @@ pub(crate) fn news(
             "WITH newest AS (SELECT e.id, a.crew_id FROM events e
                  JOIN asks a ON a.id = e.after ->> 'ask'
                  WHERE e.issue_id = ?1 AND e.kind IN ('ask.answer', 'ask.report')
-                   AND a.answer IS NOT NULL
+                   AND a.answer IS NOT NULL AND a.withdrawn_by IS NULL
                  ORDER BY e.id DESC LIMIT 1)
              SELECT newest.id, ifnull(crew_id = ?2, 0), c.name
              FROM newest LEFT JOIN crew c ON c.id = newest.crew_id",

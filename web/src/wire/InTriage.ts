@@ -2,4 +2,8 @@
 import type { IssueView } from "./IssueView.ts";
 import type { Snoozed } from "./Snoozed.ts";
 
-export type InTriage = { issue: IssueView, found_at: string | null, away: Snoozed | null, };
+export type InTriage = { issue: IssueView, found_at: string | null, away: Snoozed | null, 
+/**
+ * The agent that sorts this one. The owner can always decide it.
+ */
+sorter?: string, };

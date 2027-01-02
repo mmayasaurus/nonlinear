@@ -83,18 +83,18 @@ export function WhoIsThere(props: PageProps) {
     <CrewScreen
       page="crew"
       title="Crew"
-      menu={compact && !stopped && props.onPause && (
+      menu={compact && props.onPause && (
         <>
           <MenuItem off={off} onAction={() => { props.onPause?.() }}>Pause new work…</MenuItem>
-          {props.onStop && <MenuItem off={off} onAction={props.onStop}>Stop everything</MenuItem>}
+          {!stopped && props.onStop && <MenuItem off={off} onAction={props.onStop}>Stop everything</MenuItem>}
         </>
       )}
       action={
         <>
-          {!compact && !stopped && props.onPause && (
+          {!compact && props.onPause && (
             <Goes to={list} className="account-does">
               <Button icon="pause" off={off} onPress={() => { props.onPause?.() }}>Pause new work…</Button>
-              {props.onStop && <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything…</Button>}
+              {!stopped && props.onStop && <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything…</Button>}
             </Goes>
           )}
           <AddAgent writing={writing} onAdd={onAdd} off={off} />
@@ -113,7 +113,7 @@ export function WhoIsThere(props: PageProps) {
           }}>
           <div className="crew-inside there-inside">
             {props.paused}
-            {!stopped && props.onGoOn && <PausedList {...{ pauses, goingOn, projects, teams, accounts, crew, off }} onGoOn={props.onGoOn} />}
+            {props.onGoOn && <PausedList {...{ pauses, goingOn, projects, teams, accounts, crew, off }} isStopped={stopped !== null} onGoOn={props.onGoOn} />}
             {countsProblem && <p role="alert">{countsProblem}</p>}
             <YouWereWriting {...writing} {...(drop && { drop })} gone={(name) => whoseWords(name, members, retired)} />
             {members.length === 0 ? (
@@ -268,7 +268,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
       {selection.tick(crew)}
       <span className="there-does">
         <span className="there-more">
-          {selection.menu(crew, !!stopped)}
+          {selection.menu(crew)}
         </span>
         {group === 'ended' && props.onStartAgain && (
           <Goes to={place} className="there-again">

@@ -1126,7 +1126,9 @@ pub(crate) fn turn_around(
     nobody_works_there(tx.conn, std::slice::from_ref(&one), &[])?;
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
     if let Some(first) = added_in(tx.conn, &one, event)? {
-        unchanged_since_add(tx.conn, &one, first, more.is_some())?;
+        let batch = tx.call.filter(|call| call.op == "undo_since");
+        let batch = batch.map(|call| call.step);
+        unchanged_since_add(tx.conn, &one, first, batch, more.is_some())?;
     }
     put_in(tx, &one, Some(event))?;
     let went = went.unwrap_or_default();
@@ -1237,10 +1239,13 @@ fn unchanged_since_add(
     conn: &Connection,
     one: &Binned,
     first: i64,
+    batch: Option<i64>,
     more: bool,
 ) -> Result<(), CoreError> {
     // A later edit counts even if somebody has since put the old value back. Undoing
-    // and redoing this creation is the only exception. References without a history
+    // and redoing this creation is an exception, and so is what `batch`, which takes back all
+    // that an agent did, has taken back with it: a comment goes together with the correction
+    // that its author made. References without a history
     // line on the item itself (including replies and proof) count too.
     let used = match one.kind {
         TrashKind::Comment => "EXISTS(SELECT 1 FROM comments WHERE answers=?1)
@@ -1288,15 +1293,20 @@ fn unchanged_since_add(
     };
     let sql = format!(
         "WITH RECURSIVE chain(step) AS (SELECT ?2 UNION SELECT e.step FROM events e JOIN chain ON e.undoes=chain.step),
+         batches(step) AS (SELECT step FROM chain UNION SELECT ?4 WHERE ?4 IS NOT NULL),
+         undone(step) AS (SELECT step FROM batches UNION SELECT e.undoes FROM events e JOIN batches ON e.step=batches.step
+             WHERE e.op='undo_since' AND e.undoes IS NOT NULL),
          made(id) AS (SELECT after ->> 'page' FROM events WHERE step=?2 AND kind='page.new'),
-         later AS (SELECT kind,before,after FROM events WHERE id>?2 AND (step IS NULL OR step NOT IN chain))
+         later AS (SELECT kind,before,after FROM events WHERE id>?2 AND (step IS NULL OR step NOT IN (SELECT step FROM undone)))
          SELECT EXISTS(SELECT 1 FROM later WHERE (after ->> ?3=?1 OR before ->> ?3=?1)
              AND (?3 IN ('project','team') OR kind GLOB ?3 || '.*')) OR {used}"
     );
     if more
-        || conn.query_row(&sql, params![one.id, first, in_events(one.kind)], |r| {
-            r.get::<_, bool>(0)
-        })?
+        || conn.query_row(
+            &sql,
+            params![one.id, first, in_events(one.kind), batch],
+            |r| r.get::<_, bool>(0),
+        )?
     {
         return Err(CoreError::Invalid(format!(
             "You can’t undo adding {} because someone has since changed or used it. Review it before moving it to Trash.",

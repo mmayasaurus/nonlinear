@@ -9,6 +9,7 @@ import { Picker } from '../../parts/picker.tsx'
 import { Title } from '../../parts/title.tsx'
 import { useGoesOn } from '../panes/goes-on.ts'
 import { dueWords, isOver } from '../planning/words.ts'
+import { OWNER, whoName } from '../issues/words.tsx'
 import type { OverviewProps } from './overview.tsx'
 import { states } from './settings.tsx'
 
@@ -84,10 +85,11 @@ export function About({ planned: { project, due_by, waits_for }, others, project
         <Picker label="Lead" look="plain" none={lead.now ?? 'No lead'} side={side} off={off} search={crew.length > 8 ? 'Find a crew member' : undefined}
           choices={[
             { id: NOBODY, name: 'No lead', icon: 'nobody' },
+            { id: OWNER, name: whoName(OWNER), icon: <Portrait name={whoName(OWNER)} owner size={20} silent /> },
             ...crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> })),
           ]}
           // Whoever has left isn't among the choices any more, and still leads it.
-          value={lead.now === null ? NOBODY : crew.some(({ name }) => name === lead.now) ? lead.now : null}
+          value={lead.now === null ? NOBODY : lead.now === OWNER || crew.some(({ name }) => name === lead.now) ? lead.now : null}
           onOpenChange={lead.onOpenChange}
           onChange={(name) => {
             const to = name === NOBODY ? null : name

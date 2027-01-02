@@ -4,6 +4,7 @@ import { colorName, pickedColors, ProjectMark, type PickedColor } from '../../ic
 import { Portrait } from '../../icons/portraits.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
+import { OWNER, whoName } from '../issues/words.tsx'
 import './project.css'
 
 /** Not the accent: that is another color in each theme. */
@@ -40,10 +41,12 @@ export function MarkPick({ value, onChange, off }: MarkPickProps) {
 
 /** What stands for nobody. The core counts its crew from 1. */
 const NOBODY = -1
+/** And for the owner. */
+const YOU = 0
 
 interface LeadPickProps {
   crew: readonly CrewView[]
-  /** A name, or `null` for nobody. */
+  /** A name, `owner` for you, or `null` for nobody. */
   value: string | null
   onChange: (name: string | null) => void
   off?: string | undefined
@@ -51,7 +54,7 @@ interface LeadPickProps {
 
 /** Who leads a project. That can be nobody. */
 export function LeadPick({ crew, value, onChange, off }: LeadPickProps) {
-  const chosen = value === null ? NOBODY : (crew.find(({ name }) => name === value)?.id ?? null)
+  const chosen = value === null ? NOBODY : value === OWNER ? YOU : (crew.find(({ name }) => name === value)?.id ?? null)
   return (
     <Picker
       label="Lead"
@@ -62,11 +65,12 @@ export function LeadPick({ crew, value, onChange, off }: LeadPickProps) {
       search={crew.length > 8 ? 'Find a crew member' : undefined}
       choices={[
         { id: NOBODY, name: 'No lead', icon: 'nobody' },
+        { id: YOU, name: whoName(OWNER), icon: <Portrait name={whoName(OWNER)} owner size={22} silent /> },
         ...crew.map(({ id, name, portrait }) => ({ id, name, icon: <Portrait name={name} face={portrait} size={22} silent /> })),
       ]}
       value={chosen}
       onChange={(id) => {
-        onChange(crew.find((one) => one.id === id)?.name ?? null)
+        onChange(id === YOU ? OWNER : crew.find((one) => one.id === id)?.name ?? null)
       }}
     />
   )

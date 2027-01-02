@@ -49,7 +49,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `IssuePick` | Label multi-select picker on issue sidebar | built | `/issue/:issue` (facts.tsx) | |
 | `IssueMenu` | Issue header `…` overflow menu | built | `/issue/:issue` (menu.tsx) | |
 | `IssueFree`, `IssueFreeDark` | Unclaimed issue page with Give it to button | built | `/issue/:issue` (holder.tsx, issue-page.tsx) | |
-| `IssueGive` | Giving an issue to one agent on shift | begun | `/issue/:issue` (holder.tsx) | The shared “Who does it” picker is drawn only. |
+| `IssueGive` | Giving an issue to one agent on shift | begun | `/issue/:issue` (holder.tsx) | The shared “Who does it” picker is drawn only. An agent that isn’t on shift can be picked too: the issue is reserved for it. |
 | `IssueEnd` | End-claim confirmation popover on issue sidebar | built | `/issue/:issue` (holder.tsx, end-claim.tsx) | |
 | `IssueStuck`, `IssueStuckDark`, `IssueStuckSmall` | Stuck issue with inline question and flag rows | built | `/issue/:issue` (issue-page.tsx, why.tsx) | |
 | `IssueCheck`, `IssueCheckDark`, `IssueCheckSmall` | Issue awaiting check with Accept and Send back | built | `/issue/:issue` (issue-page.tsx, files.tsx, screen.tsx) | |
@@ -130,7 +130,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `PopOutChats`, `PopOutDark` | All of Chats in a small window in front of the main window | not built | chats, windows.rs | The list above the open conversation. “Move back to main window” in its head, and “Stay in front of” with Nonlinear, All apps and Nothing in its menu. |
 | `PopOutWaiting` | Waiting on you in a small window over another app | not built | waiting, windows.rs | Four questions, the fourth beginning at the lower edge: answer buttons, an answer in a field, and “Answer in Nonlinear” for one that needs the pane. |
 | `RightClickMessage` | Marked words in a room message | not built | | Copy, quote, make an issue or ask an agent about the selection. |
-| `Snooze`, `SnoozeDark`, `SnoozeSmall` | Snooze picker and held-claim confirmation on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
+| `Snooze`, `SnoozeDark`, `SnoozeSmall` | Snooze picker and held-claim confirmation on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | No claim ends any more, so the question about it is gone. |
 | `Snoozed` | Snoozed banner and sidebar fact on issue | built | `/issue/:issue` (issue-page.tsx, issue-snooze.tsx, screen.tsx) | |
 | `SnoozedList` | Filtered list of snoozed issues with Wake buttons | built | issues/list.tsx, row.tsx, snoozed-row.tsx | |
 | `SnoozedBoard`, `SnoozedBoardDark`, `SnoozedBoardSmall` | Snoozed board cards with wake buttons and filter | built | issues/filter.tsx, row.tsx, snoozed-row.tsx | The filter choices lack subtitles and counts. |
@@ -138,7 +138,7 @@ Read on 2026-12-30 by five readers, each drawing against the code of the branche
 | `MenuBarWaiting` | Menu bar popover listing Waiting and Inbox items | not built | menu.rs | The native menu has Quick Add and the summary. Individual Waiting and Inbox items are missing. |
 | `QuickAdd`, `QuickStates`, `QuickStatesDark` | Quick Add and its states | built | /quick, quick/live.tsx, app.rs | Full-screen placement and focus return still need a Mac try. |
 | `KeysChoose`, `KeysAnswers`, `KeysRecord` | Quick Add shortcut and validation states | built | Settings → General, quick/shortcut.tsx, hotkey.rs | The global shortcut is off in test copies. |
-| `YoursStates` | Edge states for snooze, fields, favorites, Quick-Add | begun | several.tsx, live-fields.tsx, live-favorites.tsx, quick/live.tsx | The warning for snoozing several issues is missing. |
+| `YoursStates` | Edge states for snooze, fields, favorites, Quick-Add | begun | several.tsx, live-fields.tsx, live-favorites.tsx, quick/live.tsx | Several issues are snoozed in one step. The warning about claims isn’t needed: they go on. |
 
 ## Settings, team settings and Crew
 

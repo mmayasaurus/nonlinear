@@ -7,6 +7,7 @@ import { few } from '../../parts/listed.ts'
 import { toast } from '../../parts/toast.tsx'
 import { Refused } from '../../store/carrier.ts'
 import { useBasics, useNotNow, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
+import { changeName } from '../../store/calls.ts'
 import { nameOfChange } from '../../store/named.ts'
 import type { Store } from '../../store/store.ts'
 import { words } from '../../store/words.ts'
@@ -85,7 +86,11 @@ function eventsIn(answer: JsonValue | undefined): readonly number[] {
   if (Array.isArray(events) && Array.isArray(events[1])) return events[1].filter((event) => typeof event === 'number')
   return Array.isArray(events) ? events.filter((one) => typeof one === 'number') : []
 }
-const issuesIn = (op: Op) => (typeof op === 'object' && 'edit' in op ? op.edit.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])) : [])
+function issuesIn(op: Op): string[] {
+  if (typeof op !== 'object') return []
+  if ('owner' in op && typeof op.owner === 'object' && 'end_claim' in op.owner) return [op.owner.end_claim.id]
+  return 'edit' in op ? op.edit.flatMap(({ what }) => ('issue' in what ? [what.issue] : [])) : []
+}
 
 interface Since {
   event: number
@@ -494,7 +499,8 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           note({ event: null, issues: [], data, op })
           return
         }
-        if (how === 'first') return // The screen reports undoable changes.
+        // The screen reports undoable changes. Of a claim only this knows whether it was one.
+        if (how === 'first' && changeName(op) !== 'end_claim') return
         const [event] = events
         const about = store.basics()
         if (event !== undefined) note({ event, issues: issuesIn(op), data, text: about && `${nameOfChange(op, about, store.calledNow)}.` })

@@ -202,6 +202,7 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
         needs: vec![],
         agents_wait: true,
         sorted_by: None,
+        also: vec![],
     };
     b.store
         .set_triage_rule(
@@ -210,6 +211,7 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
             &from,
             &TriageRule {
                 sorted_by: Some(a.id),
+                also: vec![],
                 ..from.clone()
             },
         )
@@ -245,6 +247,52 @@ fn triage_is_one_decision_even_when_it_comments_or_links() {
                 why: "Already fixed".into(),
             },
         )
+        .unwrap();
+    // With two who sort, each issue goes to one of them, and never to the one that filed it.
+    let one = TriageRule {
+        sorted_by: Some(a.id),
+        ..from.clone()
+    };
+    let both = TriageRule {
+        also: vec![other.id],
+        ..one.clone()
+    };
+    b.store
+        .set_triage_rule(&owner_ctx(), "TST", &one, &both)
+        .unwrap();
+    let third = b.agent("agent-c", "one");
+    let more = [file(&third.ctx(), false), file(&third.ctx(), false)];
+    let sorter = |id: &String| {
+        let waiting = b.store.triage(&owner_ctx(), None).unwrap().waiting;
+        waiting
+            .into_iter()
+            .find(|one| one.issue.id == *id)
+            .unwrap()
+            .sorter
+    };
+    assert_eq!(sorter(&id).as_deref(), Some("agent-b"));
+    assert_eq!(sorter(&outside), None);
+    let went = more.each_ref().map(|one| sorter(one).unwrap());
+    assert_ne!(went[0], went[1]);
+    let (its, others) = if went[0] == "agent-a" {
+        (&more[0], &more[1])
+    } else {
+        (&more[1], &more[0])
+    };
+    let judge = |id: &String| {
+        b.store.judge(
+            &a.ctx(),
+            std::slice::from_ref(id),
+            &Take { to: "To do".into() },
+        )
+    };
+    judge(its).unwrap();
+    assert!(matches!(judge(others), Err(CoreError::Forbidden(_))));
+    // Nobody waits for one that has gone.
+    b.store.sign_off(&other.ctx()).unwrap();
+    judge(others).unwrap();
+    b.store
+        .set_triage_rule(&owner_ctx(), "TST", &both, &one)
         .unwrap();
     let notice = b.store.notice_for(other.id).unwrap().unwrap();
     assert!(

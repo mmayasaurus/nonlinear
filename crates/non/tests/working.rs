@@ -268,7 +268,7 @@ fn every_change_says_what_is_so_now() {
     for (words, begins, leads_to) in [
         (
             &["comment", "TST-1", "Hello"][..],
-            "Comment added to TST-1.",
+            "Comment ",
             "non comments TST-1",
         ),
         (

@@ -678,10 +678,9 @@ fn owner_ops() -> Vec<OwnerOp> {
             to: vec![],
         }),
         OwnerOp::Snooze(nonlinear_wire::Snooze {
-            id: "TST-2".into(),
+            ids: vec!["TST-2".into()],
             until: None,
             wake: false,
-            end_claim: None,
         }),
         OwnerOp::ChangePage {
             page: 1,
@@ -858,11 +857,13 @@ fn owner_ops() -> Vec<OwnerOp> {
                 needs: vec![],
                 agents_wait: true,
                 sorted_by: None,
+                also: vec![],
             },
             to: nonlinear_wire::TriageRule {
                 needs: vec![],
                 agents_wait: false,
                 sorted_by: None,
+                also: vec![],
             },
         },
         OwnerOp::CallOwner {
@@ -1317,6 +1318,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             false,
         ),
+        (Op::AskNotNeeded { ask: 1 }, false),
         (
             Op::Stuck {
                 id: id(),
@@ -1797,6 +1799,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             // No vote and no review runs.
             Op::Opinion { .. } => 404,
             Op::Vote { .. } | Op::Review { .. } => 400,
+            // The question has its answer by then.
+            Op::AskNotNeeded { .. } => 400,
             // Nobody was asked for that screen.
             Op::CanvasRelease { .. } => 400,
             // There is no such folder.
@@ -1836,6 +1840,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         let expected = match op {
             // What only makes sense for an agent, the core says so.
             Op::Repo { .. } | Op::ToMerge { .. } => 404,
+            // Nobody has asked anything, because the owner can't.
+            Op::AskNotNeeded { .. } => 404,
             Op::Started { .. }
             | Op::SignOn { .. }
             | Op::SignOff
@@ -4330,6 +4336,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::AskForNotices
         | WindowOp::SameTool { .. }
         | WindowOp::CountTokens { .. }
+        | WindowOp::RefreshLimits
         | WindowOp::LookInside { .. }
         | WindowOp::TakeAwayLeftover
         | WindowOp::GoBack { .. }

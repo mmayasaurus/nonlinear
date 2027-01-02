@@ -116,9 +116,11 @@ fn seen_by(op: &Op) -> fn() {
             a_file_from_sending_it_to_showing_it
         }
         Op::Done { .. } | Op::Check { .. } => the_end_of_the_work,
-        Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
-            a_question_and_its_answers
-        }
+        Op::Ask(_)
+        | Op::AskList
+        | Op::AskAnswered { .. }
+        | Op::AskNotNeeded { .. }
+        | Op::Told { .. } => a_question_and_its_answers,
         Op::Review { .. } | Op::Reviews { .. } => what_is_linked_to_github,
         Op::Opinions { .. } | Op::Opinion { .. } | Op::Votes { .. } | Op::Vote { .. } => {
             how_big_an_issue_is
@@ -322,6 +324,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::CodeRuns { .. } | WindowOp::CodeRunText { .. } | WindowOp::CodeRunPane { .. } | WindowOp::CodeRunStop { .. } | WindowOp::CodeRunLast { .. } | WindowOp::CodeRunSend { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
+            | WindowOp::RefreshLimits
             | WindowOp::Tokens { .. }
             | WindowOp::SessionFolders
             | WindowOp::CountTokens { .. }
@@ -765,6 +768,7 @@ async fn a_new_issue() {
             team: "OTH".into(),
             to: nonlinear_wire::TriageRule {
                 sorted_by: Some(s.one("SELECT id FROM crew WHERE name='agent-b'")),
+                also: vec![],
                 ..from.clone()
             },
             from,
@@ -2129,6 +2133,10 @@ async fn a_question_and_its_answers() {
     let asked = view(&s, &id).await.asks.remove(0);
     assert_eq!(asked.answer, None);
     assert!(asked.reopened_at.is_some());
+
+    let () = ask(&s, &a, Op::AskNotNeeded { ask: number }).await;
+    let asked = view(&s, &id).await.asks.remove(0);
+    assert_eq!(asked.withdrawn_by.as_deref(), Some("agent-a"));
 
     let answer = OwnerOp::Answer {
         ask: number,
@@ -3777,10 +3785,9 @@ async fn what_the_owner_is_told() {
     assert_eq!(kept.pins, vec![favorite]);
     assert_eq!(kept.layout.hidden, ["/inbox"]);
     let op = nonlinear_wire::Snooze {
-        id: ids[0].clone(),
+        ids: vec![ids[0].clone()],
         until: None,
         wake: false,
-        end_claim: None,
     };
     let _ = refused(&s, &a, Op::Owner(OwnerOp::Snooze(op.clone()))).await;
     let _: Vec<i64> = ask(&s, &window, Op::Owner(OwnerOp::Snooze(op.clone()))).await;
@@ -4811,6 +4818,7 @@ async fn what_was_used_and_what_was_done() {
     // Nobody but the window may ask any of these: not an agent, and not a key that only looks.
     let only_the_windows = [
         WindowOp::Limits,
+        WindowOp::RefreshLimits,
         WindowOp::Tokens {
             days: Some(7),
             range: None,

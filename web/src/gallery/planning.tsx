@@ -432,7 +432,7 @@ const bare = { ...claims, project: { ...claims.project, goal: '', lead: null, st
 
 type TeamGiven = Pick<TeamPlanningProps, 'triage' | 'estimates' | 'cycles'> & { off?: string | null | undefined }
 const team: TeamGiven = {
-  triage: { on: true, agents_wait: true, sorted_by: null },
+  triage: { on: true, agents_wait: true, sorters: [] },
   estimates: fibonacci,
   cycles: { on: true, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false },
 }
@@ -536,7 +536,7 @@ const states: Record<string, () => ReactNode> = {
   VoteApart: () => <Sized result={apart} />,
   VoteFew: () => <Sized result={{ too_few: { said: [{ who: 'agent-a', size: 3, why: '' }], of: 3 } }} />,
   TeamPlanning: () => <OneTeam />,
-  TeamPlanningOff: () => <OneTeam triage={{ on: false, agents_wait: false, sorted_by: null }} estimates={{ ...fibonacci, scale: 'off' }} cycles={{ on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false }} />,
+  TeamPlanningOff: () => <OneTeam triage={{ on: false, agents_wait: false, sorters: [] }} estimates={{ ...fibonacci, scale: 'off' }} cycles={{ on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false }} />,
   Recurring: () => <OneRepeats />,
   RecurringNone: () => <OneRepeats repeats={[]} />,
   RecurringNew: () => <OneComeBack />,

@@ -27,7 +27,7 @@ for (const { size, ...look } of smallLooks) {
   test(`${look.theme}, ${look.mode}: what is folded, and what opens, can be read, and fits`, async ({ page }) => {
     await page.setViewportSize(size)
     await open(page, 'TeamPlanning', look)
-    await page.getByRole('radio', { name: 'Me and one agent…' }).focus()
+    await page.getByRole('radio', { name: 'Me and agents…' }).focus()
     await page.keyboard.press('Space')
     await expectGoodInside(page, 'main')
     await enter(page, 'What an estimate is')
@@ -63,8 +63,8 @@ test('what is off takes no room, and comes with one press', async ({ page }) => 
 })
 
 for (const { what, is, on, then } of [
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['switch', 'Send new issues from agents to Triage first'], then: ['switch', 'Use Triage'] },
-  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorted_by: null } }, on: ['radio', 'Only me'], then: ['switch', 'Use Triage'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorters: [] } }, on: ['switch', 'Send new issues from agents to Triage first'], then: ['switch', 'Use Triage'] },
+  { what: 'Triage', is: { triage: { on: false, agents_wait: true, sorters: [] } }, on: ['radio', 'Only me'], then: ['switch', 'Use Triage'] },
   { what: 'Cycles', is: { cycles: { on: false, weeks: 2, weekday: 1, rest_weeks: 0, ahead: 2, adds_begun: false, adds_done: false } }, on: ['button', /Cycle length$/], then: ['switch', 'Plan work in cycles'] },
   { what: 'Estimates', is: { estimates: { scale: 'off', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting issues above$/], then: ['radio', 'Off'] },
   { what: 'Estimates', is: { estimates: { scale: 'any', zero: false, longer: false, split_above: 5 } }, on: ['button', /Suggest splitting issues above$/], then: ['radio', 'Any number'] },
@@ -110,16 +110,24 @@ test('two choices right after each other are both kept', async ({ page }) => {
 
 test('an agent may sort only after it was chosen, and then it says what that means', async ({ page }) => {
   await open(page, 'TeamPlanning')
-  await page.getByRole('radio', { name: 'Me and one agent…' }).focus()
+  await page.getByRole('radio', { name: 'Me and agents…' }).focus()
   await page.keyboard.press('Space')
   await expect(part(page, 'Triage')).toContainText('The agent may accept an issue you would have declined.')
   expect(await called(page)).toEqual([])
-  await pick(page, /Which agent$/, 'agent-b')
-  await expect(button(page, /Which agent$/)).toContainText('agent-b')
+  // There can be several, so the list stays open until Esc.
+  await button(page, /Reviewers$/).focus()
+  await page.keyboard.press('Enter')
+  const list = page.getByRole('listbox')
+  await list.getByRole('option', { name: 'agent-b', exact: true }).click()
+  await expect(list).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+  await expect(button(page, /Reviewers$/)).toBeFocused()
+  await expect(button(page, /Reviewers$/)).toContainText('agent-b')
   await page.getByRole('radio', { name: 'Only me' }).focus()
   await page.keyboard.press('Space')
-  await expect(button(page, /Which agent$/)).toHaveCount(0)
-  expect(await saved(page)).toMatchObject([['triage', { sorted_by: 'agent-b' }], ['triage', { sorted_by: null }]])
+  await expect(button(page, /Reviewers$/)).toHaveCount(0)
+  expect(await saved(page)).toMatchObject([['triage', { sorters: ['agent-b'] }], ['triage', { sorters: [] }]])
 })
 
 test('an issue is too big above a step of the scale, above any number, or never', async ({ page }) => {

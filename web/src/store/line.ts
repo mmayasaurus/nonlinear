@@ -186,7 +186,7 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'restore_shown', 'empty_trash',
+const withExpectations = new Set(['skip_automation', 'undo_automation', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'restore_shown', 'empty_trash',
   'work_folder', 'may_merge', 'trust_author', 'goes_first', 'link_pull'])
 
 /** A pasted list or a batch of hand edits has one number of its own, and goes under no other: by that the server knows it,

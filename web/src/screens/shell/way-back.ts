@@ -147,6 +147,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
 
   answer: wentOn('Leave a comment if something else is right.'),
   reject_report: wentOn('Answer its question.'),
+  ask_not_needed: wentOn('You can still answer it on the issue.'),
   check: wentOn('Give the issue another status instead.'),
   mark_done: wentOn('Give the issue another status instead.'),
   end_claim: wentOn('Give the issue to somebody instead.'),
@@ -223,8 +224,9 @@ const noWay = (op: Op): NoWay | undefined => {
 /** `none`: it can't be taken back, and `saysNoWayBack` has the words. */
 export function wayBack(op: Op, events?: readonly number[]): 'none' | 'goes back' | 'after answer' | undefined {
   if (hasEventBeside(op)) return 'goes back'
-  // Only the reply says whether accepting a proposal ended a claim.
-  if (changeName(op) === 'chat take_offer') return events === undefined ? 'after answer' : events.length === 0 ? 'none' : 'goes back'
+  // Only the reply says whether accepting a proposal ended a claim, or whether an issue was only
+  // reserved, or let go for any agent. That can go back.
+  if (['chat take_offer', 'end_claim'].includes(changeName(op))) return events === undefined ? 'after answer' : events.length === 0 ? 'none' : 'goes back'
   return noWay(op) ? 'none' : (waysBack as Readonly<Record<string, unknown>>)[changeName(op)] === 'goes back' ? 'goes back' : undefined
 }
 

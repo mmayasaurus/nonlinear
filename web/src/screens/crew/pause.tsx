@@ -201,10 +201,12 @@ interface PausedListProps extends CanPause {
   goingOn: Readonly<Record<number, Sending>>
   onGoOn: (pause: PauseView) => void
   off: string | undefined
+  /** Everything is stopped, so these count once work resumes. */
+  isStopped?: boolean
 }
 
 /** What is paused, above the crew. Nothing while nothing is. */
-export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListProps) {
+export function PausedList({ pauses, goingOn, onGoOn, off, isStopped = false, ...can }: PausedListProps) {
   const now = useNow()
   const lines = useNextLine()
   // One that has just run out goes by itself, also before the server says so.
@@ -215,7 +217,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
       <div className="there-head">
         <Icon name="pause" size={16} color="acc" />
         <h2>{`Paused, ${String(all.length)}`}</h2>
-        <p>Agents can finish claimed issues but can’t claim new ones.</p>
+        <p>{isStopped ? 'These pauses remain in effect when you resume work.' : 'Agents can finish claimed issues but can’t claim new ones.'}</p>
       </div>
       <ul className="there-card" ref={lines}>
         {all.map((one) => {
@@ -230,7 +232,7 @@ export function PausedList({ pauses, goingOn, onGoOn, off, ...can }: PausedListP
                 {refused !== undefined && !isSaving && <No>{refused}</No>}
               </div>
               <strong>{`Until ${untilSaid(one.until, now)}`}</strong>
-              <Button off={off} isPending={isSaving} label={`Resume new work for ${name}`} onPress={() => { onGoOn(one) }}>Resume</Button>
+              <Button off={off} isPending={isSaving} label={isStopped ? `Remove the pause for ${name}` : `Resume new work for ${name}`} onPress={() => { onGoOn(one) }}>{isStopped ? 'Remove pause' : 'Resume'}</Button>
             </li>
           )
         })}

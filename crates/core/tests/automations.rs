@@ -670,10 +670,9 @@ fn an_automatic_update_keeps_the_snooze_and_uses_the_owners_fields() {
         .snooze(
             &owner_ctx(),
             Snooze {
-                id: id.clone(),
+                ids: vec![id.clone()],
                 until: None,
                 wake: false,
-                end_claim: None,
             },
         )
         .unwrap();

@@ -7,7 +7,7 @@ import { Leads } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { clockNow } from '../../parts/clock.ts'
 import { restAfter, textOf } from '../../parts/drafts.ts'
-import { Said } from '../waiting/waiting.tsx'
+import { ChangeAnswer, Said } from '../waiting/waiting.tsx'
 import { answerDraft, askKey } from '../../parts/question.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { PagesAround } from '../../parts/markdown.tsx'
@@ -378,6 +378,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const hadBy = (whose: string | null) => (whose === null ? null : had?.crew === whose ? had : { crew: whose, since: 0 })
   const endClaim = (whose: string | null, to: string | null) => {
     const next = everybody.find(({ name }) => name === to)?.id ?? null
+    // Without a number the claim would end, and nobody would get the issue.
+    if (to !== null && next === null) return
     send('claim', null, { owner: { end_claim: { id, move_to: next, had: hadBy(whose) } } })
   }
   const check = (pass: boolean, text: string, then: () => void) => {
@@ -491,6 +493,9 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           return <Said key={askKey(ask)} inline ask={ask} crew={everybody} ownLine={here} returnTo={here}
             about={() => ({ title: issue.title, hasProject: issue.project !== null })} {...{ off, useSend, useUnsaved, useDrafts }} />
         }}
+        underAnswer={(ask, isAgain, setAgain) => <ChangeAnswer key={askKey(ask)} ask={ask} crew={everybody} {...{ isAgain, setAgain, off, useSend, useUnsaved, useDrafts }}
+          returnTo={() => activeScreen().querySelector<HTMLElement>(`[data-key="ask ${String(ask.id)}"]`)}
+          about={() => ({ title: issue.title, hasProject: issue.project !== null })} />}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
         canvases={<IssueCanvases issue={id} built={built} />}
         webLinks={<WebLinks answer={links} problem={webLinks.problem} writing={writing}
@@ -568,8 +573,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           },
           snooze: {
             snoozed: snoozed.get(id) ?? null,
-            onSnooze: (op) => { undoing.sent(send('snooze', null, { owner: { snooze: { id, ...op, wake: false } } }, saved(nothing)).answer) },
-            onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
+            onSnooze: (op) => { undoing.sent(send('snooze', null, { owner: { snooze: { ids: [id], ...op, wake: false } } }, saved(nothing)).answer) },
+            onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { ids: [id], until: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         planning={{ ...sized, ...opinions, beside: <>{opinions.beside}{sized.beside}</>, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
@@ -591,6 +596,12 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
         }}
         onAnswer={(ask, answer, then) => {
           send(answerDraft(ask), answer, { owner: { answer: { ask, answer } } }, then)
+        }}
+        onNotNeeded={(ask, then) => {
+          send(answerDraft(ask), null, { ask_not_needed: { ask } }, then)
+        }}
+        onLetAnybody={() => {
+          endClaim(null, null)
         }}
         onNotStuck={() => {
           edit({ field: 'not_stuck', from: issue.stuck, to: null }, nothing)

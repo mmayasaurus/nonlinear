@@ -430,6 +430,7 @@ fn same_as_the_issue(world: &World) -> Result<(), TestCaseError> {
             parent: view.parent.clone(),
             labels: row.labels.clone(),
             owners: view.owners.clone(),
+            next_for: view.next_for.clone(),
             claim: view.claim.clone(),
             flags: expected(&view, with, flagged),
             done_means: (count(met.count()), count(view.done_means.len())),

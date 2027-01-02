@@ -1728,7 +1728,8 @@ impl Copying<'_> {
                 "INSERT INTO projects(id,team_id,name,goal,state,priority,lead_crew_id,color,starts_on,due_on)
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10) ON CONFLICT(id) DO UPDATE SET team_id=excluded.team_id,
                 name=excluded.name,goal=excluded.goal,state=excluded.state,priority=excluded.priority,lead_crew_id=excluded.lead_crew_id,
-                color=excluded.color,starts_on=excluded.starts_on,due_on=excluded.due_on WHERE emptied_at IS NULL RETURNING id",
+                color=excluded.color,starts_on=excluded.starts_on,due_on=excluded.due_on,
+                owner_leads=owner_leads AND excluded.lead_crew_id IS NULL WHERE emptied_at IS NULL RETURNING id",
                 params![old, lead, name, p.goal, state, p.priority, p.lead, color, starts_on, p.due_on],
                 |r| r.get(0),
             )?;

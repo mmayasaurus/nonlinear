@@ -69,11 +69,6 @@ export function untilWords(until: Ms | null, now: Ms): { long: string; short: st
   return { long: `until ${when(until, now, 'date')}`, short: `until ${when(until, now, 'plain')}` }
 }
 
-/** What is asked before a claim ends for it. */
-export function asked(id: string, until: Ms | null, now: Ms): string {
-  return `Snooze ${id} until ${until === null ? 'the next update' : byName(until, now)}?`
-}
-
 /** When the owner sees it again, for the page of the issue. */
 export function againFrom(until: Ms | null, now: Ms): string {
   return `Snoozed for you until ${until === null ? 'the next update' : byName(until, now)}. Agents can still work on it.`

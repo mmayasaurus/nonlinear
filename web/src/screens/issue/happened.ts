@@ -33,7 +33,7 @@ export const called = whoDid
 const whose = (by: string) => (by === 'owner' ? 'your' : `${called(by)}’s`)
 
 /** A comment, a question and a handoff show themselves, with all their words. */
-const showsItself = new Set(['issue.reaction', 'comment.add', 'ask.new', 'ask.answer', 'ask.report'])
+const showsItself = new Set(['issue.reaction', 'comment.add', 'ask.new', 'ask.answer', 'ask.report', 'ask.withdraw'])
 /** What only keeps the books. Nobody did it to the issue. */
 const booksOnly = new Set(['ask.told', 'ask.over', 'claim.told', 'issue.order'])
 
@@ -202,6 +202,8 @@ export function sentence(line: HistoryLine): string {
       return `${who} changed a comment`
     case 'handoff.add':
       return `${who} left a handoff`
+    case 'issue.next_for':
+      return after ? `${who} reserved this issue for ${after}` : `${who} allowed any agent to claim this issue`
     case 'ask.reopen':
       return `${who} said that this wasn’t ${by === 'owner' ? 'your' : 'the'} answer, so the question is open again`
     default:

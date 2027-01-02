@@ -272,13 +272,13 @@ test('while another answer is on its way, nothing stays as it is, wherever that 
   await meanwhile(page, 'holds')
   await answer(page, NO).click()
   await expect(page.getByText('On its way: “No”')).toBeVisible()
-  await expect(button(page, 'Leave it as it is')).toBeDisabled()
+  await expect(button(page, 'Cancel')).toBeDisabled()
   // The page is made anew, so it knows only what the store has. The answer could come from the
   // page with all folders just as well.
   await button(page, 'Look at something else').click()
   await button(page, 'Come back').click()
   await expect(page.getByText('On its way: “No”')).toBeVisible()
-  await expect(button(page, 'Leave it as it is')).toBeDisabled()
+  await expect(button(page, 'Cancel')).toBeDisabled()
   await meanwhile(page, 'answers')
   await expect(opened(page).getByText('“No”')).toBeVisible()
   await expect(button(page, 'Change answer')).toBeEnabled()
@@ -385,13 +385,13 @@ for (const only of ['WaitingFolder', 'CrewFolders'] as const) {
 }
 
 test('whoever leaves the newer answer as it is lets go of the other one', async ({ page }) => {
-  for (const how of ['Leave it as it is', YES] as const) {
+  for (const how of ['Cancel', YES] as const) {
     await open(page, 'WaitingFolder')
     // This page hears of the newer answer only after the server has said no to its own.
     await meanwhile(page, 'other-window-yes-unseen')
     await answer(page, NO).click()
     await expect(refusal(page)).toHaveText(STAYS)
-    await expect(button(page, 'Leave it as it is')).toBeFocused()
+    await expect(button(page, 'Cancel')).toBeFocused()
     await expect(refusal(page)).toHaveText(STAYS)
     await expect(answers(page).getByRole('button')).toHaveCount(2)
     await (how === YES ? answer(page, YES) : button(page, how)).click()
@@ -451,7 +451,7 @@ test('all of it goes by keyboard, and the focus is never lost', async ({ page })
   await expect(opened(page).getByText(`“${YES}”`)).toBeVisible()
   await button(page, 'Change answer').focus()
   await page.keyboard.press('Enter')
-  await expect(button(page, 'Leave it as it is')).toBeFocused()
+  await expect(button(page, 'Cancel')).toBeFocused()
   await Tab(page.getByRole('link', { name: 'All folders' }))
   await Tab(answer(page, YES))
   await Tab(answer(page, NO))

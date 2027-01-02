@@ -146,14 +146,13 @@ function OnIssue() {
     else if (how === 'refused') refuse([sent], FULL)
     else setReacting((now) => [...now, sent])
   }
-  const yours = ({ note, does, endClaim }: YoursTools): IssueYours => ({
+  const yours = ({ note, does }: YoursTools): IssueYours => ({
     snooze: {
       snoozed,
       onSnooze: (op: SnoozeOp) => {
         note('snooze', op)
         does('snooze', () => {
           setSnoozed({ until: op.until })
-          if (op.end_claim !== null) endClaim()
         })
       },
       onWake: () => {
@@ -248,11 +247,10 @@ function SnoozedList() {
   const snoozing = useMemo<Snoozing>(() => ({
     of,
     going,
-    onWake: wake,
-    onSnooze: (id, op) => {
-      send('snooze', id, op)
-      if (op.end_claim !== null) setRows((now) => now.map((row) => (row.id === id ? { ...row, claim: null } : row)))
-      setOf((now) => new Map([...now, [id, { until: op.until }]]))
+    onWake: (ids) => { ids.forEach(wake) },
+    onSnooze: (ids, op) => {
+      send('snooze', ids.join(' '), op)
+      setOf((now) => new Map([...now, ...ids.map((id) => [id, { until: op.until }] as const)]))
     },
   }), [of, going])
   const say = (what: string) => () => { toast({ text: `This would ${what}` }) }

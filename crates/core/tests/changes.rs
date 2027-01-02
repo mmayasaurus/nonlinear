@@ -432,6 +432,24 @@ fn changes_name_each_issue_once() {
         seed(&b, "status.rename", &trash);
     });
     assert_eq!(gone.0, [two]);
+
+    // What is reserved for an agent is so only in the teams where it works, and while it is here.
+    let (c, later) = (b.agent("agent-c", "one"), b.issue("For later"));
+    b.store.sign_off(&c.ctx()).unwrap();
+    let reserve = b.store.end_claim(&owner_ctx(), &later, Some(c.id), None);
+    reserve.unwrap();
+    let teams = Edit {
+        what: What::Crew(c.id),
+        changes: vec![Change {
+            field: Field::Teams,
+            from: json!([]),
+            to: json!(["TST"]),
+        }],
+    };
+    let moved = after(&b, || drop(b.store.edit(&owner_ctx(), &[teams]).unwrap()));
+    assert_eq!(moved, (vec![later.clone()], vec![Part::Crew]));
+    let retired = after(&b, || trash(&b, TrashKind::Crew, c.id));
+    assert!(retired.0.contains(&later));
 }
 
 #[test]
@@ -1095,6 +1113,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ("owner", "ask.reopen", "This one.", ""),
         ],
     );
+    says(
+        &|| b.store.ask_not_needed(&owner(), 1).unwrap(),
+        &[("owner", "ask.withdraw", "", "Which one?")],
+    );
     let which = "That one.\n\nThe question was:\n> Which one?";
     says(
         &|| b.store.answer(&owner(), 1, "That one.").unwrap(),
@@ -1692,6 +1714,14 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.sign_off(&ctx(1)).unwrap(),
         &[("agent-b", "session.end", &there, "")],
     );
+    // It waits for one that isn't there, and then for nobody.
+    let later = b.issue("For later");
+    for (to, was, is) in [(Some(id(0)), "", "agent-a"), (None, "agent-a", "")] {
+        says(
+            &|| b.store.end_claim(&owner(), &later, to, None).unwrap(),
+            &[("owner", "issue.next_for", was, is)],
+        );
+    }
     let title = b.store.view_issue(two).unwrap().title;
     let same = nonlinear_wire::Change {
         field: nonlinear_wire::Field::Title,
@@ -2211,6 +2241,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         &[("owner", "owner.stop", "", "Stopped everything")],
     );
+    // A pause can change meanwhile, and nothing starts through that.
+    done(b.store.pause(&owner(), &all, None).unwrap());
+    done(b.store.go_on(&owner(), &all).unwrap());
+    assert!(b.store.work_stopped());
     let stop = b.store.work_stop(&[]).unwrap().event.unwrap();
     says(
         &|| b.store.resume_all(&owner(), stop).unwrap(),
@@ -2238,6 +2272,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         needs: vec![],
         agents_wait: true,
         sorted_by: None,
+        also: vec![],
     };
     let lines = said(b, || {
         drop(
@@ -2250,6 +2285,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                         needs: vec![],
                         agents_wait: false,
                         sorted_by: None,
+                        also: vec![],
                     },
                 )
                 .unwrap(),

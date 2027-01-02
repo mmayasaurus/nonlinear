@@ -20,4 +20,5 @@ You can pause new claims while you review an agent’s changes in Nonlinear and 
 
 ## Good to know
 
-If you took back too much, one `button:Undo` restores the group. Check `screen:/history` if you’re unsure what changed.
+- You can add or remove pauses while everything is stopped. Work stays stopped until you choose `button:Resume work`. Any remaining pauses still apply.
+- If you undid too many changes, choose `button:Undo` once to restore the entire group. Check `screen:/history` if you’re unsure what changed.

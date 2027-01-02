@@ -242,6 +242,7 @@ export function isOnlyAsSent(before: IssueRow, row: IssueRow, edits: readonly Ed
   // A move can end a claim, but never gives one. Signs of life don't count.
   const ended = moved && before.claim !== null && row.claim === null && endsClaim(before.status_kind, row.status_kind)
   if (!ended && (before.claim?.crew !== row.claim?.crew || before.claim?.kind !== row.claim?.kind)) return false
+  if (before.next_for?.crew !== row.next_for?.crew) return false
   // Compare even the lists of blockers and shared files. Leave out only what the edit
   // itself can explain. Finishing hides every flag but the owner's own, clears Stuck and ends the claim.
   if (!isSame('flags')) {

@@ -16,7 +16,7 @@ test('H asks until when, and one line puts it away', async ({ page }) => {
   const menu = page.getByRole('menu', { name: 'Snooze TST-17 until' })
   await expect(menu.getByRole('menuitem')).toHaveText(['Later today5:00 PM', 'TomorrowThu, 8:00 AM', 'MondayDec 21, 8:00 AM', 'Pick a day…', 'No dateUntil the next update'])
   await line(page, /^Monday/).click()
-  await expectSent(page, ['snooze', { until: at('21'), end_claim: null }])
+  await expectSent(page, ['snooze', { until: at('21') }])
   await expect(bar(page)).toContainText('Snoozed until Monday, December 21The issue returns at 8:00 AM or sooner if there’s new activity.')
   await expect(page.locator('[data-fact=snooze]')).toContainText('Until December 21')
   await expect(page.getByText('An agent can claim it')).toBeVisible()
@@ -38,7 +38,7 @@ test('the menu of the issue leads there too, and all of it goes by keyboard', as
   await expectKeysInIt(page)
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
-  await expectSent(page, ['snooze', { until: at('17'), end_claim: null }])
+  await expectSent(page, ['snooze', { until: at('17') }])
   await expect(dots(page)).toBeFocused()
 })
 
@@ -54,7 +54,7 @@ test('any day, and no date', async ({ page }) => {
   await button(page, 'Change…').click()
   await line(page, /^No date/).click()
   await expect(bar(page)).toContainText('Snoozed until the next updateThe issue returns with the next update.')
-  await expectSent(page, ['snooze', { until: at('28'), end_claim: null }], ['snooze', { until: null, end_claim: null }])
+  await expectSent(page, ['snooze', { until: at('28') }], ['snooze', { until: null }])
 })
 
 test('a day that is over isn’t taken, and that is said', async ({ page }) => {
@@ -70,37 +70,13 @@ test('a day that is over isn’t taken, and that is said', async ({ page }) => {
   await expectSent(page)
 })
 
-test('before the claim of an agent ends, it is asked', async ({ page }) => {
+test('the claim of an agent goes on, and nothing is asked', async ({ page }) => {
   await openYours(page, 'issue')
   await page.keyboard.press('h')
   await line(page, /^Monday/).click()
-  const ask = page.getByRole('dialog', { name: 'Snooze TST-14 until Monday?' })
-  await expect(ask).toContainText('agent-a claimed this issue. The claim ends. The agent’s findings stay with the issue. agent-a is told at its next step.')
-  await expectNoBarriers(page, '.pop')
-  await ask.getByRole('button', { name: 'Cancel' }).click()
-  await expect(ask).toHaveCount(0)
-  await expectSent(page)
-  await expect(dots(page, 'TST-14')).toBeFocused()
-
-  await page.keyboard.press('h')
-  await line(page, /^Monday/).click()
-  await ask.getByRole('button', { name: 'End claim and snooze' }).click()
-  await expectSent(page, ['snooze', { until: at('21'), end_claim: { crew: 'agent-a', since: expect.any(Number) } }])
-  await expect(page.getByRole('heading', { name: 'Unclaimed', exact: true })).toBeVisible()
-})
-
-test('the question goes if somebody else has the issue by now', async ({ page }) => {
-  await openYours(page, 'issue')
-  await page.keyboard.press('h')
-  await line(page, /^Monday/).click()
-  await expect(page.getByRole('dialog', { name: /^Snooze TST-14/ })).toBeVisible()
-  await page.evaluate(() => {
-    const { madeUp } = window as unknown as { madeUp: { change: (by: (now: { claim: object }) => object) => void } }
-    madeUp.change((now) => ({ claim: { ...now.claim, crew: 'agent-b' } }))
-  })
-  await expect(page.getByRole('dialog', { name: /^Snooze TST-14/ })).toHaveCount(0)
-  await expectSent(page)
-  await expectFocusKept(page)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expectSent(page, ['snooze', { until: at('21') }])
+  await expect(page.getByRole('heading', { name: 'Claimed by agent-a', exact: true })).toBeVisible()
 })
 
 test('waking it leaves the focus at the menu, and VoiceOver hears it', async ({ page }) => {
@@ -193,7 +169,7 @@ test('H on a line of the list puts that one away', async ({ page }) => {
   await page.locator('[data-issue=TST-23]').focus()
   await page.keyboard.press('h')
   await line(page, /^Tomorrow/).click()
-  await expectSent(page, ['snooze', 'TST-23', { until: at('17'), end_claim: null }])
+  await expectSent(page, ['snooze', 'TST-23', { until: at('17') }])
   await expect(page.locator('[data-issue=TST-23]')).toHaveCount(0)
   await expectFocusKept(page)
 })
@@ -224,13 +200,12 @@ test('"Later today" isn’t sent when five o’clock is over by then', async ({ 
   await expectFocusKept(page)
 })
 
-test('nor after the question about a claim stood open for so long, and the claim stays', async ({ page }) => {
+test('nor for an issue that an agent has, and the claim stays', async ({ page }) => {
   await openYours(page, 'issue', {}, LATE)
   await page.keyboard.press('h')
-  await line(page, /^Later today/).click()
-  await expect(button(page, 'End claim and snooze')).toBeVisible()
+  await expect(line(page, /^Later today/)).toBeVisible()
   await page.clock.fastForward('03:00')
-  await button(page, 'End claim and snooze').press('Enter')
+  await line(page, /^Later today/).press('Enter')
   await expect(over(page)).toBeVisible()
   await expect(page.getByRole('region', { name: 'Claimed by agent-a', exact: true })).toBeVisible()
   await expectSent(page)
@@ -315,7 +290,7 @@ test('H on a card of the board', async ({ page }) => {
   await page.locator('[data-issue=TST-23]').focus()
   await page.keyboard.press('h')
   await line(page, /^Tomorrow/).click()
-  await expectSent(page, ['snooze', 'TST-23', { until: at('17'), end_claim: null }])
+  await expectSent(page, ['snooze', 'TST-23', { until: at('17') }])
   await expect(page.locator('[data-issue=TST-23]')).toHaveCount(0)
 })
 
@@ -426,40 +401,15 @@ test('VoiceOver hears of a line that it is snoozed, and until when', async ({ pa
   await expect(page.locator('[data-issue=TST-13]')).toHaveAccessibleName(/snoozed until the next update/i)
 })
 
-test('the question goes too if the same agent has the issue anew: that is another claim', async ({ page }) => {
-  await openYours(page, 'issue')
-  await page.keyboard.press('h')
-  await line(page, /^Monday/).click()
-  await expect(page.getByRole('dialog', { name: /^Snooze TST-14/ })).toBeVisible()
-  await page.evaluate(() => {
-    const { madeUp } = window as unknown as { madeUp: { change: (by: (now: { claim: { since: number } }) => object) => void } }
-    madeUp.change((now) => ({ claim: { ...now.claim, since: now.claim.since + 60_000 } }))
-  })
-  await expect(page.getByRole('dialog', { name: /^Snooze TST-14/ })).toHaveCount(0)
-  await expectSent(page)
-  await expectFocusKept(page)
-})
-
-test('and from a line of the list, where the claim that was asked about goes along', async ({ page }) => {
+test('several that are chosen in a list are snoozed in one step', async ({ page }) => {
   await openYours(page, 'snoozed')
   await button(page, 'Show all').click()
-  await others(page, 'claim', 'TST-14', 'agent-a', 1_000)
-  const row = page.locator('[data-issue=TST-14]')
-  const ask = page.getByRole('dialog', { name: 'Snooze TST-14 until Monday?' })
-  const begin = async () => {
-    await row.focus()
-    await page.keyboard.press('h')
-    await line(page, /^Monday/).click()
-    await expect(ask).toBeVisible()
-  }
-  await begin()
-  await others(page, 'claim', 'TST-14', 'agent-a', 2_000)
-  await expect(ask).toHaveCount(0)
-  await expectSent(page)
-  // Keys rest for a moment after something closed by itself.
-  await page.clock.runFor(1_000)
-  await page.mouse.move(5, 5)
-  await begin()
-  await ask.getByRole('button', { name: 'End claim and snooze' }).click()
-  await expectSent(page, ['snooze', 'TST-14', { until: at('21'), end_claim: { crew: 'agent-a', since: 2_000 } }])
+  await page.locator('[data-issue=TST-14]').focus()
+  await page.keyboard.press('x')
+  await page.locator('[data-issue=TST-23]').focus()
+  await page.keyboard.press('x')
+  await page.keyboard.press('h')
+  await expect(page.getByRole('menu', { name: 'Snooze 2 issues until' })).toBeVisible()
+  await line(page, /^Monday/).click()
+  await expectSent(page, ['snooze', 'TST-14 TST-23', { until: at('21') }])
 })

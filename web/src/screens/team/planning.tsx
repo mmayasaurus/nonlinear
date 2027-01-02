@@ -97,10 +97,10 @@ export function RequiredFields({ off, ...of }: LineProps<TriageRule>) {
 }
 
 /** `children`: what else belongs to Triage, on or off. */
-export function TriageLine({ crew, off, unavailable, children, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: string | undefined; children?: ReactNode }) {
-  const { now: { on, agents_wait, sorted_by }, set, no } = useSet(of)
+export function TriageLine({ crew, off, unavailable = [], children, ...of }: LineProps<TeamTriage> & Pick<TeamPlanningProps, 'crew'> & { unavailable?: readonly string[] | undefined; children?: ReactNode }) {
+  const { now: { on, agents_wait, sorters }, set, no } = useSet(of)
   const [isChoosing, setChoosing] = useState(false)
-  const isShared = sorted_by !== null || isChoosing
+  const isShared = sorters.length > 0 || isChoosing
   const PUT_FIRST = 'Send new issues from agents to Triage first'
   return (
     <Section name="Triage">
@@ -113,33 +113,38 @@ export function TriageLine({ crew, off, unavailable, children, ...of }: LineProp
         </Setting>
       </OnlyWhileOn>}
       {on && (crew.length > 0 || isShared) && <OnlyWhileOn>
-        <Setting name="Who can review incoming issues" hint={!isShared ? undefined : unavailable && sorted_by === unavailable
-          ? 'This agent is unavailable. Choose another agent or select “Only me” to prevent this agent from reviewing issues if they return.'
-          : 'The agent may accept an issue you would have declined.'}>
+        <Setting name="Who can review incoming issues" hint={!isShared ? undefined : sorters.some((name) => unavailable.includes(name))
+          ? 'A reviewer is unavailable. Remove the reviewer to prevent future reviews when they return.'
+          : sorters.length > 1
+            ? 'Each issue goes to one of these agents. They may accept an issue you would have declined.'
+            : 'The agent may accept an issue you would have declined.'}>
           <Segments
             label="Who can review incoming issues"
             off={off}
-            choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Me and one agent' : 'Me and one agent…' }]}
+            choices={[{ id: 'me', name: 'Only me' }, { id: 'agent', name: isShared ? 'Me and agents' : 'Me and agents…' }]}
             value={isShared ? 'agent' : 'me'}
             onChange={(to) => {
               setChoosing(to === 'agent')
-              if (to === 'me' && sorted_by !== null) set({ sorted_by: null })
+              if (to === 'me' && sorters.length > 0) set({ sorters: [] })
             }}
           />
           {isShared && (
             <OnlyWhileOn>{(back) => (
               <Picker
                 returnTo={back}
-                label="Which agent"
-                none="Choose one"
-                says={sorted_by === unavailable ? unavailable : undefined}
+                label="Reviewers"
+                several
+                none="Choose agents"
                 caret
                 off={off}
-                choices={crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> }))}
-                value={sorted_by}
-                onChange={(name) => {
-                  setChoosing(false)
-                  set({ sorted_by: name })
+                choices={[
+                  ...crew.map(({ name, portrait }) => ({ id: name, name, icon: <Portrait name={name} face={portrait} size={20} silent /> })),
+                  ...unavailable.map((name) => ({ id: name, name, note: 'Unavailable' })),
+                ]}
+                value={sorters}
+                onChange={(names) => {
+                  setChoosing(names.length === 0)
+                  set({ sorters: names })
                 }}
               />
             )}</OnlyWhileOn>

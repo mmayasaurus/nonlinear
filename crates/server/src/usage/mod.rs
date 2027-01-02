@@ -5,7 +5,9 @@ mod codex;
 mod follow;
 mod tokens;
 
-pub(crate) use follow::{Counting, ask_again, folders, follow, limits, plan, plans, since, tokens};
+pub(crate) use follow::{
+    Counting, ask_again, folders, follow, limits, plan, plans, refresh, since, tokens,
+};
 pub use tokens::{Counted, Source, read_session_files};
 pub(crate) use tokens::{LINE, helper_text};
 

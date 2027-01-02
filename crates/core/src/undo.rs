@@ -414,6 +414,9 @@ pub(crate) fn reverse(
             Way::SameTool => said
                 .also
                 .push((None, crate::tools_same::take_back(tx, &event)?)),
+            Way::NextFor => said
+                .also
+                .push((None, crate::next_for::take_back(tx, &event)?)),
             Way::Snooze => said
                 .also
                 .push((None, crate::snooze::take_back(tx, &event)?)),

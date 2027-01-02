@@ -470,6 +470,7 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::SessionFolders,
         WindowOp::CountTokens { on: true },
+        WindowOp::RefreshLimits,
         WindowOp::WorkStats { days: Some(7) },
         WindowOp::InSettings { team: "TST".into() },
         // ---- The backups ----

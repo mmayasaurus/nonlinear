@@ -1,7 +1,7 @@
 //! Changing what somebody wrote down: an entry of the shared brain, and a comment.
 
 use nonlinear_wire::name_key;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 
 use crate::edit::{Purpose, nobody_knows};
@@ -130,27 +130,61 @@ pub(crate) fn comment_now(
     }
 }
 
+/// Refuses a comment on an issue that this agent can't reach, as if it weren't there.
+pub(crate) fn comment_in_reach(tx: &Tx, comment: i64) -> Result<(), CoreError> {
+    let missing = || CoreError::NotFound(format!("There's no comment {comment}."));
+    let issue: i64 = tx
+        .conn
+        .query_row(
+            "SELECT issue_id FROM comments WHERE id = ?1 AND trashed_at IS NULL",
+            [comment],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(missing)?;
+    match crate::access::find_to_change(tx, &crate::issues::issue_name(tx.conn, issue)?) {
+        Err(CoreError::StandDown { .. } | CoreError::NotFound(_)) => Err(missing()),
+        result => result.map(drop),
+    }
+}
+
 /// Changes the words of a comment. Only whoever wrote it may, or somebody would seem to
-/// have said what they never did.
+/// have said what they never did. Taking such a change back is the owner's, as everywhere.
 pub(crate) fn set_comment(
     tx: &Tx,
     comment: &Thing,
     rule: &Rule,
     change: &Change,
+    purpose: Purpose,
 ) -> Result<(), CoreError> {
     if change.field != Field::Body {
         return Err(nobody_knows(comment, change.field));
     }
     let author = comment.column(tx.conn, "author")?;
     let author = author.as_str().unwrap_or_default();
-    if author != tx.ctx.actor.author()? {
-        return Err(CoreError::Forbidden(format!(
-            "{} wrote that comment, and nobody else changes its words. Add one of your own.",
-            crate::brief_parts::author(
-                &shown(tx.conn, author.into())?,
-                author.starts_with("person:")
+    if matches!(purpose, Purpose::Change) && author != tx.ctx.actor.author()? {
+        let who = crate::brief_parts::author(
+            &shown(tx.conn, author.into())?,
+            author.starts_with("person:"),
+        );
+        // Somebody who came along with an import never writes here.
+        return Err(CoreError::Forbidden(if author.starts_with("person:") {
+            format!(
+                "{who} wrote this comment, so it can’t be edited here. Add your own comment instead."
             )
-        )));
+        } else {
+            format!("Only {who} can edit this comment. Add your own comment instead.")
+        }));
+    }
+    // A check was decided by these words.
+    if matches!(tx.ctx.actor, Actor::Crew(_))
+        && comment.column(tx.conn, "kind")?.as_str() != Some("comment")
+    {
+        return Err(CoreError::Forbidden(
+            "This is proof or a resolution. A reviewer may have relied on it. Add a comment to \
+             correct it."
+                .into(),
+        ));
     }
     let body = change.to.as_str().unwrap_or_default();
     at_most(WHOLE, body, "One text", ATTACH)?;
@@ -158,7 +192,24 @@ pub(crate) fn set_comment(
     if body.trim().is_empty() && comment.column(tx.conn, "attachment_id")?.is_null() {
         return Err(CoreError::Invalid("A comment can't be empty.".into()));
     }
-    if comment.set_column(tx, rule.event, change.field, "body", change.to.clone())? {
+    let before = comment.column(tx.conn, "body")?;
+    if !crate::things::same(&before, &change.to) {
+        // Taken back, it is as it was before that change.
+        let was = comment.column(tx.conn, "edited_at")?;
+        let at = match purpose {
+            Purpose::Change => json!(tx.now),
+            Purpose::TakeBack { event, .. } => {
+                let sql = "SELECT before ->> 'edited_at' FROM events WHERE id = ?1";
+                let at: Option<i64> = tx.conn.query_row(sql, [event], |r| r.get(0))?;
+                json!(at)
+            }
+        };
+        comment.store(tx, "body", &change.to)?;
+        comment.store(tx, "edited_at", &at)?;
+        let said = comment
+            .said()
+            .field(change.field, before, change.to.clone());
+        said.note("edited_at", was, at).save(tx, rule.event)?;
         search::refresh_comment(tx.conn, comment.id, body)?;
         let issue = comment.issue.unwrap_or_default();
         crate::named_in::comment(tx.conn, issue, comment.id, body, tx.now)?;

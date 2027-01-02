@@ -201,7 +201,7 @@ function Lines({
   const { onTrash: trash, snoozing: asleep } = leavingHere({ onTrash, snoozing }, useNoteTrashed(mine))
   const menu = useRowMenu({
     shown: rows, picked, known, off, line, returnTo, onOpen, onMove, onCopy, onCopyBrief, onCopyBranch,
-    onTrash: trash, snoozing: asleep, snoozeKey: chosen.size === 0, onPreview: looks && looking.panel.onGo,
+    onTrash: trash, snoozing: asleep, snoozeKey: true, onPreview: looks && looking.panel.onGo,
   })
   const { around, list } = useRows({
     groups: [{ id: 'mine', of: { by: 'nothing' }, rows }],
@@ -219,7 +219,8 @@ function Lines({
     },
   })
   const single = open?.on === undefined || open.on === null ? undefined : rows.find(({ id }) => id === open.on)
-  if (open && open.on !== null && !single) setOpen(null)
+  // Its row is gone, or all that were chosen. The menu doesn't come back with them.
+  if (open && (open.on === null ? picked.length === 0 : !single)) setOpen(null)
   const { onAction, ...listWithoutAction } = list
 
   return (
@@ -261,24 +262,22 @@ function Lines({
           rows={picked}
           {...{ known, onMove, onCopy, off, returnTo }}
           onTrash={trash}
+          snoozing={asleep}
           onNone={() => {
             choose(new Set())
           }}
           onGone={() => {
             focusBack()
           }}
-          open={open?.on === null && open.what !== 'snooze' ? open.what : null}
+          open={open?.on === null ? open.what : null}
           onOpen={(what) => {
             setOpen(what && { what, on: null })
           }}
         />
       </div>
       {menu.menu}
-      {open?.what === 'snooze' && single && asleep && (
-        <SnoozeRow row={single} anchor={line} {...{ known, off, returnTo }} snoozing={asleep}
-          onSnooze={(op) => { asleep.onSnooze(single.id, op) }}
-          onClose={() => { setOpen(null) }}
-        />
+      {open?.what === 'snooze' && asleep && single && (
+        <SnoozeRow rows={[single]} anchor={line} {...{ off, returnTo }} snoozing={asleep} onClose={() => { setOpen(null) }} />
       )}
       {open && open.what !== 'snooze' && single && (
         <ChangeMenu

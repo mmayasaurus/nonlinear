@@ -34,11 +34,12 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 67] = [
+const TOOLS: [&str; 68] = [
     "areas",
     "ask",
     "ask_answered",
     "ask_list",
+    "ask_withdraw",
     "automations",
     "brief",
     "canvas",
@@ -201,7 +202,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             _ => size += length,
         }
     }
-    assert!(size <= 13_500, "{size}");
+    assert!(size <= 13_800, "{size}");
     assert!(opinions <= 650, "{opinions}");
     assert!(rooms <= 900, "{rooms}");
     assert!(review <= 250, "{review}");

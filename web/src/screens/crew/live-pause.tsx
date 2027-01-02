@@ -22,10 +22,10 @@ export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: {
   useClosesWithItsData(true, onClose)
   const stopped = useStopped()
   return <PauseNew {...{ teams, projects, crew, start, onClose, returnTo }} accounts={answer?.accounts ?? []} isFixed={fixed}
-    saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow() ?? (stopped ? 'Everything is stopped. Choose Resume work in Crew first.' : undefined)}
+    saving={{ ...saving, refused: saving.refused ?? problem }} off={useNotNow()}
     onPause={(what, until) => {
       saving.send({ owner: { pause: { what, until } } }, (events) => {
-        undoing.changed('Paused new claims.', events ?? [], [])
+        undoing.changed(stopped ? 'New claims will be paused when you resume work.' : 'Paused new claims.', events ?? [], [])
         onClose()
       })
     }} />
@@ -34,12 +34,13 @@ export function LivePause({ start = 'all', fixed = false, onClose, returnTo }: {
 export function usePauses() {
   const { answer, problem } = useAnswer({ window: 'pauses' }, { parts: ['crew', 'projects', 'teams', 'trash'] })
   const undoing = useUndoing()
+  const stopped = useStopped()
   const saving = useSend(undoing.sent)
   const [id, setId] = useState(0)
   const resume = (one: PauseView) => {
     if (saving.isSaving) return
     const sent = saving.send({ owner: { go_on: { what: one.what } } }, (events) => {
-      undoing.changed(`Resumed new claims for ${one.name}.`, events ?? [], [])
+      undoing.changed(stopped ? `Removed the pause for ${one.name}. Everything is still stopped.` : `Resumed new claims for ${one.name}.`, events ?? [], [])
     })
     if (sent) setId(one.id)
   }

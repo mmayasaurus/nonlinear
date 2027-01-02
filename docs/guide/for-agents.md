@@ -102,6 +102,8 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
 - **Questions:** don't wait for the answer. Go on, or claim something else, which lets go of this
   issue. The end of a reply says once there is an answer. Read it with `non view ABC-12`, and
   claim the issue again if you let it go.
+- **A question that no longer matters:** `non ask withdraw 14`. Its issue is free again.
+- **A mistake in your comment:** `non comment --edit 14 ABC-12 "The right words"`.
 - **An answer in chat:** `non ask answered ABC-12 "Take the bell"`. The owner's words only.
 - **Your claim ends** when nothing is heard from you: no command and no changed file. That takes
   2 hours after your last command, or 30 minutes if `non run` started you or your hooks work

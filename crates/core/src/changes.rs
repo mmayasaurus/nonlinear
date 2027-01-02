@@ -134,9 +134,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "attachment.add" => (&[Part::Pages], Others::None),
         "link.add" | "import.page" | "claim.override" | "comment.add" | "handoff.add"
         | "issue.area" | "issue.description" | "issue.done_means" | "issue.starts_on"
-        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.order" | "issue.owners"
-        | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
-        | "issue.unrelate" | "pull.verdict" | "proof.add" => (&[], Others::None),
+        | "issue.due_on" | "issue.estimate" | "issue.flag" | "issue.next_for" | "issue.order"
+        | "issue.owners" | "issue.priority" | "issue.not_related" | "issue.relate"
+        | "issue.title" | "issue.unrelate" | "pull.verdict" | "proof.add" => (&[], Others::None),
         "issue.wait_pull" | "issue.release_pull" => (&[], Others::AtWork),
         "pull.change" | "pull.new" => (&[Part::Inbox], Others::AtWork),
         "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
@@ -251,10 +251,13 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // With somebody new there is a new name.
         "crew.add" => (&[Part::Crew, Part::Names], Others::None),
         "account.add" | "account.remove" | "account.rename" | "crew.account" | "crew.family"
-        | "crew.key" | "crew.portrait" | "crew.strengths" | "crew.teams" | "hooks.add"
-        | "hooks.take_away" | "session.clear" | "session.continue" | "session.end"
-        | "session.lapse" | "session.run" | "session.run_end" | "session.start"
-        | "session.take_over" => (&[Part::Crew], Others::None),
+        | "crew.key" | "crew.portrait" | "crew.strengths" | "hooks.add" | "hooks.take_away"
+        | "session.clear" | "session.continue" | "session.end" | "session.lapse"
+        | "session.run" | "session.run_end" | "session.start" | "session.take_over" => {
+            (&[Part::Crew], Others::None)
+        }
+        // Nothing waits for an agent that doesn't work in the issue's team.
+        "crew.teams" => (&[Part::Crew], Others::Named),
         // The name is also on what they lead, wrote and asked.
         "crew.rename" => (
             &[
@@ -278,7 +281,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "brain.put_back" | "brain.trash" => (&[Part::Brain, Part::Trash], Others::None),
         // What waits for the owner is counted with the inbox.
-        "ask.answer" | "ask.new" | "ask.reopen" | "ask.report" | "folder.name" => {
+        "ask.answer" | "ask.new" | "ask.reopen" | "ask.report" | "ask.withdraw" | "folder.name" => {
             (&[Part::Asks, Part::Inbox], Others::None)
         }
         "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
@@ -353,7 +356,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
                 // Somebody retired decides on no suggestions for a page any more.
                 Part::Pages,
             ],
-            Others::None,
+            Others::Named,
         ),
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
@@ -445,6 +448,9 @@ const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
             WHEN 'crew.rename' THEN after ->> 'crew'
+            WHEN 'crew.teams' THEN after ->> 'crew'
+            WHEN 'crew.retire' THEN after ->> 'crew'
+            WHEN 'crew.bring_back' THEN after ->> 'crew'
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'
@@ -734,6 +740,8 @@ impl Others {
                  UNION
                  SELECT issue_id FROM issue_owners
                  WHERE crew_id IN (SELECT value FROM json_each(?1))
+                 UNION
+                 SELECT id FROM issues WHERE next_for IN (SELECT value FROM json_each(?1))
                  UNION
                  SELECT issue_id FROM reactions WHERE taken_back_at IS NULL
                    AND author IN (SELECT 'crew:' || value FROM json_each(?1))

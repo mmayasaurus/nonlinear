@@ -506,8 +506,10 @@ function Over(props: Inside & { ask: AskView }) {
         <h1><Words>{questionOf(ask.question).asked}</Words></h1>
         {ask.answer !== null && (
           <div className="well">
-            <Small>You answered{at}</Small>
-            <p className="well-words"><Words>{`“${ask.answer}”`}</Words></p>
+            {ask.withdrawn_by === undefined ? <>
+              <Small>You answered{at}</Small>
+              <p className="well-words"><Words>{`“${ask.answer}”`}</Words></p>
+            </> : <Small>Closed{at} because the question was no longer needed</Small>}
           </div>
         )}
         <Unsent ask={ask} writing={writing} drop={drop} />

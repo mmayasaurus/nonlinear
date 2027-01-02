@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::sizes::at_once;
 use crate::store::SYSTEM;
+use crate::undo_rules::verdict_on;
 use crate::{Actor, CoreError, Ctx, MadeIssue, MadeNow, Ms, Store};
 
 /// How long the answer itself is kept. The request number stays for good.
@@ -66,12 +67,21 @@ impl Store {
 
     /// The event of this request, even on a retry or when another window has saved since.
     /// The item number in the answer is unrelated to its history number.
+    /// Of `end_claim` only if it can go back: that reserves an issue, or ends a claim.
     pub fn owner_event(&self, request: Uuid) -> Result<Option<i64>, CoreError> {
         self.read(|conn| {
-            Ok(conn.query_row(
-                "SELECT min(id) FROM events WHERE request_id=?1 AND actor='owner' AND step IS NOT NULL",
-                [request.to_string()], |row| row.get(0),
-            )?)
+            let (event, op): (Option<i64>, Option<String>) = conn.query_row(
+                "SELECT min(id), op FROM events
+                 WHERE request_id=?1 AND actor='owner' AND step IS NOT NULL",
+                [request.to_string()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            Ok(match event {
+                Some(event) if op.as_deref() == Some("end_claim") => {
+                    verdict_on(conn, event)?.is_ok().then_some(event)
+                }
+                event => event,
+            })
         })
     }
 

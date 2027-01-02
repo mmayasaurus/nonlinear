@@ -51,6 +51,9 @@ pub struct IssueRow {
     /// The owner first, then crew by name.
     pub owners: Vec<String>,
     pub claim: Option<ClaimView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub next_for: Option<crate::NextFor>,
     /// Why it needs a look, in the order of `Flag`.
     pub flags: Vec<Flag>,
     /// How many lines of "done means" are met, and how many there are.

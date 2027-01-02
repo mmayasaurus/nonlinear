@@ -11,7 +11,8 @@ import { scaleOf } from '../estimates/scale.ts'
 import { ChangeMenu, rowChanges } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
-import type { Changing } from './rows.ts'
+import { SnoozeRow, toSnooze, type Snoozing } from '../yours/snoozed-row.tsx'
+import type { RowKey } from './rows.ts'
 import { claimsOf, TrashQuestion } from './trash-question.tsx'
 import type { Known } from './view.ts'
 import { Face, issues, listed, whoName } from './words.tsx'
@@ -25,14 +26,15 @@ interface SeveralProps {
   /** Opens the question to which team. All of them go, or none. */
   onMove?: ((ids: string[]) => void) | undefined
   onCopy?: ((ids: string[]) => void) | undefined
+  snoozing?: Snoozing | undefined
   onNone: () => void
   /** The bar goes, and it has the focus. */
   onGone: () => void
   /** Where the focus goes after something that opened here, if the bar is gone by then. */
   returnTo: ReturnTo
   /** Which menu a key has opened. */
-  open: Changing | null
-  onOpen: (what: Changing | null) => void
+  open: RowKey | null
+  onOpen: (what: RowKey | null) => void
   off?: string | undefined
 }
 
@@ -42,7 +44,7 @@ export function SeveralBar(props: SeveralProps) {
   return props.rows.length > 0 && <Bar {...props} />
 }
 
-function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
+function Bar({ rows, known, onTrash, onMove, onCopy, snoozing, onNone, onGone, returnTo, open, onOpen, off }: SeveralProps) {
   const change = useAsked()
   const box = useRef<HTMLDivElement>(null)
   /** A question about all of them hangs on this. */
@@ -55,11 +57,13 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
       if (current?.contains(document.activeElement)) leave()
     }
   }, [])
+  const closeIt = () => { onOpen(null) }
   const [isAsking, setIsAsking] = useState(false)
   const trash = useRef<HTMLSpanElement>(null)
   const ids = rows.map(({ id }) => id)
   const claims = claimsOf(rows)
   const [first, ...others] = claims
+  const awake = snoozing ? toSnooze(rows, snoozing) : []
   const putsFlagOn = toFlagged(rows, true).length > 0
   return (
     <div
@@ -147,6 +151,11 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
                 Move to another team…
               </MenuItem>
             )}
+            {awake.length > 0 && (awake.every((id) => snoozing?.of.has(id)) ? (
+              <MenuItem icon="moon" off={off} onAction={() => { snoozing?.onWake(awake) }}>Unsnooze</MenuItem>
+            ) : (
+              <MenuItem icon="moon" off={off} right={<Keys press={['H']} silent />} onAction={() => { onOpen('snooze') }}>Snooze…</MenuItem>
+            ))}
             <MenuItem
               icon="flag"
               off={off}
@@ -173,17 +182,16 @@ function Bar({ rows, known, onTrash, onMove, onCopy, onNone, onGone, returnTo, o
           </Button>
         </div>
       </Toolbar>
+      {open === 'snooze' && snoozing && <SnoozeRow {...{ rows, snoozing, off, returnTo }} anchor={bar} onClose={closeIt} />}
       {/* The button can't open it now. A key does, and each line says why nothing can be
           changed, as on a single row. */}
-      {open && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on' || open === 'estimate') && (
+      {open && open !== 'snooze' && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on' || open === 'estimate') && (
         <ChangeMenu
           what={open}
           {...{ rows, known, off, returnTo }}
           anchor={bar}
           isOpen
-          onOpenChange={() => {
-            onOpen(null)
-          }}
+          onOpenChange={closeIt}
         />
       )}
       {onTrash && (

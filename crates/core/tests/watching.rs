@@ -777,7 +777,7 @@ fn a_run_that_has_ended_is_no_second_one_in_a_worktree() {
     assert!(held(&b, &id) && !held(&b, &left));
 }
 
-/// So the owner can't give it something that nobody would work on.
+/// What the owner gives it then waits, and it has it as soon as it is there again.
 #[test]
 fn an_agent_whose_run_has_ended_isnt_on_shift() {
     let b = Bench::quick();
@@ -794,12 +794,11 @@ fn an_agent_whose_run_has_ended_isnt_on_shift() {
         .unwrap();
     let tree = folder(&b, "a");
     assert!(says(&b, a.crew, &tree, ("run-1", None), Report::Ended));
-    let Err(CoreError::Invalid(why)) = give() else {
-        panic!("nobody is there to take it");
-    };
-    assert!(why.contains("isn't on shift"), "{why}");
-    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
     give().unwrap();
+    assert!(b.shown(&id).is_none());
+    assert!(b.store.view_issue(&id).unwrap().next_for.is_some());
+    assert!(says(&b, a.crew, &tree, ("run-2", None), START));
+    assert!(b.shown(&id).is_some());
 }
 
 /// Waking gives every claim a whole limit again. For a run that has ended that is the

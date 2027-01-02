@@ -24,6 +24,8 @@ struct News {
     name: String,
     /// The question is open again. Otherwise it has an answer.
     reopened: bool,
+    /// The owner, or another shift of this agent, said that it isn't needed any more.
+    withdrawn: bool,
 }
 
 impl Store {
@@ -844,7 +846,8 @@ fn of_claims(
     };
     let there = "i.trashed_at IS NULL AND t.trashed_at IS NULL";
     let mut statement = conn.prepare(&format!(
-        "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside, {CLAIM_SHIFT}
+        "SELECT claims.id, t.prefix || '-' || i.number, i.title, i.outside,
+             claims.kind = 'check' AS checks, {CLAIM_SHIFT}
          FROM claims JOIN {SHIFTS} s ON s.id = claims.session_id
          JOIN issues i ON i.id = claims.issue_id JOIN teams t ON t.id = i.team_id
          WHERE claims.crew_id = ?1 AND claims.ended_at IS NULL AND claims.given <> 1 AND {there}
@@ -856,10 +859,14 @@ fn of_claims(
             continue;
         }
         let (name, title): (String, String) = (row.get(1)?, row.get(2)?);
-        let says = format!(
-            "The owner gave you {name}. Run `non brief {name}`, then work on it. Its title:\n{}",
-            quoted_from(&title, row.get(3)?)
-        );
+        let what = if row.get("checks")? {
+            format!(
+                "The owner assigned you to review {name}. Run `non brief {name}`, then review the issue."
+            )
+        } else {
+            format!("The owner gave you {name}. Run `non brief {name}`, then work on it.")
+        };
+        let says = format!("{what} Its title:\n{}", quoted_from(&title, row.get(3)?));
         let mut one = news(row.get(0)?, name, says);
         one.about.given = true;
         all.push(one);
@@ -1024,6 +1031,7 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
     let mut statement = conn.prepare(&format!(
         "SELECT one.id, iif(one.closed_at IS NULL, one.reopened_at, one.answered_at),
              t.prefix || '-' || i.number, one.closed_at IS NULL, one.reporter,
+             (SELECT withdrawn_by IS NOT NULL FROM asks WHERE id = one.id) AS withdrawn,
              s.shift, s.folder, s.worktree, s.run, s.program
          FROM (
              SELECT id, issue_id, crew_id, session_id, closed_at, reopened_at, answered_at, 0 AS reporter
@@ -1061,6 +1069,7 @@ fn news(conn: &Connection, crew: i64, recipient: &Recipient) -> Result<Vec<News>
             },
             name: r.get(2)?,
             reopened: r.get(3)?,
+            withdrawn: r.get("withdrawn")?,
         });
         if news.len() == NEWS {
             break;
@@ -1144,9 +1153,10 @@ fn unheard(
 
 /// The news as one line: answers first, each issue named once.
 fn line(news: &[News]) -> String {
-    let names = |reopened: bool| {
+    let names = |reopened: bool, withdrawn: bool| {
         let mut names: Vec<&str> = Vec::new();
-        for one in news.iter().filter(|one| one.reopened == reopened) {
+        let its = |one: &&News| one.reopened == reopened && one.withdrawn == withdrawn;
+        for one in news.iter().filter(its) {
             if !names.contains(&one.name.as_str()) {
                 names.push(&one.name);
             }
@@ -1154,12 +1164,23 @@ fn line(news: &[News]) -> String {
         names
     };
     let mut parts = Vec::new();
-    let (answered, reopened) = (names(false), names(true));
+    let (answered, reopened) = (names(false, false), names(true, false));
     if !answered.is_empty() {
         parts.push(format!(
             "Answered: {}. {}",
             answered.join(", "),
             run(&answered)
+        ));
+    }
+    let withdrawn = names(false, true);
+    if !withdrawn.is_empty() {
+        let (questions, were, they) = match news.iter().filter(|one| one.withdrawn).count() {
+            1 => ("question", "was", "it's"),
+            _ => ("questions", "were", "they're"),
+        };
+        parts.push(format!(
+            "Your {questions} about {} {were} closed without an answer because {they} no longer needed.",
+            withdrawn.join(", ")
         ));
     }
     if !reopened.is_empty() {

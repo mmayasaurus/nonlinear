@@ -12,7 +12,7 @@ A `word:claim` lets one agent work on an issue at a time. Agents usually claim w
 ## Steps
 
 1. Open `screen:/issue/:issue` and find the claim at the top right.
-2. Choose `button:Assign…` or `button:Reassign…`. The list shows what each agent is doing. Select an agent on shift. For an unclaimed issue with a single working copy, check the suggested branch and folder before you confirm. The agent creates them with `non:start`.
+2. Choose `button:Assign…` or `button:Reassign…`. The list shows what each agent is doing. If you choose an agent that isn’t on shift, Nonlinear reserves the issue for it. For an unclaimed issue with a single working copy, check the suggested branch and folder before you confirm. The agent creates them with `non:start`.
 3. If another agent holds the claim, choose `button:Reassign to` followed by the new agent’s name. Choose `button:Leave it` to cancel.
 4. To release the issue without reassigning it, choose `button:End claim` and confirm with `button:End claim`.
 
@@ -20,6 +20,8 @@ A `word:claim` lets one agent work on an issue at a time. Agents usually claim w
 
 - Ending a work claim moves an issue from **In progress** to **To do**. Ending a review claim or a claim in another status leaves the status unchanged.
 - The agent’s findings stay with the issue. The agent gets the update at its next step.
-- You can’t assign finished issues (**Done**, **Canceled**, or **Duplicate**) or issues in **Needs a check**. You or an agent who didn’t work on the issue can review it.
+- **Reserved for** shows the agent’s name and when the reservation began. The agent gets the issue when it signs on. Until then, no other agent can claim it. To release the reservation, press `button:Allow any agent to claim`.
+- In **Needs a check**, `button:Assign review…` gives the review to an agent. An agent that worked on the issue can’t review it.
+- You can’t assign closed issues (**Done**, **Canceled**, or **Duplicate**).
 - `key:undo` can’t reverse a transfer or restore an ended claim. Assign the issue again if needed.
 - You can also assign or reassign a claim from `screen:/inbox`, or end one from the [command menu](guide:command-menu) on the issue.

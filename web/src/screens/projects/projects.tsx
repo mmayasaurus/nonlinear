@@ -18,6 +18,7 @@ import type { PlannedProject } from '../../wire/PlannedProject.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
 import { marksIn } from '../issues/search.ts'
+import { OWNER, whoName } from '../issues/words.tsx'
 import { Quiet, Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { HealthWord, Progress } from '../planning/pieces.tsx'
@@ -132,7 +133,7 @@ function projectRow(project: ProjectView, { teams, planned, crew, today, search,
   const done = !plan ? (problem ? 'Unavailable' : 'Counting…') : plan.all === 0 ? 'No issues' : `${number(plan.done)} of ${number(plan.all)}`
   const said = [
     name, teamName, stateName(state), plan?.said && healthName(plan.said.health),
-    plan?.all ? `Issues done, ${done}` : done, priorityName(priority), lead && `Lead ${lead}`,
+    plan?.all ? `Issues done, ${done}` : done, priorityName(priority), lead && `Lead ${whoName(lead)}`,
     start && `Start ${start}`, end && `End ${end}`,
   ].filter(Boolean).join(', ')
   return <GridListItem key={id} id={String(id)} textValue={said} className="issue-row projects-columns" data-project-id={id}>
@@ -147,7 +148,8 @@ function projectRow(project: ProjectView, { teams, planned, crew, today, search,
     <span className="projects-priority" title={priorityName(priority)}><PriorityMark level={priority} /></span>
     <span className="projects-lead">{lead && <>
       {person && <Portrait name={lead} face={person.portrait} size={20} />}
-      <Title lines={1}>{lead}</Title>
+      {lead === OWNER && <Portrait name={whoName(OWNER)} owner size={20} />}
+      <Title lines={1}>{whoName(lead)}</Title>
     </>}</span>
     <span className="projects-start">{start && <><span>Start </span>{start}</>}</span>
     <span className="projects-end">{end && <><span>End </span>{end}</>}</span>

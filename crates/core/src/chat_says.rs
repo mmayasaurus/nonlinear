@@ -1035,6 +1035,7 @@ pub(crate) fn said_before(
                 reopened_at: None,
                 folder: None,
                 closed_itself: false,
+                withdrawn_by: None,
             })
         } else {
             None

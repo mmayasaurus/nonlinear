@@ -289,11 +289,15 @@ impl Store {
                     Err(claimed(tx, &claim, &issue.name))
                 };
             }
+            crate::next_for::check(tx.conn, crew, &issue)?;
+            let kept = crate::next_for::of(tx.conn, issue.id)?.is_some();
             crate::resting::check_new(tx, crew, session)?;
             crate::pause::check(tx, crew, session, &issue)?;
             // A number chosen by the agent is subject to the same hold as next.
-            // The owner gives work directly in end_claim, and a repeat returned above.
+            // The owner gives work directly in end_claim, and a repeat returned above. What the
+            // owner keeps for this agent is given, too.
             if !needs_check
+                && !kept
                 && let Some(waiting) =
                     crate::waits_for_me::held_back(tx.conn, issue.id, crew, limit)?
             {
@@ -326,7 +330,7 @@ impl Store {
                     json!({ "blocked_by": blocked_by }),
                 )?;
             }
-            let claim = start(tx, issue.id, session, needs_check)?;
+            let claim = start(tx, issue.id, session, needs_check, false)?;
             // Before the reply, so that what is let go isn't named as overlapping.
             let let_go = let_go_waiting(tx, crew, issue.id, &others)?;
             reply(claim, needs_check, false, let_go)
@@ -353,8 +357,9 @@ impl Store {
         })
     }
 
-    /// Ends the claim on an issue, or gives the issue to the crew member `move_to`. Owner
-    /// only.
+    /// Ends the claim on an issue, or gives the issue to the crew member `move_to`: to work on
+    /// it, or to check it if that is what it needs. Owner only. If that one isn't on shift, the
+    /// issue waits for it. Without `move_to`, an issue that waits for somebody is free again.
     ///
     /// `had` is who had the issue when it was shown to the owner. If somebody else has it by
     /// now, or the same agent with a later claim, nothing happens, and the refusal says who
@@ -377,6 +382,12 @@ impl Store {
             let issue = find_to_change(tx, id)?;
             let claim = holder(tx.conn, issue.id)?;
             let Some(crew) = move_to else {
+                if claim.is_none()
+                    && had.is_none()
+                    && crate::next_for::of(tx.conn, issue.id)?.is_some()
+                {
+                    return crate::next_for::keep(tx, issue.id, None);
+                }
                 let claim = claim.ok_or_else(|| {
                     CoreError::Invalid(format!(
                         "{} is unclaimed. There’s no claim to end.",
@@ -392,13 +403,18 @@ impl Store {
             if let Some(claim) = &claim {
                 was_shown(tx.conn, claim, had)?;
             }
-            can_be_worked_on(tx, &issue)?;
-            let session = ready_to_take(tx, crew, &issue)?;
+            let needs_check = can_be_given(tx, crew, &issue)?;
+            let Some(session) = on_shift(tx, crew)? else {
+                if let Some(claim) = claim {
+                    end(tx, &claim, Ending::Owner, None)?;
+                }
+                return crate::next_for::keep(tx, issue.id, Some(crew));
+            };
             crate::resting::check_new(tx, crew, &session)?;
             if let Some(claim) = claim {
                 end(tx, &claim, Ending::Moved, None)?;
             }
-            start(tx, issue.id, &session, false)?;
+            start(tx, issue.id, &session, needs_check, true)?;
             Ok(())
         })
     }
@@ -1457,8 +1473,15 @@ pub(crate) fn note_place(tx: &Tx, session: &str, issue: Option<i64>) -> Result<(
 
 /// Gives an issue nobody has to a live session, with a whole limit from now. A
 /// claim to work on it moves it to in progress if it was earlier. Gives back the
-/// claim's number.
-fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreError> {
+/// claim's number. `given`: the owner gave it, so its agent has to hear of a claim that it
+/// didn't take itself.
+pub(crate) fn start(
+    tx: &Tx,
+    issue: i64,
+    session: &str,
+    check: bool,
+    given: bool,
+) -> Result<i64, CoreError> {
     if tx.work_stopped() {
         if tx.ctx.actor == Actor::Owner {
             return Err(CoreError::Invalid(
@@ -1468,8 +1491,8 @@ fn start(tx: &Tx, issue: i64, session: &str, check: bool) -> Result<i64, CoreErr
         return Err(crate::stop_all::held());
     }
     let expires = tx.now + limit_of(tx, session)?;
-    // Its agent has to hear of a claim that it didn't take itself.
-    let given = (tx.ctx.actor == Actor::Owner).then_some(0);
+    let given = given.then_some(0);
+    crate::next_for::is_taken(tx, issue)?;
     // `last_heard` is the session's own: the owner may be the one doing this.
     let (claim, crew): (i64, i64) = tx.conn.query_row(
         "INSERT INTO claims(issue_id, kind, crew_id, session_id, started_at, last_heard,
@@ -2366,8 +2389,21 @@ fn can_be_worked_on(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The session in which a crew member could take an issue right now.
-fn ready_to_take(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError> {
+/// Refuses to give a crew member this issue if it can't have it as it is now, on shift or not.
+/// Says whether it would be for a check.
+pub(crate) fn can_be_given(tx: &Tx, crew: i64, issue: &Found) -> Result<bool, CoreError> {
+    let needs_check = status_kind(tx.conn, issue.id)? == NEEDS_CHECK;
+    let name = may_be_given(tx, crew, issue)?;
+    if needs_check {
+        crate::proof::may_be_given_check(tx.conn, tx.now, crew, &name, issue)?;
+    } else {
+        can_be_worked_on(tx, issue)?;
+    }
+    Ok(needs_check)
+}
+
+/// The name of a crew member that works in the team of this issue.
+fn may_be_given(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError> {
     let name: String = tx
         .conn
         .query_row(
@@ -2384,19 +2420,19 @@ fn ready_to_take(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError>
             issue.name
         )));
     }
-    tx.conn
+    Ok(name)
+}
+
+/// The session in which a crew member could take an issue right now.
+pub(crate) fn on_shift(tx: &Tx, crew: i64) -> Result<Option<String>, CoreError> {
+    Ok(tx
+        .conn
         .query_row(
             &format!("SELECT id FROM sessions WHERE crew_id = :crew AND {ON_SHIFT}"),
             named_params! { ":crew": crew, ":now": tx.now },
             |r| r.get(0),
         )
-        .optional()?
-        .ok_or_else(|| {
-            CoreError::Invalid(format!(
-                "\"{name}\" isn't on shift, so {} can't go there now.",
-                issue.name
-            ))
-        })
+        .optional()?)
 }
 
 /// Someone else has the issue.

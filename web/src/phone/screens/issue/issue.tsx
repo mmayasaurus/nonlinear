@@ -305,7 +305,7 @@ function Entry({ one, crew, around, proof, onFetch, onOpen }: { one: Happened; c
         <div className="left">
           {answer === null
             ? <Goes><Leads href={around.to.thing(`ask-${String(id)}`)} className="say say-strong">Answer it</Leads></Goes>
-            : <p><strong>You:</strong> <Words>{answer}</Words></p>}
+            : one.ask.withdrawn_by === undefined ? <p><strong>You:</strong> <Words>{answer}</Words></p> : <p>Closed because the question was no longer needed</p>}
         </div>
       </>
     ))

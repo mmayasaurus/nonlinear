@@ -112,7 +112,7 @@ export function FolderAsk(props: FolderAskProps) {
               else setAgain(askKey(ask))
             }}
           >
-            {isAgain ? 'Leave it as it is' : folder.counts === null ? 'Answer' : 'Change answer'}
+            {isAgain ? 'Cancel' : folder.counts === null ? 'Answer' : 'Change answer'}
           </Button>
           {foldersHref !== undefined && <Button icon="folder" href={foldersHref}>All folders</Button>}
         </div>

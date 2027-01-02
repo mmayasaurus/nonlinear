@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { useClock, when } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -7,11 +7,9 @@ import { DayPick } from '../../parts/day-pick.tsx'
 import { restKeys, useGoesAway, type Anchor, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { Menu, MenuItem, MenuRule } from '../../parts/menu.tsx'
-import { Ask } from '../../parts/popup.tsx'
 import { toast } from '../../parts/toast.tsx'
-import type { Had } from '../../wire/Had.ts'
 import type { Ms, Snoozed, SnoozeOp } from './made-of.ts'
-import { asked, backOn, isPast, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
+import { backOn, isPast, snoozeChoices, untilWords, zoneNow } from './snooze-times.ts'
 import './snooze.css'
 
 /** `until when`, as the clock has it now. */
@@ -20,10 +18,8 @@ export function useUntil(until: Ms | null, form: 'long' | 'short'): string {
 }
 
 interface SnoozeAtProps {
-  /** Its number, such as TST-14. */
+  /** Its number, such as TST-14, or how many they are. A claim goes on: this only hides them from the owner. */
   id: string
-  /** Who has it. Before their claim ends, that is asked. */
-  claim: (Had & { face: ReactNode }) | null
   /** What was pressed, or the line of a list. */
   anchor: Anchor
   isOpen: boolean
@@ -36,7 +32,7 @@ interface SnoozeAtProps {
   side?: 'bottom end' | 'left top' | 'top start'
 }
 
-type Step = { is: 'when' } | { is: 'day' } | { is: 'claim'; until: Ms | null; had: Had }
+type Step = 'when' | 'day'
 
 /** Until when an issue is put away: the quick choices, any day, or no date. All of it hangs on what
     opened it, one thing after the other. */
@@ -45,14 +41,13 @@ export function SnoozeAt({ isOpen, off, ...props }: SnoozeAtProps) {
   return isOpen ? <Steps {...props} isOff={off !== undefined} /> : null
 }
 
-function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, returnTo, side = 'bottom end' }: Omit<SnoozeAtProps, 'isOpen' | 'off'> & { isOff: boolean }) {
-  const [step, setStep] = useState<Step>({ is: 'when' })
+function Steps({ id, isFinished, isOff, anchor, onClose, onSnooze, returnTo, side = 'bottom end' }: Omit<SnoozeAtProps, 'isOpen' | 'off'> & { isOff: boolean }) {
+  const [step, setStep] = useState<Step>('when')
   // What each line says is worked out once: "Later today" mustn't go from under the pointer.
   const [choices] = useState(() => snoozeChoices(clockNow(), zoneNow()))
-  // It was asked about one claim. If somebody else has the issue by now, or nobody, or the same agent
-  // anew, the question goes: a press would end another claim, or none. All of it goes if somebody finished it, or
-  // if the server is away. Whoever opened it hears that, or it would come back by itself later.
-  const isOver = isFinished || isOff || (step.is === 'claim' && (step.had.crew !== claim?.crew || step.had.since !== claim.since))
+  // All of it goes if somebody finished the issue, or if the server is away. Whoever opened it hears
+  // that, or it would come back by itself later.
+  const isOver = isFinished || isOff
   useLayoutEffect(() => {
     if (!isOver) return
     restKeys()
@@ -72,47 +67,10 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
     onClose()
   }
   const pick = (until: Ms | null) => {
-    if (claim) setStep({ is: 'claim', until, had: { crew: claim.crew, since: claim.since } })
-    else send({ until, end_claim: null })
+    send({ until })
   }
   const hung = { anchor, returnTo }
-  if (step.is === 'claim') {
-    const { had, until } = step
-    const { crew } = had
-    return (
-      <Ask
-        title={asked(id, until, clockNow())}
-        about={null}
-        anchor={anchor}
-        {...(returnTo && { returnTo })}
-        isOpen={!isOver}
-        onClose={onClose}
-        side={side}
-        width={344}
-        answers={
-          <>
-            <Button
-              look="primary"
-              onPress={() => {
-                send({ until, end_claim: had })
-              }}
-            >
-              End claim and snooze
-            </Button>
-            <Button onPress={onClose}>Cancel</Button>
-          </>
-        }
-      >
-        <span className="snooze-who">
-          {claim?.face}
-          <span>
-            <strong>{crew} claimed this issue.</strong> The claim ends. The agent’s findings stay with the issue. {crew} is told at its next step.
-          </span>
-        </span>
-      </Ask>
-    )
-  }
-  if (step.is === 'day') {
+  if (step === 'day') {
     return (
       <DayPick
         label={`Snooze ${id} until`}
@@ -121,7 +79,6 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
         side={side}
         isOpen={!isOver}
         onOpenChange={(open) => {
-          // A day that was picked can lead to the question, and then this goes on.
           if (!open && !isPicked.current) onClose()
         }}
         onChange={(day) => {
@@ -170,7 +127,7 @@ function Steps({ id, claim, isFinished, isOff, anchor, onClose, onSnooze, return
       <MenuItem
         onAction={() => {
           isPicked.current = true
-          setStep({ is: 'day' })
+          setStep('day')
         }}
       >
         Pick a day…

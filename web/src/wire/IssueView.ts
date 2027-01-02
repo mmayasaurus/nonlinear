@@ -10,6 +10,7 @@ import type { Handoff } from "./Handoff.ts";
 import type { Link } from "./Link.ts";
 import type { MilestoneName } from "./MilestoneName.ts";
 import type { NamedIn } from "./NamedIn.ts";
+import type { NextFor } from "./NextFor.ts";
 import type { PullView } from "./PullView.ts";
 import type { Reaction } from "./Reaction.ts";
 
@@ -62,6 +63,10 @@ milestone?: MilestoneName,
  * The parent issue's ID.
  */
 parent: string | null, labels: Array<string>, claim: ClaimView | null, 
+/**
+ * The agent that it waits for, as long as nobody has it.
+ */
+next_for?: NextFor, 
 /**
  * It is in review and nobody has it.
  */

@@ -802,6 +802,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Ask(_)
             | Op::AskList
             | Op::AskAnswered { .. }
+            | Op::AskNotNeeded { .. }
             | Op::Stuck { .. }
             | Op::Submit { .. }
             | Op::Automations { .. }
@@ -1087,6 +1088,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::AsText { .. }
                 | WindowOp::InSettings { .. }
                 | WindowOp::Limits
+                | WindowOp::RefreshLimits
                 | WindowOp::Tokens { .. }
                 | WindowOp::SessionFolders
                 | WindowOp::CountTokens { .. }
@@ -4552,7 +4554,6 @@ async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_con
     s.call(&agent, json!({"claim":{"id":issue}})).await.ok();
     let all = nonlinear_wire::PauseWhat::All;
     s.store.pause(&owner_ctx(), &all, None).unwrap();
-    let before = s.store.pauses().unwrap();
     let chat = begin(&s, &page).await;
     s.store.chat_rename(&owner_ctx(), chat, "Notes").unwrap();
     fake.prepare(vec![Heard::Words("part".into())]);
@@ -4567,7 +4568,11 @@ async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_con
     s.call(&s.owner(), stop_all(false)).await.refused(403);
     assert!(!s.store.work_stopped());
     s.call(&page, stop_all(true)).await.ok();
-    assert!(s.store.go_on(&owner_ctx(), &all).is_err());
+    // A pause can change meanwhile, and nothing starts through that.
+    s.store.go_on(&owner_ctx(), &all).unwrap();
+    assert!(s.store.work_stopped());
+    s.store.pause(&owner_ctx(), &all, None).unwrap();
+    let before = s.store.pauses().unwrap();
     fake.reply(chat, Heard::TurnEnded);
     until(|| !fake.ended().is_empty()).await;
     assert_eq!(fake.sent().len(), 1);

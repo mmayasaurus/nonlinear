@@ -586,10 +586,9 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         &[("owner", "issue.own", "", "Checked: No")],
     );
     let op = Snooze {
-        id: waits.clone(),
+        ids: vec![waits.clone()],
         until: Some(b.store.now() + 1000),
         wake: false,
-        end_claim: None,
     };
     says(
         &|| drop(b.store.snooze(&owner(), op.clone()).unwrap()),

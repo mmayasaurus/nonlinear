@@ -23,6 +23,7 @@ export interface AnswerOnItsWay {
 /** The answer to this question that is on its way: for `onItsWay` of a `Question`. */
 export function answerOnItsWay(unsaved: readonly UnsavedOp[], ask: number): AnswerOnItsWay | undefined {
   for (const op of going(unsaved)) {
+    if (typeof op === 'object' && 'ask_not_needed' in op && op.ask_not_needed.ask === ask) return { answer: 'No longer needed' }
     if (typeof op === 'string' || !('owner' in op) || typeof op.owner === 'string') continue
     if ('answer' in op.owner && op.owner.answer.ask === ask) return { answer: op.owner.answer.answer }
     if ('reject_report' in op.owner && op.owner.reject_report.ask === ask) return { answer: null }

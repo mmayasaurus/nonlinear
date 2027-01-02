@@ -184,8 +184,8 @@ pub use usage::{
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,
     DoneMeans, FileView, Handoff, HeldForOwner, HeldIssue, Hit, IssueView, Link, Me, NamedIn, Next,
-    NextItem, NextKind, Notice, NoticeAsk, NoticeMove, NoticeNews, Outcome, Overlap, ProjectLine,
-    Reported, Role, STATUSES, Shift, Snapshot, VersionView, WebLink, status_word,
+    NextFor, NextItem, NextKind, Notice, NoticeAsk, NoticeMove, NoticeNews, Outcome, Overlap,
+    ProjectLine, Reported, Role, STATUSES, Shift, Snapshot, VersionView, WebLink, status_word,
 };
 pub use walk::{
     Ask, AskForm, Away, Chapter, CheckSaid, Fail, Go, MacPane, Step, StepCheck, Walk, named_there,

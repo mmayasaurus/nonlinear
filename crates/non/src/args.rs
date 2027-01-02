@@ -724,11 +724,15 @@ Example:
     },
     /// Add a comment to an issue
     #[command(after_help = AFTER_ID.to_owned()
-        + "Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
+        + "To correct your own comment, give its number:\n  non comment --edit 14 ABC-12 TEXT\n\n\
+           Example:\n  non comment ABC-12 \"The crash only happens after a restart\"")]
     Comment {
         /// Flag text from outside the crew
         #[arg(long)]
         outside: bool,
+        /// Number of your own comment to edit
+        #[arg(long, value_name = "NUMBER", conflicts_with = "outside")]
+        edit: Option<i64>,
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
@@ -863,7 +867,7 @@ Example:
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true,
         override_usage = "non ask [OPTIONS] <ID> <QUESTION>...\n       non ask list\n       \
-                          non ask answered <ID-OR-NUMBER> [ANSWER]...",
+                          non ask answered <ID-OR-NUMBER> [ANSWER]...\n       non ask withdraw <NUMBER>",
         after_help = IN_QUOTES.to_owned()
             + EXPLAINED
             + "Example:\n  non ask ABC-12 \"Which sound?\" --choice Bell --choice Drum \
@@ -1591,6 +1595,13 @@ pub(crate) enum Asks {
         /// The owner's words
         #[arg(value_name = "ANSWER")]
         answer: Vec<String>,
+    },
+    /// Withdraw a question you no longer need answered
+    #[command(after_help = "Example:\n  non ask withdraw 14")]
+    Withdraw {
+        /// Question number
+        #[arg(value_name = "NUMBER")]
+        ask: i64,
     },
 }
 
