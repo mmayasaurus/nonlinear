@@ -914,6 +914,7 @@ fn empty(
                 [format!("chat-context.long.at.{scope}.{id}")],
             )?;
             if kind == TrashKind::Chat {
+                crate::chat_points::take_out(tx.conn, id)?;
                 tx.conn.execute(
                     "DELETE FROM prefs WHERE key=?1",
                     [format!("chat-context.agent.{id}")],
