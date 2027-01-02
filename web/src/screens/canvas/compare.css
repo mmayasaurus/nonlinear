@@ -24,6 +24,8 @@
 
     > .canvas-stage {
       border-top: 0;
+      /* Nothing is placed here, so no dots: names and times stand on the plain ground. */
+      background: var(--well);
     }
   }
   .canvas-pair {
