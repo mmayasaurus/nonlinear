@@ -561,7 +561,9 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | guide/4 | Read how a screen works right beside it | |
 | guide/6 | Write an article for every screen, and notice when one gets old | guide/2, 1b/18b |
 | guide/7 | The guide on the phone | 2/10, guide/2 |
+| guide/8b | Agents look Nonlinear up in the guide instead of guessing | guide/2 |
 | guide/9 | | finding/5 to 7 |
+| guide/9b | A chat points at what would help right now, if you want | guide/8b, 13/1b |
 | guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9 |
 | watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
 | watching/1b | Try out which engine can show pages to an agent | nothing |
@@ -8065,16 +8067,36 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Its pictures are made from the app itself, light and dark.
 - Done: All other tests that the plan names for this task pass, too.
 
+### guide/8b
+
+- For: The owner can ask any agent how something in Nonlinear works and gets an answer that is true.
+- Done: `non guide` and the tool `guide` find articles by words, also while Nonlinear is stopped.
+- Done: If nothing fits, it says so and names what is closest.
+- Done: Every agent is told in one line that the guide is there, and a brief never has the guide itself.
+- Done: A chat whose model has no tools gets up to two articles that fit, and it shows that they were added.
+- Done: A link to an article or a setting in an answer opens that very place, and a made-up one stays plain text.
+- Done: An article says what Nonlinear can't do yet.
+- Done: All other tests that the plan names for this task pass, too.
+
 ### guide/9
 
 - For: People and agents find how Nonlinear works by the same search with which they find everything else.
-- Done: `non guide` answers also while Nonlinear is stopped.
-- Done: If nothing fits, it says so and names what is closest.
-- Done: The search shows articles as its last group, and a brief never has any.
+- Done: The search shows articles as its last group.
 - Done: "Ask the guide" uses nothing before the press, and says first who answers and what that uses.
 - Done: A sentence of the answer that names no article isn't shown.
 - Done: A press on a sentence's number opens its article.
 - Done: Switched off, there is no box to ask in and nothing is called.
+- Done: All other tests that the plan names for this task pass, too.
+
+### guide/9b
+
+- For: The owner hears of a feature at the moment when it would help.
+- Done: Above the text field of a chat stands one tip at most, after a message that was sent and never while somebody writes.
+- Done: It goes by rules on this Mac. No model is asked and nothing is sent.
+- Done: "Show setting" opens that very setting, and "Learn more" the article beside the chat.
+- Done: A closed tip doesn't come back until the owner asks for closed tips again.
+- Done: No tip is about something that is in use already, costs money or gives agents more rights.
+- Done: "Tips" can be switched off in Settings > Chats and memory, for all chats or for one.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### guide/10
