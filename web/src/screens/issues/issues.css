@@ -283,9 +283,10 @@
     }
   }
 
-  /* Keep the full description for a reader, even in a board column. */
+  /* In a narrow row only the mark says how it stands. A reader still gets the words. A card has
+     room for them on a line of their own. */
   @container issues (width < 800px) {
-    .issue-pull-words, .issue-pull .pull-verdict {
+    .issue-row .issue-pull .issue-pull-words {
       position: absolute;
       width: 1px;
       height: 1px;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Picker } from '../../parts/picker.tsx'
 import { useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import { agentsForNote } from '../code/use-notes.tsx'
@@ -77,6 +77,8 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
   const status = stale ? undefined : pull.status
   const reasons = status?.reasons.map(reasonForDisplay).filter((reason) => !/^\d+ open conversation/.test(reason)) ?? []
   const more = reasons.length > 1 ? ` +${String(reasons.length - 1)}` : ''
+  // The number beside the ring says it already.
+  const onlyTalk = reasons.length === 0 && verdict === 'blocked' && !!status?.open_conversations
   return (
     <span className="pull-badge" title={reasons.join(' · ') || label}>
       {status?.checks_complete && status.total > 0 && (
@@ -87,10 +89,10 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
           <Icon name="comment" size={15} />{status.open_conversations}{!status.conversations_complete && '+'}
         </span>
       )}
-      <span className="pull-verdict" style={{ color: tinted ? 'var(--ink)' : `var(--${marks[verdict].color})` }}>
+      {!onlyTalk && <span className="pull-verdict" style={{ color: tinted ? 'var(--ink)' : `var(--${marks[verdict].color})` }}>
         <Icon {...marks[verdict]} size={15} />
-        {(reasons[0] ?? label) + more}
-      </span>
+        <span className="issue-pull-words">{(reasons[0] ?? label) + more}</span>
+      </span>}
     </span>
   )
 }
@@ -129,14 +131,15 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
             <Button look="plain" size="small" aria-expanded={resultsOpen} onPress={() => { showResults(!resultsOpen) }}>
               {status.checks_complete ? <><CheckRing {...status} />{status.passed} of {status.total} checks passed</> : 'Partial check results'}
             </Button>
-            {failures.map((check, i) => {
-              const key = keyFor(check, i)
-              const label = <><Icon name="close" color="stuck" size={15} /><Words>{check.name}</Words> failed</>
-              return issue ? <Button key={key} look="plain" size="small" aria-expanded={opened === key}
-                onPress={() => { openCheck(opened === key ? undefined : key) }}>{label}<Icon name="chevron" size={14} /></Button> : <span key={key}>{label}</span>
-            })}
+            {failures.length > 0 && <LongList label="Failed checks" rows={failures.map((check, i) => ({ id: keyFor(check, i), check }))} chosen={({ id }) => id === opened}>
+              {(shown) => <div className="pull-failures">{shown.map(({ id: key, check }) => {
+                const label = <><Icon name="close" color="stuck" size={15} /><Words>{check.name}</Words> failed</>
+                return <span key={key} data-key={key}>{issue ? <Button look="plain" size="small" aria-expanded={opened === key}
+                  onPress={() => { openCheck(opened === key ? undefined : key) }}>{label}<Icon name="chevron" size={14} /></Button> : label}</span>
+              })}</div>}
+            </LongList>}
             {status.running > 0 && <span>{status.running} running</span>}
-          </> : <strong>{stale ? label : 'Checks unavailable'}</strong>}
+          </> : <strong>{stale ? label : current && status.checks_complete ? 'No checks' : 'Checks unavailable'}</strong>}
           {current && verdict === 'clean' && <strong>Ready to merge</strong>}
           {pull.work?.told_at !== undefined && <span>Agent told <Ago at={pull.work.told_at} short /></span>}
         </div>
@@ -147,7 +150,7 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
             <PullChecks checks={details.checks} />
           </div>
         )}
-        {current && status.reasons.filter((reason) => !/^(?:\d+ open review thread|\d+ checks? (?:failed|still running))/.test(reason)).map((reason) => (
+        {current && status.reasons.filter((reason) => !/^(?:\d+ open review thread|\d+ checks? (?:failed|still running)|No checks reported$)/.test(reason)).map((reason) => (
           <div className="pull-strip" key={reason}>
             <Icon {...marks[verdict]} size={16} />
             {reason === 'A reviewer requested changes' && details?.requested_by.length
@@ -167,13 +170,15 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
         {open && issue && pull.work && <PullComments key={pull.work.commit} issue={issue} pull={pull} work={pull.work} href={reviewHref(issue.id, pull.work.id)} />}
       </div>
       {actions?.(pull, verdict === 'clean')}
-      {issue && others.length > 0 && <div className="pull-result">
+      {issue && others.length > 0 && <div className="pull-linked">
         <Icon name="link" size={15} />
-        <span>Also linked to {others.map((id, i) => (
-          <span key={id}>{i === 0 ? '' : i === others.length - 1 ? ' and ' : ', '}
-            <Leads className="link link-words" href={addressOf('/issue/:issue', { issue: id })}>{id}</Leads>
-          </span>
-        ))}</span>
+        <LongList label="Also linked to" rows={others}>
+          {(shown) => <span>Also linked to {shown.map((id, i) => (
+            <span key={id} data-key={id}>{i === 0 ? '' : i === others.length - 1 ? ' and ' : ', '}
+              <Leads className="link link-words" href={addressOf('/issue/:issue', { issue: id })}>{id}</Leads>
+            </span>
+          ))}</span>}
+        </LongList>
       </div>}
     </section>
   )
@@ -204,6 +209,9 @@ function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullChec
   const [log, show] = useState<string>()
   const [problem, report] = useState<string>()
   const [asking, ask] = useState(false)
+  // What went wrong stands at the end.
+  const lines = useRef<HTMLPreElement>(null)
+  useLayoutEffect(() => { lines.current?.scrollTo(0, lines.current.scrollHeight) }, [log])
   useEffect(() => {
     if (!job) return
     let here = true
@@ -217,7 +225,7 @@ function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullChec
     <div className="pull-log">
       {job ? log !== undefined ? <>
         <small>Last lines of the log <FromOutside /></small>
-        <pre tabIndex={0} role="region" aria-label="Last lines of the log"><Words>{log}</Words></pre>
+        <pre ref={lines} tabIndex={0} role="region" aria-label="Last lines of the log"><Words>{log}</Words></pre>
       </> : <p role="status"><Words>{problem ?? 'Reading the log…'}</Words></p>
         : <p>This check has no GitHub Actions log. Open it on GitHub for details.</p>}
       <div className="pull-strip">

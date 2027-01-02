@@ -1014,7 +1014,10 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
             .iter()
             .any(|call| call.address().ends_with("/logs"))
     );
-    let body = format!("not shown\n{}\nlast line\n", "line\n".repeat(198));
+    let body = format!(
+        "not shown\n{}\n2027-01-02T10:11:12.1234567Z \u{1b}[31mlast line\u{1b}[0m\n",
+        "line\n".repeat(198)
+    );
     gh.prints(&path, 0, &answer(200, &[], &body));
     let read = s.call(&s.crew_key(), &log).ok();
     let text = read.as_str().unwrap();

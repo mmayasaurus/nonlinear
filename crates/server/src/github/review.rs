@@ -1,7 +1,7 @@
 //! The window asks for one pull request. The regular pass never fetches a conversation
 //! or a blob. Keep only the names and versions needed to open a file from that snapshot.
 use super::{App, GitHub, No, Question, Refusal, blocking, lock, sleep};
-use crate::code;
+use crate::code::{self, runs};
 use crate::gh::ReviewQuery;
 use nonlinear_core::code::{holds_passwords, inside};
 use nonlinear_wire::{CodeFile, CodeKind, PullReview, ReviewFile, ReviewThread, hex, object_id};
@@ -99,6 +99,21 @@ pub(super) async fn target(
     .await?
 }
 
+/// The last lines of a log of GitHub's, as somebody would read them: without the colors, and
+/// without the time that GitHub puts before each line.
+fn end_of_log(log: &str) -> String {
+    let lines = runs::plain(log.trim_end(), 200);
+    let lines = lines.lines().map(|line| {
+        let (first, rest) = line.split_once(' ').unwrap_or((line, ""));
+        if first.len() > 19 && first.parse::<jiff::Timestamp>().is_ok() {
+            rest
+        } else {
+            line
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 impl GitHub {
     // Keep the pages we already paid for while the minute's work budget
     // recovers. An exhausted allowance, on the other hand, needs a notice.
@@ -150,14 +165,14 @@ impl GitHub {
             .await
             .map_err(|why| match why {
                 No::Answer => self.why_not(app),
+                No::Gone => Refusal::invalid(
+                    "GitHub doesn’t have this log, or you can’t open it. Open the check on GitHub.",
+                ),
                 _ => Refusal::invalid(
-                    "GitHub couldn’t open this log. Check your access or open the check on GitHub.",
+                    "This log didn’t arrive in full. Try again, or open the check on GitHub.",
                 ),
             })?;
-        let mut lines: Vec<_> = answer.body.lines().rev().take(200).collect();
-        lines.reverse();
-        let mut tail = lines.join("\n");
-        tail.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+        let tail = end_of_log(&answer.body);
         if tail.trim().is_empty() {
             return Err(Refusal::invalid(
                 "GitHub returned an empty log. Open the check on GitHub.",

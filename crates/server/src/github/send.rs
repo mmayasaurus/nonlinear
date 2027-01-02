@@ -657,6 +657,8 @@ impl GitHub {
             };
             return Err(Refusal::invalid(message));
         }
+        let comment_on =
+            (!matches!(action.expected, Expected::Resolved(_))).then_some(pending.pull);
         // Even if the receipt can't be saved, the window must put away the
         // confirmed draft. The earlier "asked" still prevents a second post.
         pending.completed.push(action.expected);
@@ -665,6 +667,9 @@ impl GitHub {
             receipt.note(&store, "sent")?;
             if let Some(reply) = before_resolve {
                 reply.note(&store, "sent")?;
+            }
+            if let Some(pull) = comment_on {
+                store.sent_a_comment(pull)?;
             }
             Ok(())
         })

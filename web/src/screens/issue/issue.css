@@ -914,6 +914,13 @@
       margin-inline-start: auto;
       font-size: 13px;
     }
+    .pull-linked {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      font-size: 13px;
+      color: var(--mut);
+    }
     .pull-open, .pull-reason {
       display: inline-flex;
       align-items: center;
@@ -977,6 +984,12 @@
 
     > .pull-strip:first-child {
       border-top: none;
+    }
+
+    .pull-failures {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
     }
 
     [aria-expanded='true'] svg:last-child {

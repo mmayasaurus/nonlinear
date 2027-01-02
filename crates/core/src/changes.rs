@@ -187,7 +187,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "repo.approve" | "repo.merge_approval" | "repo.trust" | "repo.work" | "repo.folder" => {
             (&[Part::Teams], Others::OfRepo)
         }
-        "claim.started" | "pull.link" => (&[Part::Teams, Part::Crew], Others::AtWork),
+        "claim.started" => (&[Part::Teams, Part::Crew], Others::AtWork),
+        // News about one that no issue is linked to any more isn't shown.
+        "pull.link" => (&[Part::Teams, Part::Crew, Part::Inbox], Others::AtWork),
         "issue.parent" => (&[], Others::Parents),
         // Nobody has it any more, or somebody checks it now.
         "claim.end" | "claim.start" => (&[Part::Inbox], Others::SameFiles),

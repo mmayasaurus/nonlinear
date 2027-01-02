@@ -24,6 +24,7 @@ import { listed } from '../../parts/listed.ts'
 import { number } from '../../parts/number.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { Title } from '../../parts/title.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
@@ -417,11 +418,13 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
         : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {suggested && Suggestions && <Suggestions page={suggested.id} by={line.by} />}
-      {line.review && <div className="opened-acts">
-        {line.review[1].map((id) => <Button key={id} icon="pr" href={line.kind === 'pull_comments' && line.review ? reviewHref(id, line.review[0]) : hrefOf(id)}>
-          {line.kind === 'pull_comments' ? 'Review in ' : 'Open '}{id}
-        </Button>)}
-      </div>}
+      {line.review && <LongList label="Linked issues" rows={line.review[1]}>
+        {(shown) => <div className="opened-acts">{shown.map((id) => <span key={id} data-key={id}>
+          <Button icon="pr" href={line.kind === 'pull_comments' && line.review ? reviewHref(id, line.review[0]) : hrefOf(id)}>
+            {line.kind === 'pull_comments' ? 'Review in ' : 'Open '}{id}
+          </Button>
+        </span>)}</div>}
+      </LongList>}
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
         <div className="news-said">

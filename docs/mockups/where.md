@@ -753,11 +753,11 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PullOutside`, `PullOutsideDark` | Fork/outside PR shown on issue without moving status | built | issue/issue-page.tsx, pulls.tsx | |
 | `PullThreadsAccount` | Review conversations across issues | begun | issue/pulls.tsx | For conversations on one issue, use `GitHubOnIssueOpen`. Keep this drawing for the list across issues. |
 | `PullIssueFixed` | Pull request details and manual linking | begun | issue/issue-page.tsx, pulls.tsx | `GitHubOnIssue` replaces the pull request block. Keep this drawing for linking and unlinking by hand. |
-| `GitHubOnIssue`, `GitHubOnIssueSmall` | Checks, comments and links to the other issues | begun | issue/issue-page.tsx, issue/pulls.tsx | Review changes opens the Review tab in `CodeReview`. The checks and file locations exist. The compact summary, links to the other issues and one Activity link to the shared review are drawn here. |
-| `GitHubOnIssueOpen`, `GitHubOnIssueDark` | People’s comments open, bots folded together | not built | issue/pulls.tsx | Reply opens the same review from every linked issue. Each comment belongs to the pull request alone. |
-| `GitHubOnIssueRed` | Failed check with the last lines of its log | not built | issue/pulls.tsx | Ask an agent to fix it or open the check on GitHub. |
-| `GitHubOnBoard` | Checks and open conversations on cards and in rows | begun | issues/row.tsx, issue/pulls.tsx | The check ring exists. Show the conversation count beside it only when there’s at least one open conversation. |
-| `GitHubCommentToIssue` | New issue from a review comment | not built | | Keep a link to the comment. Offer all linked issues as possible parents, with none selected by default. |
+| `GitHubOnIssue`, `GitHubOnIssueSmall` | Checks, comments and links to the other issues | built | issue/issue-page.tsx, issue/pulls.tsx, issue/activity.tsx | Review changes opens the Review tab in `CodeReview`. |
+| `GitHubOnIssueOpen`, `GitHubOnIssueDark` | People’s comments open, bots folded together | built | issue/pull-comments.tsx | Reply opens the same review from every linked issue. Each comment belongs to the pull request alone. |
+| `GitHubOnIssueRed` | Failed check with the last lines of its log | built | issue/pulls.tsx | Only GitHub Actions gives a log. Other checks open on GitHub. |
+| `GitHubOnBoard` | Checks and open conversations on cards and in rows | begun | issues/row.tsx, issue/pulls.tsx | The first group of the list has no “Open conversations” at its head. |
+| `GitHubCommentToIssue` | New issue from a review comment | built | `/new` (new-issue.tsx), issue/pull-comments.tsx | The usual New issue form, with the link to the comment and all linked issues as possible parents. |
 | `MergeWhoFixed` | Who-may-merge setting with inbox prompt and Pro limits | not built | | |
 | `GitHubLimitFixed` | GitHub 5,000-point hourly allowance breakdown | not built | | |
 | `RepoSyncFull`, `RepoSyncFullDark`, `RepoSyncFullSmall` | Repository trust, public titles, sync, and Secret files | not built | | |

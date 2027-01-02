@@ -356,11 +356,11 @@ export class NewIssues {
       if (page !== undefined || github) {
         if (github) draft.github = github
         if (page !== undefined) draft.feedback = { page, words: title }
-        // The core counts Unicode characters. Keep the rest of the note in the description.
+        // The core counts Unicode characters. Keep the rest of the words in the description.
         const words = title.trimStart()
         const first = /^[^\r\n\v\f\u0085\u2028\u2029]{0,500}/u.exec(words)?.[0] ?? ''
         title = oneLine(first).replaceAll('\t', ' ').trimEnd()
-        if (!github) description = words.slice(first.length).trimStart()
+        description = words.slice(first.length).trimStart()
       }
       this.change({ ...draft, ...(title.trim() !== '' && { title }), ...(description.trim() !== '' && { description }) })
     }

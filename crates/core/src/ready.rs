@@ -1,17 +1,23 @@
 //! A look belongs to one head commit. It lives only as long as this store, so opening
 //! a backup or starting again can never bring back an old green light.
+//!
+//! What counts as news is another matter. Comments and failures also come while Nonlinear is
+//! closed, so what the last reading had is in the database, and it changes in the same step
+//! that tells of the news. See `Told`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::PoisonError;
 
 use nonlinear_wire::pull_facts::FRESH;
 pub use nonlinear_wire::pull_facts::{HeldBack, PullFacts};
-use nonlinear_wire::{PullDetails, PullStatus, PullVerdict};
+use nonlinear_wire::{CheckResult, PullDetails, PullStatus, PullVerdict, hex};
 
 use crate::store::SYSTEM;
-use crate::{CoreError, InboxKind, Ms, PullState, SeenPull, Store};
-use rusqlite::params;
-use serde_json::json;
+use crate::{CoreError, InboxKind, Ms, PullState, SeenPull, Store, Tx};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 const SECOND_LOOK: Ms = 45_000;
 #[derive(Default)]
@@ -108,6 +114,7 @@ impl Store {
             .by_pull
             .retain(|_, one| elapsed.saturating_sub(one.last) <= 24 * 60 * 60_000);
         let mut changed = Vec::new();
+        let mut readings = Vec::new();
         let mut refreshed = false;
         for pull in pulls {
             let key = (repo, pull.number);
@@ -115,16 +122,10 @@ impl Store {
                 refreshed |= looks.by_pull.remove(&key).is_some();
                 continue;
             };
-            let previous = looks.by_pull.remove(&key);
-            // A push doesn't start a new conversation. Compare counts even across
-            // commits, but never reuse a verdict from a different commit.
-            let previous = previous.filter(|one| one.status.looked_at <= now);
-            let (comments, failed) = previous
-                .as_ref()
-                .filter(|_| matches!(pull.state, PullState::Open | PullState::Draft))
-                .map(|one| news(&one.details, &facts.details))
-                .unwrap_or_default();
-            let old = previous.filter(|one| {
+            if matches!(pull.state, PullState::Open | PullState::Draft) {
+                readings.push(Reading::of(pull, &facts));
+            }
+            let old = looks.by_pull.remove(&key).filter(|one| {
                 one.commit == pull.commit && one.state == pull.state && one.status.looked_at <= now
             });
             let mut status = facts.status(pull.state == PullState::Draft, now);
@@ -149,12 +150,10 @@ impl Store {
             } else {
                 None
             };
-            let verdict = old
-                .as_ref()
-                .map(|one| one.status.verdict)
-                .filter(|v| *v != status.verdict);
-            if verdict.is_some() || comments > 0 || failed {
-                changed.push((pull, verdict, status.verdict, comments, failed));
+            if let Some(one) = &old
+                && one.status.verdict != status.verdict
+            {
+                changed.push((pull, one.status.verdict, status.verdict));
             }
             refreshed |= old.as_ref().is_none_or(|one| {
                 one.status != status || one.details != facts.details || one.last != elapsed
@@ -188,7 +187,21 @@ impl Store {
             );
         }
         drop(looks);
-        if changed.is_empty() {
+        let fresh = self.read(|conn| fresh(conn, repo, &readings, now))?;
+        if changed.is_empty() && !fresh.iter().any(Fresh::tells) {
+            if !fresh.is_empty() {
+                // Where the first look began, or a check that passed. Nobody is shown that.
+                self.without_history(|tx| {
+                    self.takes_changes()?;
+                    // Should one tell something by now, the next look does.
+                    for one in self::fresh(tx.conn, repo, &readings, now)? {
+                        if !one.tells() {
+                            save(tx.conn, one.id, &one.told)?;
+                        }
+                    }
+                    Ok(())
+                })?;
+            }
             return Ok(refreshed);
         }
         // The snapshot above never holds up a reader while we wait for the writer.
@@ -196,30 +209,16 @@ impl Store {
         self.write(&SYSTEM, "saw_pulls", &(), |tx| {
             self.takes_changes()?;
             let mut linked = tx.conn.prepare_cached(
-                "SELECT repos.id, p.id, ip.issue_id,
-                   p.viewer AND NOT p.from_outside AND NOT p.other_board AND
-                   (EXISTS(SELECT 1 FROM claims c WHERE c.issue_id=i.id AND c.kind='work'
-                         AND c.work_repo=p.repo_id AND c.branch=p.branch)
-                    OR ?5)
-                 FROM repos
+                "SELECT repos.id, p.id, ip.issue_id FROM repos
                  JOIN pull_requests p ON p.repo_id = repos.id
                  JOIN issue_pulls ip ON ip.pull_id = p.id AND ip.kind <> 'not'
                  JOIN issues i ON i.id = ip.issue_id AND i.trashed_at IS NULL
                  JOIN teams t ON t.id = i.team_id AND t.trashed_at IS NULL
                  WHERE repos.github_id = ?1 AND p.number = ?2 AND p.commit_id = ?3 AND p.state = ?4"
             )?;
-            for (pull, before, after, comments, failed) in changed {
-                // SeenWork::counts already checked every marker against this board.
-                let marked = pull.body.contains("<!-- nonlinear:");
-                let mut rows = linked.query(params![
-                    repo,
-                    pull.number,
-                    pull.commit,
-                    pull.state.word(),
-                    marked
-                ])?;
-                let mut issues = Vec::new();
-                let mut agent_pull = None;
+            for (pull, before, after) in changed {
+                let mut rows =
+                    linked.query(params![repo, pull.number, pull.commit, pull.state.word()])?;
                 while let Some(row) = rows.next()? {
                     let repo: i64 = row.get(0)?;
                     let id: i64 = row.get(1)?;
@@ -228,35 +227,28 @@ impl Store {
                             "pull": id, "repo": repo, "number": pull.number, "what": verdict
                         })
                     };
-                    let issue = row.get(2)?;
-                    issues.push(issue);
-                    if row.get::<_, bool>(3)? {
-                        agent_pull = Some(id);
-                    }
-                    if let Some(before) = before {
-                        tx.event("pull.verdict", Some(issue), side(before), side(after))?;
-                    }
-                    if comments > 0 {
-                        tx.event(
-                            "pull.comments",
-                            Some(issue),
-                            serde_json::Value::Null,
-                            json!({"pull": id, "number": pull.number, "count": comments}),
-                        )?;
-                    }
-                }
-                if let Some(id) = agent_pull {
-                    for (occurred, kind) in [
-                        (comments > 0, InboxKind::PullComments),
-                        (failed, InboxKind::PullFailed),
-                    ] {
-                        if occurred {
-                            crate::inbox::tell_pull(tx, kind, &issues, id, pull.number)?;
-                        }
-                    }
+                    tx.event("pull.verdict", Some(row.get(2)?), side(before), side(after))?;
                 }
             }
+            // Read again here: a reply of the owner can have been noted since.
+            for one in self::fresh(tx.conn, repo, &readings, now)? {
+                one.tell(tx)?;
+                save(tx.conn, one.id, &one.told)?;
+            }
             Ok(refreshed)
+        })
+    }
+
+    /// The owner sent a comment from here. It is no news to them, so the next look expects it.
+    pub fn sent_a_comment(&self, pull: i64) -> Result<(), CoreError> {
+        self.without_history(|tx| {
+            if let Some(mut told) = told(tx.conn, pull)?
+                && let Some(count) = told.comments
+            {
+                told.comments = Some(count.saturating_add(1));
+                save(tx.conn, pull, &told)?;
+            }
+            Ok(())
         })
     }
 }
@@ -310,28 +302,218 @@ impl Store {
     }
 }
 
-// A first observation is a baseline. A failure can arrive while a different
-// check is still red, leaving both the verdict and the failure count unchanged.
-fn news(before: &PullDetails, after: &PullDetails) -> (u32, bool) {
-    let comments = after
-        .comments
-        .zip(before.comments)
-        .or_else(|| after.other_comments.zip(before.other_comments))
-        .map_or(0, |(now, was)| now.saturating_sub(was));
-    let failed = |details: &PullDetails| {
-        let mut counts = HashMap::new();
-        for check in &details.checks {
-            if check.result == nonlinear_wire::CheckResult::Failed {
-                *counts.entry(check.name.clone()).or_insert(0usize) += 1;
+// ---- News ----
+
+/// One that was opened so shortly before we first saw it had no comments and no results
+/// before. A quiet repository is looked at every five minutes.
+const JUST_OPENED: Ms = 15 * 60_000;
+
+/// What the last reading of a pull request had, apart from what GitHub left out of it. It is
+/// kept for each that is linked to an issue, in the settings. Names of checks come from
+/// outside, so only a mark of each is kept, with how many of that name failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Told {
+    comments: Option<u32>,
+    failed: Option<BTreeMap<String, u32>>,
+}
+
+fn told(conn: &Connection, pull: i64) -> Result<Option<Told>, CoreError> {
+    let kept: Option<String> = conn
+        .prepare_cached("SELECT value FROM settings WHERE key = 'pull.told.' || ?1")?
+        .query_row([pull], |row| row.get(0))
+        .optional()?;
+    // One that can't be read counts as none: then this look is where the next one begins.
+    Ok(kept.and_then(|kept| serde_json::from_str(&kept).ok()))
+}
+
+fn save(conn: &Connection, pull: i64, told: &Told) -> Result<(), CoreError> {
+    conn.execute(
+        "INSERT INTO settings(key, value) VALUES('pull.told.' || ?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![pull, serde_json::to_string(told)?],
+    )?;
+    Ok(())
+}
+
+/// What one look says of it.
+struct Reading<'a> {
+    pull: &'a SeenPull,
+    comments: Option<u32>,
+    /// How many of each name failed. Nothing if the result of one of them isn't known.
+    failed: BTreeMap<String, Option<u32>>,
+    all_checks: bool,
+}
+
+impl<'a> Reading<'a> {
+    fn of(pull: &'a SeenPull, facts: &PullFacts) -> Self {
+        let mut failed = BTreeMap::new();
+        for check in &facts.details.checks {
+            let mark = hex(&Sha256::digest(&check.name)[..8]);
+            let one = (check.result != CheckResult::Unknown)
+                .then_some(u32::from(check.result == CheckResult::Failed));
+            let count = failed.entry(mark).or_insert(Some(0_u32));
+            *count = count.zip(one).map(|(count, one)| count + one);
+        }
+        Self {
+            pull,
+            comments: facts.details.comments,
+            failed,
+            all_checks: facts.checks_complete,
+        }
+    }
+
+    /// What is known after this look, how many comments are new, and whether a check turned red.
+    /// A failure can arrive while another check is still red, and a push can't bring comments
+    /// back. What GitHub didn't say stays as it was, or the next whole answer would be news.
+    fn after(&self, before: Option<Told>, now: Ms) -> (Told, u32, bool) {
+        let mut told = before.unwrap_or_else(|| {
+            let is_new = now.saturating_sub(self.pull.created_at) <= JUST_OPENED;
+            Told {
+                comments: is_new.then_some(0),
+                failed: is_new.then(BTreeMap::new),
+            }
+        });
+        let comments = self
+            .comments
+            .zip(told.comments)
+            .map_or(0, |(is, was)| is.saturating_sub(was));
+        told.comments = self.comments.or(told.comments);
+        if self.failed.is_empty() && !self.all_checks {
+            return (told, comments, false);
+        }
+        let is_first = told.failed.is_none();
+        let was = told.failed.take().unwrap_or_default();
+        let mut failed = if self.all_checks {
+            BTreeMap::new()
+        } else {
+            was.clone()
+        };
+        let mut turned_red = false;
+        for (mark, count) in &self.failed {
+            let before = was.get(mark).copied().unwrap_or_default();
+            let count = count.unwrap_or(before);
+            turned_red |= !is_first && count > before;
+            if count > 0 {
+                failed.insert(mark.clone(), count);
+            } else {
+                failed.remove(mark);
             }
         }
-        counts
-    };
-    let was = failed(before);
-    (
-        comments,
-        failed(after)
-            .iter()
-            .any(|(name, count)| *count > was.get(name).copied().unwrap_or_default()),
-    )
+        told.failed = Some(failed);
+        (told, comments, turned_red)
+    }
+}
+
+/// One of which something isn't as it was at the last look.
+struct Fresh<'a> {
+    id: i64,
+    pull: &'a SeenPull,
+    told: Told,
+    comments: u32,
+    failed: bool,
+}
+
+/// Those that count for an issue now. An answer that is older than what we have says nothing,
+/// and one that no issue is linked to waits with its news until it is linked again.
+fn fresh<'a>(
+    conn: &Connection,
+    repo: i64,
+    readings: &[Reading<'a>],
+    now: Ms,
+) -> Result<Vec<Fresh<'a>>, CoreError> {
+    let mut query = conn.prepare_cached(
+        "SELECT p.id FROM repos JOIN pull_requests p ON p.repo_id = repos.id
+         WHERE repos.github_id = ?1 AND p.number = ?2 AND p.commit_id = ?3 AND p.state = ?4
+           AND p.updated_at <= ?5 AND EXISTS(
+               SELECT 1 FROM issue_pulls ip JOIN issues i ON i.id = ip.issue_id
+               JOIN teams t ON t.id = i.team_id
+               WHERE ip.pull_id = p.id AND ip.kind <> 'not'
+                 AND i.trashed_at IS NULL AND t.trashed_at IS NULL)",
+    )?;
+    let mut all = Vec::new();
+    for reading in readings {
+        let pull = reading.pull;
+        let id: Option<i64> = query
+            .query_row(
+                params![
+                    repo,
+                    pull.number,
+                    pull.commit,
+                    pull.state.word(),
+                    pull.updated_at
+                ],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(id) = id else {
+            continue;
+        };
+        let before = told(conn, id)?;
+        let (told, comments, failed) = reading.after(before.clone(), now);
+        if before.as_ref() != Some(&told) {
+            all.push(Fresh {
+                id,
+                pull,
+                told,
+                comments,
+                failed,
+            });
+        }
+    }
+    Ok(all)
+}
+
+impl Fresh<'_> {
+    fn tells(&self) -> bool {
+        self.comments > 0 || self.failed
+    }
+
+    /// A line on each issue for new comments, and one notice for the owner for each kind of
+    /// news, if the work is an agent's.
+    fn tell(&self, tx: &Tx) -> Result<(), CoreError> {
+        if !self.tells() {
+            return Ok(());
+        }
+        // A marker names its board, and `SeenWork::counts` has checked it: `other_board`.
+        let marked = self.pull.body.contains("<!-- nonlinear:");
+        let mut linked = tx.conn.prepare_cached(
+            "SELECT ip.issue_id, p.viewer AND NOT p.from_outside AND NOT p.other_board
+                 AND (?2 OR EXISTS(SELECT 1 FROM claims c WHERE c.issue_id = i.id
+                     AND c.kind = 'work' AND c.work_repo = p.repo_id AND c.branch = p.branch))
+             FROM pull_requests p
+             JOIN issue_pulls ip ON ip.pull_id = p.id AND ip.kind <> 'not'
+             JOIN issues i ON i.id = ip.issue_id AND i.trashed_at IS NULL
+             JOIN teams t ON t.id = i.team_id AND t.trashed_at IS NULL
+             WHERE p.id = ?1 ORDER BY ip.issue_id",
+        )?;
+        let found = linked
+            .query_map(params![self.id, marked], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, bool>(1)?))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let number = self.pull.number;
+        if self.comments > 0 {
+            for (issue, _) in &found {
+                tx.event(
+                    "pull.comments",
+                    Some(*issue),
+                    Value::Null,
+                    json!({"pull": self.id, "number": number, "count": self.comments}),
+                )?;
+            }
+        }
+        if !found.iter().any(|(_, by_an_agent)| *by_an_agent) {
+            return Ok(());
+        }
+        let issues: Vec<i64> = found.into_iter().map(|(issue, _)| issue).collect();
+        for (happened, kind) in [
+            (self.comments > 0, InboxKind::PullComments),
+            (self.failed, InboxKind::PullFailed),
+        ] {
+            if happened {
+                crate::inbox::tell_pull(tx, kind, &issues, self.id, number)?;
+            }
+        }
+        Ok(())
+    }
 }

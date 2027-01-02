@@ -205,6 +205,8 @@ fn record(
     };
     let same = if kind == InboxKind::PageSuggested {
         suggestion_line(tx, event)?
+    } else if matches!(kind, InboxKind::PullComments | InboxKind::PullFailed) {
+        pull_line(tx, kind, event, after)?
     } else {
         tx.conn.query_row(
             "SELECT id FROM inbox
@@ -244,6 +246,25 @@ fn record(
         ],
     )?;
     Ok(())
+}
+
+/// The young line about the same pull request, which its event names. Comments of one review
+/// come in over several looks, and so do the failures of one push.
+fn pull_line(tx: &Tx, kind: InboxKind, event: i64, after: Ms) -> Result<Option<i64>, CoreError> {
+    Ok(tx
+        .conn
+        .query_row(
+            "SELECT l.id FROM inbox l JOIN events had ON had.id = l.event_id
+             JOIN events new ON new.id = ?1
+             WHERE l.whose = 'owner' AND l.kind = ?2 AND l.count > 0
+               AND l.first_at > ?3 AND l.first_at <= ?4
+               AND l.read_at IS NULL AND l.done_at IS NULL
+               AND had.after ->> 'pull' = new.after ->> 'pull'
+             ORDER BY l.id DESC LIMIT 1",
+            params![event, kind.name(), after, tx.now],
+            |r| r.get(0),
+        )
+        .optional()?)
 }
 
 /// One line for each page and author, however long ago it began. Once read, it gives way

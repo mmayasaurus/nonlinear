@@ -1189,6 +1189,13 @@ enum Asks {
     WordsEnd(usize),
 }
 
+/// The last lines of what a program printed somewhere else, such as in a log of GitHub's.
+pub(crate) fn plain(said: &str, most: usize) -> String {
+    let mut screen = Screen::default();
+    screen.take(said.as_bytes());
+    screen.text(most)
+}
+
 impl Screen {
     fn take(&mut self, bytes: &[u8]) {
         self.rest.extend_from_slice(bytes);

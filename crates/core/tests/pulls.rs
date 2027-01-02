@@ -13,9 +13,9 @@ use common::edits::{basics, change_it, set};
 use common::{create, new_issue, newest_event, row_id, seed, who};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{
-    CoreError, Field, Followed, HistoryLine, InboxFilter, InboxKind, Ms, NewHandoff, PullMark,
-    PullState, RepoFacts, RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind, What,
-    is_repo_name,
+    CoreError, Field, Followed, HistoryLine, Home, InboxFilter, InboxKind, Ms, NewHandoff,
+    PullMark, PullState, RepoFacts, RepoSeen, RepoToAsk, SeenPull, StandDownCode, Store, TrashKind,
+    What, is_repo_name,
 };
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};
@@ -5287,6 +5287,63 @@ fn one_agent_pull_tells_both_issues_but_rings_only_once() {
     see(7, CheckResult::Failed);
     assert_eq!(news().len(), 2);
     assert_eq!(news()[0].kind, InboxKind::PullFailed);
+    // What came right after one was opened is news, though nobody has seen it without that.
+    let mut new = self::pull(8, &one, 2);
+    new.body = pr.body.clone();
+    new.created_at = b.store.now();
+    look(&b, slice::from_ref(&new));
+    let mut facts = nonlinear_core::PullFacts::default();
+    facts.details.comments = Some(1);
+    b.store
+        .saw_checks(5, slice::from_ref(&new), [(8, facts)].into())
+        .unwrap();
+    assert_eq!(news().len(), 3);
     link(&b, "TST", &[REPO], &[]);
     assert!(b.store.check_job(&a.ctx(), &one, "42").is_err());
+
+    // Nonlinear was closed meanwhile.
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    let store = Store::open(Home::open(dir.path()).unwrap(), clock).unwrap();
+    let see = |facts| {
+        store
+            .saw_checks(5, slice::from_ref(&pr), [(7, facts)].into())
+            .unwrap();
+    };
+    let whole = |comments| {
+        let mut facts = nonlinear_core::PullFacts {
+            checks_complete: true,
+            ..Default::default()
+        };
+        facts.details.comments = Some(comments);
+        facts.details.checks.push(PullCheck {
+            name: "Tests".into(),
+            result: CheckResult::Failed,
+            job: None,
+            duration: None,
+        });
+        facts
+    };
+    let told = || {
+        let all = store.inbox(InboxFilter::Everything, None, 20).unwrap();
+        let about = all
+            .lines
+            .into_iter()
+            .filter(|line| line.review.as_ref().is_some_and(|(about, _)| about == pull));
+        about
+            .map(|line| (line.kind, line.count))
+            .collect::<Vec<_>>()
+    };
+    let (comments, failed) = (InboxKind::PullComments, InboxKind::PullFailed);
+    // Half an answer says nothing, and the whole one after it nothing new.
+    see(nonlinear_core::PullFacts::default());
+    see(whole(7));
+    assert_eq!(told(), [(failed, 1), (comments, 1)]);
+    // More within minutes joins the line that is still unread. What the owner sent doesn't.
+    see(whole(9));
+    store.sent_a_comment(*pull).unwrap();
+    see(whole(10));
+    let mut lines = told();
+    lines.sort_by_key(|(kind, _)| kind.name());
+    assert_eq!(lines, [(comments, 2), (failed, 1)]);
 }

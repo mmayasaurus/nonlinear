@@ -465,8 +465,10 @@ impl GitHub {
         if lock(&self.limits).until(app.store.now()).is_some() {
             return Err((No::Answer, Some(NotSent::Local(LIMIT))));
         }
+        // A long log takes longer than any other answer.
+        let times = if question.is_log() { 2 } else { 1 };
         let patience = Patience {
-            waits: self.asking.patience,
+            waits: self.asking.patience * times,
             gives_up: self.asking.gives_up,
         };
         let started = Instant::now();
@@ -493,6 +495,7 @@ impl GitHub {
             }
             if !stale
                 && question.is_about_one()
+                && !question.is_log()
                 && matches!(answer.status, 200 | 304)
                 && let Some(date) = date_of(answer)
             {
@@ -506,6 +509,8 @@ impl GitHub {
             Ok(answer) => answer,
             // What there is about the others can still be found out.
             Err(NoAnswer::Half) => return Err((No::Odd, None)),
+            // One that is slow to come says nothing about how GitHub is.
+            Err(NoAnswer::Silent) if question.is_log() => return Err((No::Odd, None)),
             Err(why) => {
                 let (state, reason) = match why {
                     NoAnswer::NoProgram => (Went::NoProgram, Some(NO_GH)),

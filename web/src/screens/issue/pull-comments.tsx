@@ -39,7 +39,7 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
   const bots = comments.filter(({ post }) => post.bot)
   const grouped: Comment[] = [...bots, ...general.filter((post) => post.bot).map((post) => ({ post }))]
   const other = general.filter((post) => !post.bot).map((post) => ({ post }))
-  const lines = (all: Comment[]) => <LongList rows={all} keyOf={({ post }) => post.id} label="Comments">
+  const lines = (all: Comment[], label: string) => <LongList rows={all} keyOf={({ post }) => post.id} label={label}>
     {(shown) => shown.map((one) => <CommentLine key={one.post.id} {...here} {...one} />)}
   </LongList>
   return (
@@ -50,7 +50,7 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
         <Button size="small" isPending={loading} onPress={refresh}>Refresh</Button>
       </div>}
       {review && <>
-        {lines(people)}
+        {lines(people, 'Comments from people')}
         <div className="pull-strip">
           {grouped.length > 0 && <>
             <Button look="plain" size="small" icon="mac" aria-expanded={botsOpen} onPress={() => { expand(!botsOpen) }}>
@@ -65,8 +65,8 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
           {!comments.length && !general.length && 'No open conversations or other comments.'}
           {!stale && !problem && <Button size="small" look="text" isPending={loading} onPress={refresh}>Refresh</Button>}
         </div>
-        {botsOpen && lines(grouped)}
-        {otherOpen && lines(other)}
+        {botsOpen && lines(grouped, 'Comments from bots')}
+        {otherOpen && lines(other, 'Other comments')}
       </>}
     </>
   )
