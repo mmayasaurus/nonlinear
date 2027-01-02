@@ -11,9 +11,9 @@ export const OWN_PREF = 'chats.suggestions'
 export const AT_ONCE_PREF = 'chats.suggestions.send'
 
 export const above = [
-  { id: 'suggestions', name: 'Suggestions', note: 'Up to three things that fit right now. Nonlinear picks them by rules on this Mac.' },
-  { id: 'running', name: 'In the background', note: 'Commands that are still running, in chats that work in a project.' },
-  { id: 'changed', name: 'Changed files', note: 'All files that this chat changed.', off: true },
+  { id: 'suggestions', name: 'Suggestions', note: 'Nonlinear uses rules on this Mac to suggest up to three actions.' },
+  { id: 'running', name: 'In the background', note: 'Show running commands in chats with project access.' },
+  { id: 'changed', name: 'Changed files', note: 'Count the changed files listed in the messages shown.', off: true },
 ] as const
 export const below = [
   { id: 'project', name: 'Project' },

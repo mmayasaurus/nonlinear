@@ -15,7 +15,7 @@ function Lines({ added, removed, atLeast = false }: { added: number; removed: nu
   return (
     <span className="turn-lines">
       {atLeast && <small>at least </small>}
-      <span className="unseen">{`${inNumbers(added)} lines added, ${inNumbers(removed)} removed`}</span>
+      <span className="unseen">{`Line changes, ${inNumbers(added)} added, ${inNumbers(removed)} removed`}</span>
       <b aria-hidden="true">+{inNumbers(added)}</b> <i aria-hidden="true">−{inNumbers(removed)}</i>
     </span>
   )
@@ -63,7 +63,7 @@ export function TurnFiles({ changed, onOpen, onMore }: { changed: TurnChanged; o
           </LongList>
           {!onMore && files.length < count && <p>{inNumbers(count - files.length)} more files aren’t listed here.</p>}
           {changed.at_least && <p>The lines of some files weren’t counted.</p>}
-          {changed.by_command && <p>Some of these were changed or deleted while a command ran. If somebody else worked in the folder then, their changes are counted too.</p>}
+          {changed.by_command && <p>Some files were changed or deleted while a command was running. The count may include changes others made in the same folder.</p>}
           {onOpen && count > 1 && count <= AT_ONCE && (
             <Button look="text" size="small" onPress={() => { for (const { path } of files) onOpen(path) }}>Open all</Button>
           )}

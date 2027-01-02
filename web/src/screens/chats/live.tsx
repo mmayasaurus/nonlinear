@@ -980,23 +980,23 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
         then()
         if (name === '') toast({ text: `Removed the chapter “${was}”.`, action: { name: 'Undo', icon: 'undo', onPress: () => {
           if (store.whichData() === data) store.call({ window: { chats: { chapter: { chat, said, was: '', name: was } } } })
-            .catch((why: unknown) => { toast({ text: 'The chapter wasn’t brought back.', note: why instanceof Error ? why.message : String(why), wrong: true }) })
+            .catch((why: unknown) => { toast({ text: 'Couldn’t restore the chapter.', note: why instanceof Error ? why.message : String(why), wrong: true }) })
         } } })
       })
     },
     onMoreFiles: (said, from) => store.call({ window: { chats: { turn_files: { chat, said, from } } } }),
     onMissing: (said) => {
-      const gone = { text: 'This message isn’t in this chat any more.', wrong: true }
+      const gone = { text: 'This message is no longer in this chat.', wrong: true }
       store.call({ window: { chats: { said_at: { said } } } }).then((at) => {
         if (store.whichData() !== data || at?.chat === chat) return
-        toast(at ? { text: 'This message is in another chat now.', action: { name: 'Open it there', onPress: () => { go.to(messageHref(at.chat, said)) } } } : gone)
+        toast(at ? { text: 'This message is now in another chat.', action: { name: 'Open it there', onPress: () => { go.to(messageHref(at.chat, said)) } } } : gone)
       }, (why: unknown) => { toast({ ...gone, note: why instanceof Error ? why.message : String(why) }) })
     },
     onMakePage: ({ name, text }) => {
       // A chat is the owner's alone, so the page begins that way too.
       pageSend.send({ new_page: { name, text, project: page.chat.work?.project ?? null, parent: null, private: true } }, (id) => {
         if (typeof id !== 'number') return
-        toast({ text: `Made the page “${name}”. Only you can see it.`, icon: 'check', action: { name: 'Open page', onPress: () => { go.to(pageHref({ id, project: page.chat.work?.project ?? null })) } } })
+        toast({ text: `Created “${name}”. Only you can see this page.`, icon: 'check', action: { name: 'Open page', onPress: () => { go.to(pageHref({ id, project: page.chat.work?.project ?? null })) } } })
       })
     },
   }

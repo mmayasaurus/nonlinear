@@ -133,9 +133,9 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
   })
   const openTab = sidebar?.controller.open
   const onTurnFile = openTab && ((id: number, path: string) => { openTab({ kind: 'turn', said: id, path }) })
-  const noBranch = copy ? 'This is a copy. Choose “Go on from here…” below it' :
-    chat.lead_project != null ? 'A project’s conversation stays in one place' :
-      saving.branch?.isSaving ? 'The new chat is on its way' : does.onBranch ? undefined : 'It isn’t available here'
+  const noBranch = copy ? 'This is a copy. Use the button below the conversation to continue' :
+    chat.lead_project != null ? 'You can’t start a new chat from a project conversation' :
+      saving.branch?.isSaving ? 'Creating the new chat…' : does.onBranch ? undefined : 'It isn’t available here'
   const noQuote = copy ? 'You can’t write in a copy' : modelOff
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   // Everything that a suggestion goes by is here already. They change with the next answer, and
@@ -301,7 +301,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>}
             {tools.menu}
-            {!copy && around && <MenuItem icon="display" onAction={() => { setOpens('around') }}>Around the text field…</MenuItem>}
+            {!copy && around && <MenuItem icon="display" onAction={() => { setOpens('around') }}>Around the message box…</MenuItem>}
             {sidebar && <MenuItem icon="flag" right={page.chapters?.length ? String(page.chapters.length) : undefined} onAction={() => { sidebar.controller.open({ kind: 'chapters' }) }}>Chapters</MenuItem>}
             {!copy && does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context…</MenuItem>}
             {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
@@ -383,7 +383,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
-      {around && <Above {...{ around, page, isTyping }} suggestions={suggested} off={modelOff ?? (isSending && around.sendsAtOnce ? 'Your last message is on its way' : undefined)} onSuggest={suggest}
+      {around && <Above {...{ around, page, isTyping }} suggestions={suggested} off={modelOff ?? (isSending && around.sendsAtOnce ? 'Sending your last message…' : undefined)} onSuggest={suggest}
         onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} />}
 
       <AllOff value={modelOff}>
@@ -520,7 +520,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
       )}
 
       {opens === 'around' && around && (
-        <Dialog isOpen title="Around the text field" close="Close" onClose={() => { setOpens(null) }} returnTo={() => menu.current}>
+        <Dialog isOpen title="Around the message box" close="Close" onClose={() => { setOpens(null) }} returnTo={() => menu.current}>
           {around.settings}
         </Dialog>
       )}

@@ -772,7 +772,7 @@ test('from a message: a new chat, a quote, a chapter and a suggestion, and the o
   await fresh.getByRole('link', { name: /^From “First question”/ }).click()
   const first = page.locator(`.chat[data-chat="${old ?? ''}"]`)
   await expect(first.getByText('Second question')).toBeVisible()
-  await expect(first.getByRole('link', { name: /^Went on in/ })).toBeVisible()
+  await expect(first.getByRole('link', { name: /^Continued in/ })).toBeVisible()
   await expect(first.getByRole('textbox', { name: /^Write to/ })).toHaveValue(/^I wonder/)
 
   // A link to a message that isn't in this chat says so, and leads to where it is.
@@ -780,5 +780,5 @@ test('from a message: a new chat, a quote, a chapter and a suggestion, and the o
   await page.locator('.toast').getByRole('button', { name: 'Open it there' }).click()
   await expect(fresh.locator(`[data-said="${other ?? ''}"]`)).toBeVisible()
   await page.goto(nonlinear.withKey(`/chats?chat=${old ?? ''}&said=999999`))
-  await expect(page.locator('.toast')).toContainText('This message isn’t in this chat any more.')
+  await expect(page.locator('.toast')).toContainText('This message is no longer in this chat.')
 })

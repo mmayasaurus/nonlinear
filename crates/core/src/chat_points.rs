@@ -176,7 +176,7 @@ fn turn(conn: &Connection, chat: i64, said: i64) -> Result<(i64, i64), CoreError
             _ => Ok((answers.unwrap_or(said), said)),
         },
         _ => Err(CoreError::NotFound(
-            "This message isn’t in the chat any more. Open the chat again.".into(),
+            "This message is no longer in the chat. Reopen the chat.".into(),
         )),
     }
 }
@@ -273,7 +273,7 @@ impl Store {
             }
             if row.lead_project.is_some() {
                 return Err(CoreError::Invalid(
-                    "A project’s conversation stays in one place. Quote the message in a new chat instead.".into(),
+                    "You can’t start a new chat from a project conversation. Quote the message in a new chat instead.".into(),
                 ));
             }
             let name = match &*row.name {
@@ -291,7 +291,7 @@ impl Store {
             name_row(c, to, &name)?;
             let ids = copy(tx, chat, said, to)?;
             let here = *ids.get(&said).ok_or_else(|| {
-                CoreError::NotFound("This message isn’t in the chat any more. Open the chat again.".into())
+                CoreError::NotFound("This message is no longer in the chat. Reopen the chat.".into())
             })?;
             // A long chat was shortened before this message: the handoff comes along. One that the
             // owner took back is only a line in the chat, and one from later has no copy here.
@@ -410,7 +410,7 @@ impl Store {
             let sql = "SELECT 1 FROM chat_said WHERE id=?1 AND chat_id=?2";
             if !tx.conn.prepare_cached(sql)?.exists((said, chat))? {
                 return Err(CoreError::NotFound(
-                    "This message isn’t in the chat any more. Open the chat again.".into(),
+                    "This message is no longer in the chat. Reopen the chat.".into(),
                 ));
             }
             let mut all = chapters(tx.conn, chat)?;

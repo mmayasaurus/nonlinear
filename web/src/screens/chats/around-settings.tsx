@@ -19,7 +19,7 @@ import { AroundExample } from './around-field.tsx'
 import { names, ownSuggestions, whens, type When } from './suggestions.ts'
 import '../team/settings.css'
 
-export const aroundLabel = 'Around the text field'
+export const aroundLabel = 'Around the message box'
 const isList = (value: JsonValue): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
 
 interface PiecesProps<K extends string> {
@@ -73,13 +73,13 @@ export function AroundSettings({ chat }: { chat?: number }) {
       <h3>{aroundLabel}</h3>
       {chat !== undefined && (
         <Picker label="In this chat" off={off} caret none="Default" value={isOwn ? 'own' : 'default'}
-          choices={[{ id: 'default', name: 'Default from all chats' }, { id: 'own', name: 'Its own' }]}
+          choices={[{ id: 'default', name: 'Use chat defaults' }, { id: 'own', name: 'Customize this chat' }]}
           onChange={(to) => { save(to === 'own' ? keepAround(all) : null) }} />
       )}
       <AroundExample set={set} />
       {isOwn && <>
-        <Pieces label="Above the text field" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} />
-        <Pieces label="Below the text field" all={below} set={set.below} off={off} onChange={(to) => { save(keepAround({ ...set, below: to })) }} />
+        <Pieces label="Above the message box" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} />
+        <Pieces label="Below the message box" all={below} set={set.below} off={off} onChange={(to) => { save(keepAround({ ...set, below: to })) }} />
       </>}
       {chat === undefined ? <OwnSuggestions off={off} /> : <HiddenHere chat={chat} off={off} />}
     </section>
@@ -130,15 +130,15 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
       </ul>}</LongList>}
       <div className="around-new">
         <Picker label="When" choices={whens} value={when} none="Choose" caret off={off} onChange={setWhen} />
-        <Field label="Suggest these words" value={words} onChange={(text) => { writing.write(TEXT, text) }}
+        <Field label="Suggested message" value={words} onChange={(text) => { writing.write(TEXT, text) }}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add() } }} />
-        <Button off={off ?? (words.trim() === '' ? 'Write the words first' : undefined)} onPress={add}>Add</Button>
+        <Button off={off ?? (words.trim() === '' ? 'Enter a suggested message first' : undefined)} onPress={add}>Add</Button>
       </div>
-      <Switch label="Send a suggestion as soon as I press it" isSelected={atOnce} off={off} onChange={setAtOnce} />
-      <p>Otherwise its words go into the text field, and you can add to them first.</p>
+      <Switch label="Send suggested messages immediately" isSelected={atOnce} off={off} onChange={setAtOnce} />
+      <p>If you’ve started a message or attached a file, you can still edit it before sending. With this off, suggestions always go into your draft.</p>
       {never.some((id) => nameOf(id) !== undefined) && <>
-        <h4>Never suggested</h4>
-        <LongList label="Never suggested" rows={never.filter((id) => nameOf(id) !== undefined)}>
+        <h4>Hidden in all chats</h4>
+        <LongList label="Hidden in all chats" rows={never.filter((id) => nameOf(id) !== undefined)}>
           {(shown) => shown.map((id) => (
             <div key={id} data-key={id} className="around-never"><Words>{nameOf(id) ?? ''}</Words>
               <Button size="small" look="text" off={off} onPress={() => { setNever(never.filter((one) => one !== id)) }}>Suggest again</Button>

@@ -14,16 +14,16 @@ Each message in a chat has its own menu. Use it to try another direction without
 
 1. Open a chat from `screen:/chats`.
 2. Point at a message, or reach its buttons with the keyboard. You can also right-click the message.
-3. Choose **New chat from here** to start another chat with everything up to that message. The old chat stays as it is. Each links to the other.
+3. Choose **New chat from here** to copy the conversation through that message. The original chat stays unchanged. Each chat links to the other.
 4. Choose `button:Quote` to put the message in your draft. To quote only a part, select the words first.
 5. Choose **Mark as chapter…** and write a name. A chapter is a name for a place in a long chat. Open **Chapters** in the chat’s menu and choose one to jump there.
-6. Choose **Create issue…** or **Create page** to continue with the words elsewhere. Both link back to the message. Only you can see the new page until you share it.
+6. Choose **Create issue…** or **Create page** to turn the message into an issue or a page. Both link back to the message. The page is private until you share it.
 
 ## Good to know
 
-- A new chat starts with the same model, account and settings. The account is next to the chat’s name, and you can choose another one before you send anything. Claude can copy its own conversation if you start from its last reply and keep the account. Otherwise the model gets Nonlinear’s copy of what was said, and the chat says so.
+- The new chat keeps the model, account, model settings and instructions. The account is next to the chat’s name, and you can choose another one before you send anything. Claude may continue from its own copy if you start from its latest completed reply and keep the account. Otherwise Nonlinear supplies the conversation history. When it sends a saved copy to an AI account, you’ll see a note in the chat.
 - The new chat can’t open files or run commands until you choose a project folder for it.
-- A chat you brought in is a copy. Choose `button:Go on from here…` below it instead. A project’s conversation stays in one place.
+- Imported chats are copies. Choose `button:Go on from here…` below the copy, or **Continue with messages shown…** if earlier messages haven’t loaded. You can’t start a new chat from a project conversation.
 - In a chat that works in a project, a reply shows how many files it changed. Open the list and choose a file to see it beside the chat, as it was right after that reply.
-- Changes by other people or agents aren’t counted. If something else changed while the chat was running a command, Nonlinear can’t always tell. The list says when that’s possible. It also says when some lines couldn’t be counted.
+- Nonlinear excludes changes by other people and agents when it can tell them apart. The list warns you when a command may have picked up someone else’s changes. It also says when some lines couldn’t be counted.
 - Files that may hold passwords are listed by name only.

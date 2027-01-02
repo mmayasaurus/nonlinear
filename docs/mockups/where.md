@@ -453,7 +453,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ChatChapters` | Chapter lines and the list beside the chat | built | chapters.tsx | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | begun | turn-files.tsx, parts/side-tabs/turn-tab.tsx | Open one file or all files. “Undo these changes…” waits for going back. |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | begun | around-field.tsx, suggestions.ts | A suggestion’s menu can hide it here or everywhere. Steps are missing. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
+| `ChatAroundSet` | Preferences, Chats, Around the message box | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
 | `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /preferences/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
 | `ChatFreshSoon` | Refreshes context after this answer | built | `/chats` | “Not now” skips this time. |
 | `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |

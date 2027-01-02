@@ -66,7 +66,7 @@ export function AtMessage({ one, chat, project, acts, noBranch, noQuote, chapter
   const ask = useAskOpinions()
   const whose = own ? 'your message' : 'this reply'
   const why = off ?? noBranch ?? (one.state === 'waits' ? 'This message hasn’t been sent yet' : undefined)
-  const empty = one.words === '' ? 'There are no words in this message' : undefined
+  const empty = one.words === '' ? 'This message has no text' : undefined
   return (
     <span className="said-acts">
       <span className="said-near">
@@ -80,7 +80,7 @@ export function AtMessage({ one, chat, project, acts, noBranch, noQuote, chapter
         <MenuItem icon="comment" off={empty ?? noQuote} onAction={() => { acts.quote(one) }}>Quote</MenuItem>
         <MenuItem icon="link" onAction={() => { copyLater('the link', Promise.resolve(messageHref(chat, one.id))) }}>Copy link</MenuItem>
         <MenuRule />
-        <MenuItem icon="flag" note={chapter === undefined ? 'Name this place to find it again' : undefined} off={off} onAction={() => { acts.chapter(one) }}>
+        <MenuItem icon="flag" note={chapter === undefined ? 'Give this message a chapter name' : undefined} off={off} onAction={() => { acts.chapter(one) }}>
           {chapter === undefined ? 'Mark as chapter…' : 'Rename chapter…'}
         </MenuItem>
         {chapter !== undefined && <MenuItem icon="close" off={off} onAction={() => { acts.noChapter(one) }}>Remove chapter</MenuItem>}
@@ -99,7 +99,7 @@ export function BeganAt({ from }: { from: ChatFrom }) {
   return (
     <li className="chat-day chat-from">
       {from.name === null
-        ? <span>From a chat that’s in Trash or gone{time}</span>
+        ? <span>From a chat in Trash or permanently deleted{time}</span>
         : <Button look="text" size="small" icon="undo" href={messageHref(from.chat, from.said)}>
           <span>From “<Words>{from.name === '' ? `Chat ${String(from.chat)}` : from.name}</Words>”{time}</span>
         </Button>}
@@ -111,11 +111,11 @@ export function BeganAt({ from }: { from: ChatFrom }) {
 export function WentOn({ chats }: { chats: readonly ChatFrom[] }) {
   return (
     <li className="chat-went">
-      <LongList label="Chats that went on from here" rows={chats} keyOf={({ chat }) => chat} first={3}>
+      <LongList label="Chats continued from here" rows={chats} keyOf={({ chat }) => chat} first={3}>
         {(shown) => shown.map(({ chat, name }) => (
           <div key={chat} data-key={chat}>
             <Button look="text" size="small" icon="pr" href={`${addressOf('/chats')}?chat=${String(chat)}`}>
-              <span>Went on in “<Words>{name === null || name === '' ? `Chat ${String(chat)}` : name}</Words>”</span>
+              <span>Continued in “<Words>{name === null || name === '' ? `Chat ${String(chat)}` : name}</Words>”</span>
             </Button>
           </div>
         ))}
@@ -164,7 +164,7 @@ export function ChapterName({ said, now, writing, saving, off, onSave, onClose, 
     <Dialog
       isOpen
       title={was === '' ? 'Mark as chapter' : 'Rename chapter'}
-      sub="A chapter is a name for a place in a long chat. Open Chapters in the chat’s menu to jump to it."
+      sub="Name this part of the conversation. To return here, choose Chapters from the chat’s menu."
       onClose={onClose}
       returnTo={returnTo}
       actions={<Button look="primary" off={off ?? empty} isPending={saving?.isSaving ?? false} onPress={save}>Save</Button>}
@@ -177,7 +177,7 @@ export function ChapterName({ said, now, writing, saving, off, onSave, onClose, 
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); save() } }}
       />
       <Refused what="Not saved." isKept>{refused}</Refused>
-      {other !== undefined && <p>{other === '' ? 'This chapter is gone now. Save again to bring it back with your name.' : <>It’s called “<Words>{other}</Words>” now. Save again to use your name instead.</>}</p>}
+      {other !== undefined && <p>{other === '' ? 'This chapter was removed. Save again to add it with your name.' : <>This chapter is now called “<Words>{other}</Words>”. Save again to use your name instead.</>}</p>}
     </Dialog>
   )
 }

@@ -19,7 +19,7 @@ export function Chapters({ chapters, off, onOpen, onRename, onRemove }: Chapters
   const list = useNextLine()
   return (
     <div className="chat-chapters">
-      {chapters.length === 0 && <p>No chapters yet. Open the menu beside a message and choose “Mark as chapter…” to name a place in this chat.</p>}
+      {chapters.length === 0 && <p>No chapters yet. Choose “Mark as chapter…” from a message’s menu to add one.</p>}
       <LongList label="Chapters" rows={chapters} keyOf={({ said }) => said} first={12}>{(shown) => <ul ref={list} aria-label="Chapters" tabIndex={-1}>
         {shown.map(({ said, name }) => (
           <li key={said} data-key={said} data-actions>

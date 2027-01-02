@@ -16,7 +16,7 @@ export interface Suggestion {
 export const whens = [
   { id: 'half_full', name: 'The context is more than half full' },
   { id: 'uncommitted', name: 'This chat changed files that aren’t committed' },
-  { id: 'untested', name: 'Code changed and no tests ran since' },
+  { id: 'untested', name: 'No tests have run since the code changed' },
   { id: 'plan_low', name: 'Less than 10% of the plan is left' },
   { id: 'always', name: 'Always' },
 ] as const
