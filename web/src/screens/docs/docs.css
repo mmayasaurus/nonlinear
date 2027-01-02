@@ -504,6 +504,10 @@
     align-items: center;
     gap: 2px;
     margin-left: auto;
+
+    > .segments {
+      margin-inline-end: 10px;
+    }
   }
   .docs-access {
     color: var(--mut);
@@ -694,7 +698,8 @@
   }
   .docs-strip-acts {
     display: flex;
-    gap: 16px;
+    flex-wrap: wrap;
+    gap: 4px 16px;
 
     .button {
       font-size: inherit;

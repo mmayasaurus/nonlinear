@@ -88,7 +88,7 @@ export function PageText({ text, onText, writes, name, slots = noSlots, areLines
       {writes && Editor && !hasFailed ? (
         <Editor {...writes} {...{ text, onText, name, slots, areLinesOurs, marks, pages }} onFail={() => { setFailed(true); writes.field?.failed() }}>{toRead}</Editor>
       ) : toRead}
-      {(marks === 'stay' || (marks && marks.length > 0)) && <BesidePlaces box={box} isRight>{(place) => <PlaceBar>{who?.(Number(place))}</PlaceBar>}</BesidePlaces>}
+      {(marks === 'stay' || (marks && marks.length > 0)) && <BesidePlaces box={box} isNear>{(place) => <PlaceBar>{who?.(Number(place))}</PlaceBar>}</BesidePlaces>}
     </div>
   )
 }

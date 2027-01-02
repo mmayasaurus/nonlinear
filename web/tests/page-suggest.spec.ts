@@ -131,5 +131,6 @@ test('a page without suggestions looks as before, and what is being written is n
   const plain = await openWindow({ path: `/docs?doc=${String(other)}` })
   await expect(plain.getByRole('textbox', { name: 'Plain, the text' })).toBeVisible()
   // Only the switch names them: nothing waits here, and nothing says that something did.
-  await expect(plain.getByText(/uggest(?!ing$)/)).toHaveCount(0)
+  await expect(plain.getByRole('radio', { name: 'Suggesting' })).toBeVisible()
+  await expect(plain.getByText('uggest').and(plain.locator(':not(.segments *)'))).toHaveCount(0)
 })

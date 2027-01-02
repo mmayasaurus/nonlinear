@@ -1,3 +1,5 @@
+import { toEndOfLine, toStartOfLine } from './keys.ts'
+import { expectNothingCutOff } from './well-made.ts'
 import { expect, expectRefusalIsSaid, expectWellMade, looks, picture, test, type Nonlinear } from './nonlinear.ts'
 
 // What others changed in a page since the owner had it in front of them, and "Suggesting", on a real server.
@@ -29,6 +31,15 @@ for (const { name, ...look } of looks) {
     await expect(window.locator('.page-place .portrait')).toHaveCount(2)
     await expectWellMade(window)
     await picture(window, testInfo.outputPath('since.png'))
+    // As narrow as a pane can be. The marks and the faces stand in the room at the left.
+    await window.setViewportSize({ width: 700, height: 700 })
+    const wide = () => window.locator('.docs-page').evaluate((one) => one.getBoundingClientRect().width)
+    await window.setViewportSize({ width: Math.round(700 - await wide() + 320), height: 700 })
+    await expect.poll(wide).toBeCloseTo(320, -1)
+    await expect(window.locator('.page-place .portrait')).toHaveCount(2)
+    for (const face of await window.locator('.page-place .portrait').all()) expect((await face.boundingBox())?.x).toBeGreaterThanOrEqual(0)
+    await expectNothingCutOff(window)
+    await picture(window, testInfo.outputPath('narrow.png'))
   })
 }
 
@@ -122,6 +133,104 @@ test('nothing typed is lost between “Editing” and “Suggesting”, with an 
   await expect(other.getByText('unsent suggestion')).toHaveCount(0)
 })
 
+test('with marks around it the cursor stands where somebody puts it, and their words go there', async ({ nonlinear, openWindow }) => {
+  test.slow()
+  const { page, write } = await changed(nonlinear)
+  // New and gone in the middle, gone at the beginning, gone at the end, and a paragraph that is new.
+  await write('agent-a', (was) => was.replace('gets it.', 'is told that it has it.').replace('Line 1 stays', 'Stays').replace('Line 2 stays as it is.', 'Line 2 stays').replace('Line 3 stays as it is.', 'New.\n\nLine 3 stays as it is.'))
+  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+  const field = window.getByRole('textbox', { name: 'How claims work, the text' })
+  const { keyboard } = window
+  const wrong: string[] = []
+  for (const text of ['The first agent to ask is told that it has it.', 'Stays as it is.', 'Line 2 stays', 'New.']) {
+    const line = field.locator('p', { hasText: new RegExp(`^${text.replaceAll('.', '\\.')}$`) })
+    await expect(line).toHaveAttribute('data-changed')
+    const at = await line.evaluate((one) => [...one.parentElement?.querySelectorAll(':scope > p') ?? []].indexOf(one))
+    const own = field.locator(':scope > p').nth(at)
+    /** Writes, looks where it went, and takes it back. */
+    const expectAt = async (how: string, before: string, after: string) => {
+      await keyboard.type('#')
+      const now = await own.textContent()
+      if (now !== `${before}#${after}`) wrong.push(`${how}: ${String(now)}`)
+      await keyboard.press('ControlOrMeta+z')
+      await expect(own).toHaveText(text)
+    }
+    /** Where a letter stands in the window. */
+    const spot = (letter: number, side: number) => own.evaluate((one, [nth, part]) => {
+      const walk = document.createTreeWalker(one, NodeFilter.SHOW_TEXT)
+      let left = nth
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const { length } = node as Text
+        if (left < length) {
+          const range = document.createRange()
+          range.setStart(node, left)
+          range.setEnd(node, left + 1)
+          const { left: x, top, width, height } = range.getBoundingClientRect()
+          return { x: x + width * part, y: top + height / 2 }
+        }
+        left -= length
+      }
+      throw new Error('There is no such letter.')
+    }, [letter, side] as const)
+    for (let i = 0; i < text.length; i += 1) {
+      for (const [side, more] of [[0.2, 0], [0.8, 1]] as const) {
+        const { x, y } = await spot(i, side)
+        await window.mouse.click(x, y)
+        await expectAt(`click at ${String(i)}, ${String(side)}`, text.slice(0, i + more), text.slice(i + more))
+      }
+    }
+    const inside = async () => {
+      const { x, y } = await spot(1, 0.2)
+      await window.mouse.click(x, y)
+    }
+    for (let i = 0; i <= text.length; i += 1) {
+      await inside()
+      await keyboard.press(toStartOfLine)
+      for (let n = 0; n < i; n++) await keyboard.press('ArrowRight')
+      await expectAt(`start and ${String(i)} to the right`, text.slice(0, i), text.slice(i))
+      await inside()
+      await keyboard.press(toEndOfLine)
+      for (let n = 0; n < i; n++) await keyboard.press('ArrowLeft')
+      await expectAt(`end and ${String(i)} to the left`, text.slice(0, text.length - i), text.slice(text.length - i))
+      if (i === 0) continue
+      await inside()
+      await keyboard.press(toStartOfLine)
+      for (let n = 0; n < i; n++) await keyboard.press('Shift+ArrowRight')
+      await expectAt(`${String(i)} chosen from the start`, '', text.slice(i))
+    }
+  }
+  expect(wrong).toEqual([])
+})
+
+test('no key gets lost when the marks are drawn anew around the cursor', async ({ nonlinear, openWindow }) => {
+  const { page, write, saved } = await changed(nonlinear)
+  await write('agent-a', (was) => was.replace('gets it.', 'is told that it has it.'))
+  const window = await openWindow({ path: `/docs?doc=${String(page)}` })
+  const { keyboard } = window
+  const own = window.locator('.page-write > p').first()
+  const text = 'The first agent to ask is told that it has it.'
+  await expect(own).toHaveAttribute('data-changed')
+  await own.click({ position: { x: 200, y: 8 } })
+  // Right after the first press the editor takes a way to its very beginning for one of the browser's own.
+  await window.waitForTimeout(400)
+  await keyboard.press(toStartOfLine)
+  await keyboard.press('ArrowRight')
+  await keyboard.press('ArrowRight')
+  for (let i = 0; i < 5; i++) {
+    // Each of the two is saved while somebody goes on, and then the words of the passage are compared again.
+    for (const [change, now] of [['#', text.replace('The', 'Th#e')], ['Backspace', text]] as const) {
+      await (change === '#' ? keyboard.type(change) : keyboard.press(change))
+      await expect(own).toHaveText(now)
+      let isSaved = false
+      for (let after = 0; after < 3; isSaved ||= (await saved()).startsWith(now), after += isSaved ? 1 : 0) {
+        for (let n = 0; n < 9; n++) await keyboard.press('ArrowRight')
+        for (let n = 0; n < 9; n++) await keyboard.press('ArrowLeft')
+      }
+      await expect(own.locator('mark')).not.toHaveCount(0)
+    }
+  }
+})
+
 test('a page with changes can be written in at once, and as text its changes stand above it', async ({ nonlinear, openWindow }) => {
   const { page, write, saved, unread } = await changed(nonlinear)
   await write('agent-a', (was) => was.replace('gets it.', 'is told that it has it.'))
@@ -129,7 +238,7 @@ test('a page with changes can be written in at once, and as text its changes sta
   const field = window.getByRole('textbox', { name: 'How claims work, the text' })
   await expect(field.locator('[data-changed="1"]')).toBeVisible()
   await field.getByText('is told that it has it.').click()
-  await window.keyboard.press('End')
+  await window.keyboard.press(toEndOfLine)
   await window.keyboard.type(' Mine.')
   await expect.poll(saved).toContain('The first agent to ask is told that it has it. Mine.')
   await write('agent-a', (was) => was.replace('Line 2 stays', 'Line 2 is new'))

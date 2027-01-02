@@ -330,6 +330,12 @@ export async function openPage(root: HTMLElement, text: string, ways: Ways): Pro
       view.dispatch(placeSlots(view.state, all, source()?.source === counted ? source() : null))
     },
     mark(places, counted) {
+      // The marks are drawn into the line with the cursor, and then the editor puts that back where it
+      // last knew it. A key may have moved it a moment ago, and the browser says so only later.
+      const before = view.state
+      view.dom.ownerDocument.dispatchEvent(new Event('selectionchange'))
+      // A letter was still on its way, too. The marks come with the text that has it.
+      if (view.state.doc !== before.doc) return
       const source = markdownSourceKey.getState(view.state)?.current
       const tr = placeMarks(view.state, places, counted !== null && source?.source === counted ? source : null)
       if (tr) view.dispatch(tr)

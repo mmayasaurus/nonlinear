@@ -40,8 +40,10 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
   if (now?.read && !visit) keep({ of, read: now.read, seen: [], seenAt: 0 })
   if (now !== last) {
     setLast(now)
-    // All that was marked has been read, and something new came: only that is marked from here on.
-    if (visit && last && seen.length > 0 && !last.places.some(isNews) && places.some(isNews)) keep(after(visit, last, visit.seenAt))
+    // All that was marked has been read, and something new came: only that is marked from here on. What
+    // the owner writes in a marked place makes it another one, but nothing new of somebody else.
+    const newest = Math.max(...(last?.places ?? []).map(({ at }) => at))
+    if (visit && last && seen.length > 0 && !last.places.some(isNews) && places.some((place) => isNews(place) && place.at > newest)) keep(after(visit, last, visit.seenAt))
   }
   const saw = (keys: readonly string[]) => {
     if (!now) return

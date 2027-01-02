@@ -2,7 +2,7 @@
 // the text: new words get a ground, and words that are gone are drawn by the style sheet, so they can't
 // be written in, copied or saved.
 import type { Node } from '@milkdown/kit/prose/model'
-import { Plugin, PluginKey, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet } from '@milkdown/kit/prose/view'
 import type { MarkdownSource } from '@milkdown/kit/transformer'
 import { plainWords, wordsChanged, type ChangedPlace, type Run } from '../changed.ts'
@@ -18,7 +18,21 @@ export const marks = () =>
       init: () => DecorationSet.empty,
       apply: (tr, set) => (tr.getMeta(marksKey) as DecorationSet | undefined) ?? set.map(tr.mapping, tr.doc),
     },
-    props: { decorations: (state) => marksKey.getState(state) },
+    props: {
+      decorations: (state) => marksKey.getState(state),
+      // WebKit would give the new words the look of the mark that they replace, as a style of their own.
+      // So the editor writes them, as it does over several paragraphs.
+      handleKeyPress: (view, event) => {
+        const { selection, tr } = view.state
+        const { from, to, empty } = selection
+        if (empty || event.key.length !== 1 || event.ctrlKey || event.metaKey || !(selection instanceof TextSelection)) return false
+        if (marksKey.getState(view.state)?.find(from, to).length === 0) return false
+        const text = event.key
+        const write = () => tr.insertText(text).scrollIntoView().setMeta('uiEvent', 'input')
+        if (!view.someProp('handleTextInput', (takes) => takes(view, from, to, text, write))) view.dispatch(write())
+        return true
+      },
+    },
   })
 
 /** So long all places together may be compared word by word, in milliseconds. After that the others are

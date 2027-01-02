@@ -1,4 +1,5 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Button } from './button.tsx'
 import { wordsChanged, type ChangedPlace, type Run } from './changed.ts'
 import { Words } from './long-words.tsx'
 import './page/page.css'
@@ -15,12 +16,45 @@ export function ChangedRuns({ runs, isSuggested = false }: { runs: readonly Run[
     : <del key={i} className="changed-gone"><span className="unseen">{isSuggested ? 'removed ' : 'Gone: '}</span><Words>{text}</Words></del>))
 }
 
-function passagesIn(places: readonly ChangedPlace[]) {
+/** So many letters that stayed are shown on each side of a change. */
+const AROUND = 120
+/** So many letters all passages show at first. A browser takes over a second for one very long line. */
+const MOST = 12_000
+
+interface Passage {
+  line: number
+  runs: readonly Run[]
+  /** Without most of what stayed, and with the beginning of what is very long. */
+  short: readonly Run[]
+  /** Something new or gone isn't in `short`. */
+  isCut: boolean
+}
+
+const start = (text: string, size: number) => [...new Intl.Segmenter().segment(text.slice(0, size + 40))].filter(({ index }) => index < size).map(({ segment }) => segment).join('')
+const end = (text: string, size: number) => [...new Intl.Segmenter().segment(text.slice(-size - 40))].filter(({ index }) => index >= 40).map(({ segment }) => segment).join('')
+
+function shortened(runs: readonly Run[], most: number): Pick<Passage, 'short' | 'isCut'> {
+  let isCut = false
+  const short = runs.map(({ text, kind }, i): Run => {
+    if (kind !== 'same') {
+      if (text.length <= most) return { text, kind }
+      isCut = true
+      return { text: `${start(text, most)}…`, kind }
+    }
+    const [before, after] = [i > 0 ? AROUND : 0, i < runs.length - 1 ? AROUND : 0]
+    if (text.length <= before + after + AROUND) return { text, kind }
+    return { text: `${before ? start(text, before) : ''}…${after ? end(text, after) : ''}`, kind }
+  })
+  return { short, isCut }
+}
+
+function passagesIn(places: readonly ChangedPlace[]): Passage[] {
   const ends = performance.now() + TIME
+  const most = Math.max(200, Math.round(MOST / 2 / Math.max(1, places.length)))
   return places.map(({ line, was, now }) => {
     const whole: Run[] = [{ text: was ?? '', kind: 'gone' }, { text: now ?? '', kind: 'new' }]
     const runs = was === null || now === null || performance.now() > ends ? whole.filter(({ text }) => text !== '') : wordsChanged(was, now)
-    return { line: line + 1, runs }
+    return { line: line + 1, runs, ...shortened(runs, most) }
   })
 }
 
@@ -37,13 +71,21 @@ export function ChangedPassages({ places, who }: ChangedPassagesProps) {
   return (
     // It scrolls by itself, so VoiceOver and the keys have to get there.
     <div className="changed-passages" role="group" aria-label="What changed" tabIndex={0}>
-      {all.map(({ line, runs }, i) => (
-        <div key={i} className="changed-passage" data-changed={i + 1}>
-          <small>Line {line}</small>
-          <p><ChangedRuns runs={runs} /></p>
-          {who?.(i + 1)}
-        </div>
-      ))}
+      {all.map((one, i) => <OnePassage key={i} {...one} place={i + 1}>{who?.(i + 1)}</OnePassage>)}
+    </div>
+  )
+}
+
+function OnePassage({ line, runs, short, isCut, place, children }: Passage & { place: number; children: ReactNode }) {
+  const [isWhole, setWhole] = useState(false)
+  return (
+    <div className="changed-passage" data-changed={place}>
+      <small>Line {line}</small>
+      <p>
+        <ChangedRuns runs={isWhole ? runs : short} />
+        {isCut && !isWhole && <> <Button look="text" onPress={() => { setWhole(true) }}>Show all of it</Button></>}
+      </p>
+      {children}
     </div>
   )
 }

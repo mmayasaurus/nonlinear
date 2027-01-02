@@ -32,14 +32,14 @@ function besideOf(box: HTMLElement): Beside[] {
 interface BesidePlacesProps {
   /** What the places are in. It is what these are placed by, too. */
   box: RefObject<HTMLElement | null>
-  /** At the right of the text: at the left the editor has the buttons of its blocks. */
-  isRight?: boolean
+  /** Close to the text: in the editor the buttons of a block stand there, too. */
+  isNear?: boolean
   /** What stands beside a place, by its number: "1". */
   children: (place: string) => ReactNode
 }
 
 /** Something beside each marked place, as high as that is. */
-export function BesidePlaces({ box, isRight = false, children }: BesidePlacesProps) {
+export function BesidePlaces({ box, isNear = false, children }: BesidePlacesProps) {
   const [beside, setBeside] = useState<readonly Beside[]>([])
   useLayoutEffect(() => {
     const { current: its } = box
@@ -60,7 +60,7 @@ export function BesidePlaces({ box, isRight = false, children }: BesidePlacesPro
     }
   }, [box])
   return beside.map(({ name: number, top, height }) => (
-    <span key={number} className="page-beside" data-right={isRight || undefined} style={{ top, height }}>
+    <span key={number} className="page-beside" data-near={isNear || undefined} style={{ top, height }}>
       <AnyWords inRow>{children(number)}</AnyWords>
     </span>
   ))

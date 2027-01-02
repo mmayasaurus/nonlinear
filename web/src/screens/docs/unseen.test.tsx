@@ -7,6 +7,7 @@ import type { PageView } from '../../wire/PageView.ts'
 // Nothing is taken back, marked as read or sent that the owner didn't have in front of them.
 
 const calls: unknown[] = []
+const asks: ({ version: number } | null)[] = []
 let answer: unknown
 let since: PageSince | undefined
 let drafts: Record<string, Draft> = {}
@@ -18,7 +19,7 @@ const store = {
 }
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store, useWhichData: () => 1, useNotNow: () => undefined,
-  useAnswer: () => ({ answer: since }), useLast: (now: unknown) => now,
+  useAnswer: (ask: { window: { page_since: { read: { version: number } | null } } }) => { asks.push(ask.window.page_since.read); return { answer: since } }, useLast: (now: unknown) => now,
   useDrafts: () => ({ drafts, states: {}, write: nothing, putAway: (name: string, sent: string) => {
     if (drafts[name]?.text === sent) drafts = Object.fromEntries(Object.entries(drafts).filter(([one]) => one !== name))
   } }),
@@ -38,7 +39,7 @@ const { Ready } = await import('./suggesting.tsx')
 
 afterEach(() => {
   resetHooks()
-  calls.length = said.length = added.length = 0
+  calls.length = asks.length = said.length = added.length = 0
   drafts = {}
   vi.unstubAllGlobals()
   vi.useRealTimers()
@@ -55,6 +56,22 @@ test('as long as the changes are those of another version than shows, none can b
   expect(calls).toEqual([])
   await renderHooks(() => useAt(3)).onTakeBack()
   expect(calls).toMatchObject([{ take_back_since: { places: ['b'], from: 'c' } }])
+})
+
+test('what the owner writes in a marked place doesn’t take its mark away, and a new change of somebody else does', async () => {
+  const place = (key: string, at: number) => ({ key, by: ['agent-b'], at, took_out: false, marks: [{ line: 0, was: null, now: key }] })
+  const draw = (version: number, ...places: ReturnType<typeof place>[]) => {
+    since = { version, sha: 'c', read: { version: 1, at: 1, seen: [] }, places }
+    return renderHooks(() => usePageSince(1, { version, text: 'A' } as PageView, () => Promise.resolve()))
+  }
+  const asked = () => asks.at(-1)?.version
+  draw(2, place('a', 5)).since.onSaw(['a'])
+  await Promise.resolve()
+  draw(3, place('a, and mine', 5))
+  expect(asked()).toBe(1)
+  draw(3, place('a, and mine', 5)).since.onSaw(['a, and mine'])
+  draw(4, place('a, and mine', 5), place('b', 9))
+  expect(asked()).toBe(3)
 })
 
 const draft = (text: string) => ({ from: 'First', text }) as Draft
