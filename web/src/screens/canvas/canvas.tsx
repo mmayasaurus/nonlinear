@@ -702,12 +702,26 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       onGone: () => { active.delete(close) } })
     active.set(close, { id, stamps })
   }
-  const openCheck = (thing: CanvasThing) => {
+  /** The panel isn't there yet, and gets the focus as soon as it is. */
+  const comesToPanel = useRef(false)
+  useLayoutEffect(() => {
+    if (!comesToPanel.current || !panel.current) return
+    comesToPanel.current = false
+    panel.current.focus()
+  })
+  const goToPanel = () => {
+    if (panel.current) panel.current.focus()
+    else comesToPanel.current = true
+  }
+  const openCheck = (thing: CanvasThing, fromMenu = false) => {
     setChecking(thing.id)
     setSide('check')
     setHasSide(true)
+    // A frame later it could take the focus from the finding that somebody is pressing by then, and
+    // the press would be lost. Only a menu gives the focus back first when it closes.
+    if (!fromMenu) goToPanel()
     requestAnimationFrame(() => {
-      panel.current?.focus()
+      if (fromMenu) panel.current?.focus()
       showArea([byN.get(thing.n)])
     })
   }
@@ -1218,7 +1232,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const inPanel = panel.current?.contains(document.activeElement) === true
     if (!inPanel) {
       setHasSide(true)
-      requestAnimationFrame(() => { panel.current?.focus() })
+      goToPanel()
       return
     }
     const order: readonly Side[] = ['things', 'notes', 'talk', 'changes']
