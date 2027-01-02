@@ -54,6 +54,14 @@ pub fn all(b: &Bench) -> Value {
         let mine = place(issue);
         let above = places.iter().filter(|one| one.0 == mine.0 && **one < mine);
         issue["board_order"] = json!(above.count());
+        // Nobody can review: done again, the owner is told again. Another number, the same notice.
+        if let Some(record) = issue["commit_reviews"].as_str() {
+            let mut record: Value = serde_json::from_str(record).unwrap();
+            if record["notice"].is_array() {
+                record["notice"][0].take();
+            }
+            issue["commit_reviews"] = json!(record.to_string());
+        }
     }
     all
 }

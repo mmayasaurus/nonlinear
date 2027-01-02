@@ -925,6 +925,8 @@ function SwitchNow() {
 const proofTeam: TeamView = {
   id: 1, prefix: 'TST', name: 'Test', statuses, repos: [],
   related_by_name: false, proof_rules: { '*': 'agent', docs: 'checks', chore: 'checks' },
+  // With `?reviews=` every pull request is reviewed first, except for chores.
+  ...(asked.has('reviews') && { reviewers: { rules: [{ project: null, on: true, count: 1, take_next: true, order: [] }], numbers: [{ project: null, type: 'chore', count: 0 }] } }),
   who_checks: [
     { project: null, type: null, issues: 'other_kind', pulls: null },
     ...(asked.get('lines') === 'none'
@@ -945,6 +947,14 @@ function ProofNow() {
     for (const { field, from, to } of op.edit.flatMap(({ changes }) => changes)) {
       if (field === 'proof_rules') {
         setTeam((before) => ({ ...before, proof_rules: to as TeamView['proof_rules'] }))
+        continue
+      }
+      if (field === 'reviewers') {
+        setTeam((before) => {
+          const next = { ...before }
+          delete next.reviewers
+          return to === null ? next : { ...next, reviewers: to as unknown as NonNullable<TeamView['reviewers']> }
+        })
         continue
       }
       const [seen, wanted] = [asLine(from), asLine(to)]

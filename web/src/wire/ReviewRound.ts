@@ -3,4 +3,8 @@ import type { ReviewFinding } from "./ReviewFinding.ts";
 import type { ReviewTarget } from "./ReviewTarget.ts";
 import type { ReviewVerdict } from "./ReviewVerdict.ts";
 
-export type ReviewRound = { number: number, target: ReviewTarget, by: string, findings: Array<ReviewFinding>, answers: Array<string>, checked: ReviewTarget | null, verdicts: Array<ReviewVerdict>, };
+export type ReviewRound = { number: number, target: ReviewTarget, by: string, 
+/**
+ * How hard the reviewer thought, as far as that is known.
+ */
+effort?: string, findings: Array<ReviewFinding>, answers: Array<string>, checked: ReviewTarget | null, verdicts: Array<ReviewVerdict>, };

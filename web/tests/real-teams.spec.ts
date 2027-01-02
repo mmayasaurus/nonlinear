@@ -1661,9 +1661,28 @@ test.describe('teams', () => {
     await picker.getByRole('button', { name: /Find a reviewer/ }).click()
     await page.getByRole('option', { name: /agent-b/ }).click()
     await picker.getByRole('button', { name: 'Add reviewer', exact: true }).click()
-    await expect(other.getByRole('grid', { name: 'Reviewers' })).toContainText('agent-b')
+    const list = (of: Page) => of.getByRole('grid', { name: 'Reviewers' })
+    await expect(list(other)).toContainText('agent-b')
+    await expect(list(other)).toContainText('1st review')
+    // The same agent once more: with one review it only steps in, and with two it does both.
+    await page.getByRole('button', { name: 'Add reviewer…' }).click()
+    await picker.getByRole('button', { name: /Find a reviewer/ }).click()
+    await page.getByRole('option', { name: /agent-b/ }).click()
+    await expect(picker).toContainText('This AI is also reviewer 1.')
+    await picker.getByRole('button', { name: 'Add reviewer', exact: true }).click()
+    await expect(list(other).getByRole('row').nth(1)).toContainText('Only if an earlier reviewer is unavailable')
     await page.getByRole('radiogroup', { name: 'Number of reviews' }).getByRole('radio', { name: '2', exact: true }).click()
     await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules[0]?.count).toBe(2)
+    await expect(list(other).getByRole('row').nth(1)).toContainText('2nd review · Also assigned to the 1st review')
+    const skips = (of: Page) => of.getByRole('switch', { name: 'Skip the AI that wrote it' })
+    await expect(skips(page)).toBeChecked()
+    await expect(page.getByText(/only if no other reviewer is available/)).toBeVisible()
+    await skips(page).press('Space')
+    await expect(skips(other)).not.toBeChecked()
+    await skips(page).press('Space')
+    await expect(skips(other)).toBeChecked()
+    await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules[0]?.same_maker).toBe(false)
+    await expect(other.getByText(/If no one else is available, the review waits/)).toBeVisible()
     await expectRefusalIsSaid(page, () => kind(page, 'Chores').getByRole('radio', { name: 'You' }).click())
     await expect(kind(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await away(page)
@@ -1960,6 +1979,7 @@ test('the issue shows the findings and the owner can go ahead for just that comm
   await writer.call({ claim: { id, anyway: false, with: [] } })
   const page = await openWindow({ path: `/issue/${id}`, size: 'least' })
   const card = page.getByRole('region', { name: 'Review before pull requests' })
+  const waiting = await openWindow({ path: '/waiting' })
   const patch = 'diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new'
   const target = { repo, branch: id, commit: 'a'.repeat(40) }
   await writer.call({ review: { id, change: { request: { target, patch } } } })
@@ -1968,6 +1988,8 @@ test('the issue shows the findings and the owner can go ahead for just that comm
   await reader.call({ review: { id, change: { hand_in: { revision, findings: [
     { what: 'Drops a line', place: 'file:1', why: 'The last line goes missing', confidence: 'high', weight: 'must', example: null },
   ] } } } })
+  await expect(card).toContainText('agent-b found 1 problem. agent-a is fixing it.')
+  await expect(card).toContainText('Next: Open or update the pull request if the review passes.')
   await expect(card).toContainText('Drops a line')
   await expect(card).toContainText('file:1')
   await card.getByRole('button', { name: 'Skip remaining reviews…' }).click()
@@ -1978,6 +2000,12 @@ test('the issue shows the findings and the owner can go ahead for just that comm
   await writer.call({ review: { id, change: { request: { target: { ...target, commit: 'b'.repeat(40) }, patch } } } })
   await expect(card).toContainText('Reading the change')
   await expect(card).toContainText('Drops a line')
+  // With nobody left the owner hears it, and gets to the issue from there.
+  await expect(waiting.getByText('No reviewer is available for')).toHaveCount(0)
+  const now = await reader.call({ reviews: { id } })
+  await reader.call({ review: { id, change: { stop: { revision: now.revision } } } })
+  await waiting.getByText(`No reviewer is available for ${id}`).first().click()
+  await expect(waiting.getByRole('link', { name: `Open ${id}` })).toHaveAttribute('href', new RegExp(`/issue/${id}$`))
 })
 
 test('a team asks for approval, an issue links a pull request, and the yes belongs to one commit', async ({ nonlinear, openWindow }) => {

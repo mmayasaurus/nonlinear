@@ -2725,6 +2725,8 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         .report(&agent, "test", &at, Report::Started(Start::New))
         .unwrap();
     let session = b.store.session_for(reader.id, &at).unwrap();
+    // Reviews that nobody can do wait for the owner too by now, and would hold new work.
+    b.store.set_waits_for_me(&owner(), None).unwrap();
     let held = b.issue("On hold");
     b.store
         .claim(

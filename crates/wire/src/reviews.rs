@@ -11,7 +11,39 @@ pub enum Reviewer {
     Model {
         place: crate::ChatPlace,
         name: String,
+        /// Without it the review begins as any new chat with this model does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        effort: Option<ReviewEffort>,
     },
+}
+
+impl Reviewer {
+    /// Two lines can name the same AI and still ask it for different effort.
+    pub fn same_ai(&self, other: &Reviewer) -> bool {
+        match (self, other) {
+            (
+                Reviewer::Model { place, name, .. },
+                Reviewer::Model {
+                    place: there,
+                    name: called,
+                    ..
+                },
+            ) => place == there && name == called,
+            _ => self == other,
+        }
+    }
+}
+
+/// One step that the model offers: its setting and value, and how the model calls it. The
+/// history keeps those words even if the model has other steps later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ReviewEffort {
+    pub setting: String,
+    pub value: String,
+    pub label: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +55,23 @@ pub struct ReviewRule {
     pub count: u32,
     pub take_next: bool,
     pub order: Vec<Reviewer>,
+    /// The owner lets an AI review what the same maker's AI wrote. Otherwise it is skipped.
+    // Missing means prefer another maker, but use this one if nobody else can read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub same_maker: Option<bool>,
+}
+
+/// How many reviews a project or a type of work has if that is another number than its team's.
+/// Who reviews stays in the list. None at all is 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct ReviewNumber {
+    pub project: Option<i64>,
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,14 +79,54 @@ pub struct ReviewRule {
 #[serde(deny_unknown_fields)]
 pub struct Reviewers {
     pub rules: Vec<ReviewRule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<ReviewNumber>>"))]
+    pub numbers: Vec<ReviewNumber>,
 }
 
 impl Reviewers {
-    pub fn for_project(&self, project: Option<i64>) -> Option<&ReviewRule> {
-        self.rules
-            .iter()
-            .find(|one| one.project == project)
-            .or_else(|| self.rules.iter().find(|one| one.project.is_none()))
+    /// The reviews that an issue needs. The nearest number counts: the type in this project,
+    /// the project, the type in the team, the team. `without` says where the owner chose "No
+    /// review" for pull requests before these numbers existed.
+    pub fn for_issue(
+        &self,
+        project: Option<i64>,
+        kind: Option<&str>,
+        without: impl Fn(Option<i64>, Option<&str>) -> bool,
+    ) -> Option<ReviewRule> {
+        let team = self.rules.iter().find(|one| one.project.is_none());
+        let own = project.and_then(|_| self.rules.iter().find(|one| one.project == project));
+        // With reviews off, no number turns them on.
+        if !own.into_iter().chain(team).any(|one| one.on) {
+            return None;
+        }
+        let asks = |rule: &ReviewRule| if rule.on { rule.count } else { 0 };
+        let number = |project: Option<i64>, kind: Option<&str>| {
+            self.numbers
+                .iter()
+                .find(|one| one.project == project && one.kind.as_deref() == kind)
+                .map(|one| one.count)
+        };
+        let none = |project, kind| without(project, kind).then_some(0);
+        let mut count = None;
+        if project.is_some() && kind.is_some() {
+            count = number(project, kind).or_else(|| none(project, kind));
+        }
+        if count.is_none() && project.is_some() {
+            count = number(project, None)
+                .or_else(|| own.map(asks))
+                .or_else(|| none(project, None));
+        }
+        if count.is_none() && kind.is_some() {
+            count = number(None, kind).or_else(|| none(None, kind));
+        }
+        let count = count.or_else(|| team.map(asks)).unwrap_or(0);
+        let list = own.or(team)?;
+        (count > 0).then(|| ReviewRule {
+            on: true,
+            count,
+            ..list.clone()
+        })
     }
 }
 
@@ -163,10 +252,24 @@ pub struct ReviewRound {
     pub number: u32,
     pub target: ReviewTarget,
     pub by: String,
+    /// How hard the reviewer thought, as far as that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub effort: Option<String>,
     pub findings: Vec<ReviewFinding>,
     pub answers: Vec<String>,
     pub checked: Option<ReviewTarget>,
     pub verdicts: Vec<ReviewVerdict>,
+}
+
+/// A reviewer whose turn comes later.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct ReviewNext {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +281,18 @@ pub struct ReviewPage {
     pub target: Option<ReviewTarget>,
     pub state: ReviewState,
     pub by: Option<String>,
+    /// How hard whoever reads now thinks, as far as that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub effort: Option<String>,
+    /// Who answers the findings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub writer: Option<String>,
+    /// Who comes after the one that has it now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<ReviewNext>>"))]
+    pub next: Vec<ReviewNext>,
     pub skipped: Vec<String>,
     pub rounds: Vec<ReviewRound>,
     /// Only for the agent whose turn it is.

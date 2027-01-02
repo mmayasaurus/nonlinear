@@ -6,6 +6,7 @@ import type { Had } from '../wire/Had.ts'
 import type { Op } from '../wire/Op.ts'
 import type { OwnerOp } from '../wire/OwnerOp.ts'
 import type { Part } from '../wire/Part.ts'
+import type { ReviewNumber } from '../wire/ReviewNumber.ts'
 import type { Reviewers } from '../wire/Reviewers.ts'
 import type { RoomId } from '../wire/RoomId.ts'
 import type { What } from '../wire/What.ts'
@@ -14,6 +15,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { prefixFrom } from '../screens/welcome/prefix.ts'
 import { lookPref } from '../theme/look.ts'
 import { callName, kindOf } from './calls.ts'
+import { withNumber } from './review-numbers.ts'
 import { same } from './shown.ts'
 import type { Draft } from './store.ts'
 
@@ -93,7 +95,19 @@ export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue 
       }
     })
     const rules = [...current.filter((one) => !changed.has(one.project)), ...edits]
-    return rules.length ? { rules } : null
+    // Each exception is a number of its own, so only the ones picked here change.
+    const [had, wants, has] = [from, to, now].map((value) => (value as Reviewers | null)?.numbers ?? []) as [ReviewNumber[], ReviewNumber[], ReviewNumber[]]
+    const at = (all: ReviewNumber[], { project, type }: ReviewNumber) => all.find((one) => one.project === project && one.type === type)
+    const isSame = (one: ReviewNumber) => at(had, one)?.count === at(wants, one)?.count
+    const numbers = [...has.filter(isSame), ...wants.filter((one) => !isSame(one))]
+    // A project may have acquired a list in the other window. Its count now lives there.
+    let reviewers: Reviewers | null = rules.length || numbers.length ? { rules, ...(numbers.length > 0 && { numbers }) } : null
+    for (const one of numbers) {
+      if (reviewers && one.type === null && rules.some((rule) => rule.project === one.project)) {
+        reviewers = withNumber({ reviewers }, one, one.count)
+      }
+    }
+    return reviewers
   }
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)
   if ((field !== 'proof_rules' && field !== 'cycles' && field !== 'estimates') || !isTable(from) || !isTable(to) || !isTable(now)) return to

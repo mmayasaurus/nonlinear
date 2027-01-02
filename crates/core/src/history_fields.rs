@@ -130,6 +130,15 @@ pub(crate) fn field_words(
                             format!("{scope} · Off")
                         }
                     })
+                    .chain(list.numbers.iter().map(|one| {
+                        let project = one.project.map(|id| format!("Project {id}"));
+                        let scope = [one.kind.clone(), project]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(" in ");
+                        format!("{scope} · Reviews required: {}", one.count)
+                    }))
                     .collect::<Vec<_>>()
                     .join(", ")
             }),

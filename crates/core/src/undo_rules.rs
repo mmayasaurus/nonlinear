@@ -777,6 +777,15 @@ impl Verdict {
                 {
                     Way::None
                 }
+                // Nonlinear's own notice that no reviewer is left follows the review each time.
+                (_, "ask.new" | "ask.answer")
+                    if matches!(ways.first(), Some((_, Way::Review)))
+                        && (kind == "ask.new" || row.get(8)?) =>
+                {
+                    Way::None
+                }
+                // That notice goes with its issue. The next review brings it back if it's needed.
+                (Some("trash"), "ask.answer") if row.get(8)? => Way::None,
                 // Restoring a team can turn off access to Mac folders. Keep its notice.
                 (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
                 (Some("settle_note" | "undo" | "undo_since"), "note.state") => Way::NoteState,

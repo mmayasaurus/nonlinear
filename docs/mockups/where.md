@@ -154,7 +154,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `SettingsSearch` | Settings → Search | built | `/settings/search` (finding.tsx) | 17 options are folded away. Search model stays in sight because it can send texts to a company. |
 | `SettingsAppearanceOne` | Settings → Appearance | begun | `/settings/appearance` (appearance/live.tsx, appearance.tsx) | One scroll, with the color picker and the font list as pop-ups. Text size and the menu bar switch don’t exist yet. |
 | `TeamSettingsList` | Team settings → Planning | built | `/team/:team/settings/planning` (team/live.tsx, planning.tsx) | Seven entries at left. Statuses, Labels and Custom fields share “Issue fields”. |
-| `TeamReviews` | Team settings → Reviews | built | `/team/:team/settings/reviews` (proof.tsx, reviewers.tsx) | Pull requests have a menu, because their default follows finished issues. |
+| `TeamReviews` | Team settings → Reviews | built | `/team/:team/settings/reviews` (proof.tsx, reviewers.tsx) | When reviews before pull requests are on, each exception can set a different number of reviews. Each row shows the reviewer’s role and effort setting. Models are labeled “Read-only.” “Use the next available reviewer” appears below “Skip the AI that wrote it.” The average cost of a review is missing. |
 | `CrewInApp` | Crew | built | `/crew` (crew-page.tsx, live-crew.tsx) | Crew is part of the app again, with Talk between agents beside it. |
 | `AccountNearlyFull` | AI account running low | not built | `settings_one.py` | Inbox, suggested handoff and Mac notification for the same account. |
 
@@ -410,7 +410,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `WaysMoreNow`, `WaysMoreNowSmall`, `WaysMoreNowDark` | Rules protections and nine protection numbers open | not built | | |
 | `WayMoreNow` | Way of working with review round options | not built | | The last review covers the commit sent to GitHub, even if only one line changed. |
 | `IssueStepsNow`, `IssueStepsNowSmall` | Issue steps with joined agent and switch | not built | | |
-| `ReviewRunning` | Reviews before a pull request | begun | issue/commit-reviews.tsx | The issue shows the review number, state and findings. It doesn’t say who’s next. |
+| `ReviewRunning` | Reviews before a pull request | begun | `/issue/:issue` (commit-reviews.tsx) | The card shows how many problems each reviewer found, who’s fixing them and who reviews next. The steps of a way above it are missing, and so is how long each review took. The project asks for two reviews even on Usual. Merino is fixing three problems Gemini found. The next reviewer waits for the fixes. |
 | `ReviewLastRound` | Question after last review round (4 buttons) | not built | | |
 | `OpenedEarly` | Notice when PR opened before review rounds | not built | | |
 | `CommandsPane` | Native pane approving owner's own commands | not built | | |
@@ -422,8 +422,8 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `LiveKeyHeld` | Typing notice holding back suspected secret key | not built | | |
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
 | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/reviews`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. Replaced by `TeamReviews`. |
-| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Reviews | begun | team/reviewers.tsx | The team and each project can set the number and order of reviews. Rates and average costs aren’t shown. Replaced by `TeamReviews`. |
-| `ReviewersAdd` | Add reviewer | begun | Team settings > Reviews, team/reviewers.tsx | Search accounts, models and agents. Prices are shown in pages, with a link to OpenRouter. |
+| `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Reviews | begun | team/reviewers.tsx | Review before pull requests replaces the separate pull request row in `WhoChecks`. The average cost of a review isn’t shown. Replaced by `TeamReviews`. |
+| `ReviewersAdd` | Add reviewer | begun | team/reviewers.tsx | Search accounts and models. Choose agents with Who does it. The highlighted model shows its price in pages and a link to OpenRouter. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
 | `PracticeFind` | Practice section in Preferences General | built | `/settings`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
 | `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/settings/practice`, practice.tsx | |

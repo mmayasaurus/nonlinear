@@ -167,6 +167,17 @@ pub(crate) fn tidied(field: Field, to: &Value) -> Result<Option<Value>, CoreErro
         Field::Repos => clean_repos(to)?,
         Field::RelatedByName => to.clone(),
         Field::WhoChecks => clean_line(to)?,
+        // A type is kept as it is on an issue, or no issue would ever have it. What was left out
+        // stays out, as the page reads it back.
+        Field::Reviewers => match object::<nonlinear_wire::Reviewers>(to) {
+            Some(mut list) => {
+                for one in &mut list.numbers {
+                    one.kind = clean_type(one.kind.as_deref())?;
+                }
+                json!(list)
+            }
+            None => return Ok(None),
+        },
         // What was left out is written out, so that two that mean the same are the same.
         Field::Estimates => match object::<nonlinear_wire::Estimates>(to) {
             Some(estimates) => json!(estimates),
@@ -195,27 +206,24 @@ pub(crate) fn set_team(
     if *field == Field::Reviewers && !after.is_null() {
         let list: nonlinear_wire::Reviewers = serde_json::from_value(after.clone())?;
         let old: Option<nonlinear_wire::Reviewers> = serde_json::from_value(before.clone())?;
-        for rule in &list.rules {
-            if let Some(id) = rule.project
-                && !old.as_ref().is_some_and(|was| was.rules.contains(rule))
-                && !crate::projects::belongs_to(
-                    tx.conn,
-                    &Thing::find(tx.conn, &What::Project(id))?,
-                    Some(team.id),
-                )?
-            {
+        let rules = list
+            .rules
+            .iter()
+            .filter(|one| !old.as_ref().is_some_and(|was| was.rules.contains(one)))
+            .filter_map(|one| one.project);
+        let numbers = list
+            .numbers
+            .iter()
+            .filter(|one| !old.as_ref().is_some_and(|was| was.numbers.contains(one)))
+            .filter_map(|one| one.project);
+        for id in rules.chain(numbers) {
+            if !crate::projects::belongs_to(
+                tx.conn,
+                &Thing::find(tx.conn, &What::Project(id))?,
+                Some(team.id),
+            )? {
                 return Err(CoreError::Invalid(
                     "That project isn’t on this team. Choose another project.".into(),
-                ));
-            }
-            if rule
-                .order
-                .iter()
-                .enumerate()
-                .any(|(i, who)| rule.order[..i].contains(who))
-            {
-                return Err(CoreError::Invalid(
-                    "This reviewer is already on the list. Choose another reviewer.".into(),
                 ));
             }
         }

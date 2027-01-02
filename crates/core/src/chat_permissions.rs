@@ -94,6 +94,28 @@ pub fn family(place: ChatPlace, model: &str) -> Option<&'static str> {
         ChatPlace::Brought {} => return None,
         _ => (),
     }
+    if let Some(name) = named(model) {
+        return Some(name);
+    }
+    match place {
+        ChatPlace::Account {
+            program: AiProgram::Codex,
+            ..
+        } => Some("ChatGPT"),
+        ChatPlace::Account { program, .. } if program != AiProgram::Other => {
+            Some(program.facts().family)
+        }
+        _ => None,
+    }
+}
+
+/// Whose model this is, by its name or by the family of an agent. Nothing if neither says it.
+/// A model on this Mac has a maker too, although it has its own group in the settings.
+pub(crate) fn maker(name: &str) -> Option<&'static str> {
+    named(&name.replace(' ', "-"))
+}
+
+fn named(model: &str) -> Option<&'static str> {
     for word in model.rsplit('/') {
         let lower = word.to_ascii_lowercase();
         for &(name, prefixes) in FAMILIES {
@@ -108,16 +130,7 @@ pub fn family(place: ChatPlace, model: &str) -> Option<&'static str> {
             }
         }
     }
-    match place {
-        ChatPlace::Account {
-            program: AiProgram::Codex,
-            ..
-        } => Some("ChatGPT"),
-        ChatPlace::Account { program, .. } if program != AiProgram::Other => {
-            Some(program.facts().family)
-        }
-        _ => None,
-    }
+    None
 }
 
 pub(super) fn known(ai: &str) -> bool {

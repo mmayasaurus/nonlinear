@@ -90,6 +90,13 @@ pub(crate) fn object<T: DeserializeOwned>(value: &Value) -> Option<T> {
     serde_json::from_value(object).ok()
 }
 
+/// The type of a number of reviews as `team_settings::tidied` saves it: “Docs” and “docs” are one.
+fn as_saved(one: &nonlinear_wire::ReviewNumber) -> Option<String> {
+    crate::issues::clean_type(one.kind.as_deref())
+        .ok()
+        .flatten()
+}
+
 /// A status in either form.
 pub(crate) fn status(value: &Value) -> Option<StatusThen> {
     match number(value) {
@@ -234,14 +241,27 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
                         && rule.order.iter().all(|who| match who {
                             nonlinear_wire::Reviewer::Agent(id) => *id > 0,
                             nonlinear_wire::Reviewer::Account(_) => true,
-                            nonlinear_wire::Reviewer::Model { place, name } => {
+                            nonlinear_wire::Reviewer::Model {
+                                place,
+                                name,
+                                effort,
+                            } => {
                                 !matches!(place, nonlinear_wire::ChatPlace::Brought {})
                                     && crate::chats::model_name(name).is_ok()
+                                    && effort.as_ref().is_none_or(crate::chat_tuning::fits_effort)
                             }
+                        })
+                }) && list.numbers.iter().enumerate().all(|(at, one)| {
+                    (one.project.is_some() || one.kind.is_some())
+                        && one.project.is_none_or(|id| id > 0)
+                        && (one.kind.is_none() || as_saved(one).is_some_and(|kind| kind != "*"))
+                        && list.numbers[..at].iter().all(|other| {
+                            (other.project, as_saved(other)) != (one.project, as_saved(one))
                         })
                 })
             }),
-            "one list per project or team, each with a positive number of reviews",
+            "one list per project or team, each with a positive number of reviews, and one \
+             number for each project or type of work that differs",
         ),
         Field::Estimates => (
             object::<nonlinear_wire::Estimates>(value).is_some_and(|estimates| {

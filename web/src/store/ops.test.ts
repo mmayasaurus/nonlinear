@@ -66,4 +66,13 @@ test('two windows can change the review count and the list for the same project'
   const now = { rules: [{ ...rule, order: [...rule.order, { agent: 2 }] }] }
   const change = { field: 'reviewers' as const, from, to: { rules: [{ ...rule, count: 2 }] } }
   expect(rebase(change, now).to).toEqual({ rules: [{ ...now.rules[0], count: 2 }] })
+  // An exception of one window never takes that of the other along.
+  const docs = { project: null, type: 'docs', count: 0 }
+  const bugs = { project: 1, type: 'bug', count: 2 }
+  const none = { field: 'reviewers' as const, from, to: { ...from, numbers: [docs] } }
+  const project = { project: 1, type: null, count: 2 }
+  const numbered = { ...none, from: { rules: [] }, to: { rules: [], numbers: [project] } }
+  expect(rebase(numbered, now).to).toEqual({ rules: [{ ...now.rules[0], count: 2 }] })
+  expect(rebase(none, { ...from, numbers: [bugs] }).to).toEqual({ ...from, numbers: [bugs, docs] })
+  expect(rebase({ ...none, from: none.to, to: from }, { ...from, numbers: [docs, bugs] }).to).toEqual({ ...from, numbers: [bugs] })
 })

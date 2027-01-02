@@ -61,15 +61,18 @@ export function withLine(lines: readonly WhoChecksLine[], to: WrittenLine, names
   const issues = to.issues ?? (isOwn ? 'other_kind' : null)
   if (issues === null) return rest
   const all = [...rest, { project: to.project, type: to.type, issues, pulls: to.pulls }]
+  return all.sort(inOrder(names))
+}
+
+/** The team, its types by name, then each project by its name with its types. */
+export function inOrder(names: ReadonlyMap<number, string>) {
   const nameOf = (project: number | null) => (project === null ? '' : (names.get(project) ?? '').toLowerCase())
-  return all.sort(
-    (one, other) =>
-      Number(one.project !== null) - Number(other.project !== null)
-      || (nameOf(one.project) < nameOf(other.project) ? -1 : Number(nameOf(one.project) > nameOf(other.project)))
-      || (one.project ?? 0) - (other.project ?? 0)
-      || Number(one.type !== null) - Number(other.type !== null)
-      || ((one.type ?? '') < (other.type ?? '') ? -1 : Number((one.type ?? '') > (other.type ?? ''))),
-  )
+  return (one: Place, other: Place): number =>
+    Number(one.project !== null) - Number(other.project !== null)
+    || (nameOf(one.project) < nameOf(other.project) ? -1 : Number(nameOf(one.project) > nameOf(other.project)))
+    || (one.project ?? 0) - (other.project ?? 0)
+    || Number(one.type !== null) - Number(other.type !== null)
+    || ((one.type ?? '') < (other.type ?? '') ? -1 : Number((one.type ?? '') > (other.type ?? '')))
 }
 
 /** Who checks for a project and a type of work, and which line says so. The nearest counts: the

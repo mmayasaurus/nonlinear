@@ -14,6 +14,7 @@ import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName, changeName } from './calls.ts'
 import { changesOf, draftPlace, insideOf, isDraftKey, prefOf, statusNumber } from './ops.ts'
 import type { SharedBasics } from './seen.ts'
+import { reviewsName } from './review-numbers.ts'
 import { asLine, lineInWords } from './who-checks.ts'
 
 // A change in words, for whoever has to decide about one that isn't saved.
@@ -321,12 +322,16 @@ export function nameOfValue(field: Field, value: JsonValue, { teams, projects, c
   if (field === 'estimates') return scaleName(value as unknown as Estimates)
   if (field === 'reviewers') {
     if (!value) return 'off'
-    return (value as Reviewers).rules.map(({ project, count, on, order, take_next }) => {
-      const where = project === null ? 'Whole team' : projects.find(({ id }) => id === project)?.name ?? `Project ${String(project)}`
+    const nameOf = (project: number) => projects.find(({ id }) => id === project)?.name ?? `Project ${String(project)}`
+    const { rules, numbers = [] } = value as Reviewers
+    const exceptions = numbers.map(({ project, type, count }) =>
+      `${type === null ? '' : project === null ? type : `${type} in `}${project === null ? '' : nameOf(project)} · ${reviewsName(count)}`)
+    return [...rules.map(({ project, count, on, order, take_next }) => {
+      const where = project === null ? 'Whole team' : nameOf(project)
       const names = order.map((who) => 'agent' in who ? [...crew, ...retired].find(({ id }) => id === who.agent)?.name ?? 'Removed agent'
         : 'model' in who ? who.model.name : who.account.id === null ? 'Usual account' : `Account ${String(who.account.id)}`)
-      return on ? [where, count === 1 ? '1 review' : `${String(count)} reviews`, ...names, take_next ? 'Ask the next reviewer' : 'Wait for the selected reviewer'].join(' · ') : `${where} · off`
-    }).join(' / ')
+      return on ? [where, reviewsName(count), ...names, take_next ? 'Ask the next reviewer' : 'Wait for the selected reviewer'].join(' · ') : `${where} · off`
+    }), ...exceptions].join(' / ')
   }
   if (field === 'who_checks') {
     const line = asLine(value)

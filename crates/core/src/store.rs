@@ -948,7 +948,8 @@ impl Store {
         }
         self.save_doubted();
         // With the words of answers in chats that still wait, if there are any.
-        self.save_words(true).map(|_| ())
+        self.save_words(true)?;
+        self.check_review_notices()
     }
 
     /// Does the housekeeping, then `f`, and saves both. Nothing checks that `f`
