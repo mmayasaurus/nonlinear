@@ -176,16 +176,26 @@ export function More({ onPress, returnTo, count, open, isLoading }: {
   )
 }
 
-const PART = 100
+export const PAGE_ROWS = 100
+
+/** Observe the end of this page, whether rows come from memory or the server. */
+export function usePageRows(root: string, list = '') {
+  const [read, setRead] = useState({ list, many: PAGE_ROWS })
+  if (read.list !== list) setRead({ list, many: PAGE_ROWS })
+  const watch = useCallback((end: HTMLElement | null) => {
+    if (!end) return
+    const near = new IntersectionObserver(([it]) => {
+      if (it?.isIntersecting) setRead((now) => now.list === list ? { list, many: now.many + PAGE_ROWS } : now)
+    }, { root: end.closest(root), rootMargin: '800px' })
+    near.observe(end)
+    return () => { near.disconnect() }
+  }, [root, list])
+  return { many: read.list === list ? read.many : PAGE_ROWS, watch }
+}
 
 /** All of them, a hundred at a time: the next ones come before somebody gets to the end. */
 export function PageRows<T>({ rows, children, root }: { rows: readonly T[]; children: (row: T) => ReactNode; root: string }) {
-  const [many, setMany] = useState(PART)
-  const watch = useCallback((end: HTMLLIElement) => {
-    const near = new IntersectionObserver(([it]) => { if (it?.isIntersecting) setMany((now) => now + PART) }, { root: end.closest(root), rootMargin: '800px' })
-    near.observe(end)
-    return () => { near.disconnect() }
-  }, [root])
+  const { many, watch } = usePageRows(root)
   return (
     <>
       {rows.slice(0, many).map(children)}

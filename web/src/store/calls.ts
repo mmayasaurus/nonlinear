@@ -536,6 +536,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   fit: Fit
   code_folders: CodeFolder[]
   code_look: CodeLook
+  pull_review: import('../wire/PullReview.ts').PullReview
+  review_file: CodeFile
+  review_queue: import('../wire/QueueRows.ts').QueueRows
+  issue_for_pull: Filed
+  send_review: null
   code_file: CodeFile
   code_tree: string[]
   open_tool: null
@@ -981,6 +986,11 @@ const windowKinds = {
   fit: 'looks',
   code_folders: 'looks',
   code_look: 'looks',
+  pull_review: 'looks',
+  review_file: 'looks',
+  review_queue: 'looks',
+  issue_for_pull: 'changes',
+  send_review: 'once',
   code_file: 'looks',
   code_tree: 'looks',
   open_tool: 'once',
@@ -1036,12 +1046,12 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder', 'code_save', 'write_docs_text', 'bring_look',
+  'show_docs_item', 'pick_docs_folder', 'code_save', 'send_review', 'write_docs_text', 'bring_look',
   'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane', 'code_run_pane',
 ])
 
-/** Those that copy a whole backup before they answer. */
-const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back'])
+/** Those that may need several minutes to answer. */
+const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back', 'pull_review', 'review_file'])
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
@@ -1053,6 +1063,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | N
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text', 'bring_in', 'bring_find',
+  'pull_review', 'review_file', 'send_review',
   'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find', 'code_runs', 'code_run_pane',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',

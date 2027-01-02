@@ -6,9 +6,11 @@ import { Leads } from '../../parts/link.tsx'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
+import type { PullCheck } from '../../wire/PullCheck.ts'
 import type { PullStatus } from '../../wire/PullStatus.ts'
 import type { PullMark } from '../../wire/PullMark.ts'
 import type { PullView } from '../../wire/PullView.ts'
+import { addressOf } from '../shell/screen.ts'
 import type { IssuePageProps } from './props.ts'
 
 const marks = {
@@ -23,8 +25,11 @@ const checkLabels = { passed: 'Passed', failed: 'Failed', running: 'Running', un
 const labels = { clean: 'Ready', blocked: 'Not ready', waiting: 'Waiting', unknown: 'Status unknown' }
 
 // An open window can outlive the last answer it got from the server.
+export const pullIsOld = (status: PullStatus, now: number) =>
+  status.valid_until < status.looked_at || now > status.valid_until || now < status.looked_at - 10_000
+
 function useStanding({ status, state }: PullMark) {
-  const stale = useClock((now) => status && (status.valid_until < status.looked_at || now > status.valid_until || now < status.looked_at - 10_000)
+  const stale = useClock((now) => status && pullIsOld(status, now)
     ? lasting(status.looked_at, now) : '')
   const verdict = stale ? 'unknown' : status?.verdict ?? (state === 'draft' ? 'blocked' : 'unknown')
   const label = stale === 'unknown' ? 'Current status unknown' : stale ? `Last checked ${stale} ago` : state === 'draft' && !status ? 'Draft' : labels[verdict]
@@ -68,7 +73,11 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
   )
 }
 
-export function PullPanel({ pull, actions }: { pull: PullView; actions?: NonNullable<IssuePageProps['git']>['actions'] | undefined }) {
+export function reviewHref(issue: string, pull: number) {
+  return `${addressOf('/issue/:issue', { issue })}?view=review&pull=${String(pull)}`
+}
+
+export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: string | undefined; actions?: NonNullable<IssuePageProps['git']>['actions'] | undefined }) {
   const { status, details, number, repo } = pull
   const { verdict, label, stale } = useStanding(pull)
   const panel = useGoesAway<HTMLElement>()
@@ -79,6 +88,7 @@ export function PullPanel({ pull, actions }: { pull: PullView; actions?: NonNull
         <strong>Pull request {number}</strong>
         <Words>{repo}</Words>
         {pull.from_outside && <FromOutside />}
+        {issue && pull.work && <Leads href={reviewHref(issue, pull.work.id)} className="link link-words">Review changes</Leads>}
         <Leads href={pull.url} className="pull-open"><Icon name="link" size={15} />Open on GitHub</Leads>
       </header>
       <div className="pull-report">
@@ -124,21 +134,27 @@ export function PullPanel({ pull, actions }: { pull: PullView; actions?: NonNull
             <strong>{stale ? 'Last known results' : 'Checks'}</strong>
             {!stale && <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>}
           </header>
-          <LongList label="Checks" rows={details.checks} keep={(check) => check.result === 'failed'} active={(check) => check.result === 'running'}>
-            {(shown) => (
-              <ul>
-                {shown.map(({ name, result, duration }, i) => (
-                  <li key={i} data-key={i}>
-                    <Icon {...marks[results[result]]} label={duration === null || result === 'failed' ? undefined : checkLabels[result]} size={16} />
-                    <Words>{name}</Words>
-                    <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? checkLabels[result] : formatDuration(duration)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </LongList>
+          <PullChecks checks={details.checks} />
         </div>
       )}
     </section>
+  )
+}
+
+export function PullChecks({ checks }: { checks: readonly PullCheck[] }) {
+  return (
+    <LongList label="Checks" rows={checks} keep={(check) => check.result === 'failed'} active={(check) => check.result === 'running'}>
+      {(shown) => (
+        <ul>
+          {shown.map(({ name, result, duration }, i) => (
+            <li key={i} data-key={i}>
+              <Icon {...marks[results[result]]} label={duration === null || result === 'failed' ? undefined : checkLabels[result]} size={16} />
+              <Words>{name}</Words>
+              <span>{result === 'failed' && duration !== null && 'Failed after '}{duration === null ? checkLabels[result] : formatDuration(duration)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </LongList>
   )
 }

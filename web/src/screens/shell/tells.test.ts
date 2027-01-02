@@ -71,6 +71,7 @@ const inTheCore: Partial<Record<string, string>> = {
   'chat keep_conversations': 'keep_conversations', 'chat bring_in': 'bring_in', 'chat mac_llama': 'mac_llama',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
   edit_folder: 'write_docs_text',
+  issue_for_pull: 'create_issue',
 }
 
 test('⌘Z stops at a proposal that ended a claim before reaching an earlier edit', () => {

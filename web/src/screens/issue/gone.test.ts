@@ -21,6 +21,8 @@ test('a draft whose place is on the page has gone nowhere', () => {
 
 test('a draft whose place has gone says where it was written', () => {
   expect(goneFrom({ ...issue, status_kind: 'backlog' }, 900, WHY)).toBe('why you wanted to decline this issue')
+  expect(goneFrom(issue, 900, 'review note thread-1')).not.toBeNull()
+  expect(goneFrom(issue, 900, 'review note for thread-1')).toBeNull()
   expect(goneFrom(issue, 900, 'line 9')).toBe('in a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 9')).toBe('what you saw, for a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 2')).toBe('what you saw, for a line of Done means that was shown since')
