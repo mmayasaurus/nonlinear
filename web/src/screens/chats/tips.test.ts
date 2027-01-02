@@ -5,7 +5,7 @@ import { settingById, teamSettingById } from '../settings/table.ts'
 import {
   isPastedFromOtherChat,
   matchTipRule,
-  ownWordsOnly,
+  ownSentences,
   recordOpening,
   TIP_ACTIONS,
   TIP_RULES,
@@ -17,7 +17,8 @@ import {
 
 test('every tip in the catalog has an existing article, setting, screen or action', () => {
   const catalog = tipCatalog(articles)
-  expect(catalog.map(({ rule }) => rule)).toEqual([...TIP_RULES])
+  // Rules reach agents that sign on, and no chat yet (stage 12, Task 13e). Until then that tip has no article.
+  expect(catalog.map(({ rule }) => rule)).toEqual(TIP_RULES.filter((rule) => rule !== 'rules'))
   for (const tip of catalog) {
     expect(articleById(tip.article), tip.rule).toBeDefined()
     expect(tip.says.trim(), tip.rule).not.toBe('')
@@ -64,19 +65,31 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'Clear the context cache before running the benchmark.' },
       { text: 'Write a summary of this article in three bullet points.' },
       { text: 'Hand off control to the worker thread once the buffer fills.' },
+      { text: 'Make the handoff dialog wider.' },
+      { text: 'Create a handoff and assert that the brief quotes it.' },
+      { text: 'We need a handoff button in the toolbar.' },
+      { text: 'Generate a handoff with the last comments when a claim expires.' },
+      { text: 'Don’t write a handoff yet, keep going.' },
+      { text: 'The last agent wrote this handoff note, please read it and continue.' },
+      { text: 'Show a summary when the user opens a new conversation.' },
+      { text: 'Add a summary field to the new session table.' },
+      { text: 'The prompt is: write a handoff for the next agent.' },
+      { text: 'Put this into the docs:\nWrite a handoff for the next agent.' },
+      { text: '- Write a handoff for the next agent.\n- Close the claim.' },
+      { text: 'Use \'Write a handoff for the next agent.\' as the placeholder.' },
     ],
   },
   opinions: {
     yes: [
       { text: 'What do you think of this?\n\nHere is a detailed architectural plan from the first chat with trade-offs and risks.', pasted: ['Here is a detailed architectural plan from the first chat with trade-offs and risks.'], pastedFromOtherChat: true },
-      { text: 'Here is a long answer copied straight from another chat explaining why locks fail.', pasted: ['Here is a long answer copied straight from another chat explaining why locks fail.'], pastedFromOtherChat: true },
+      { text: 'Is this right?\n\nLocks fail here because two writers wait for each other.', pasted: ['Locks fail here because two writers wait for each other.'], pastedFromOtherChat: true },
       { text: 'Another model said this, what do you think?\n\nUse an event log and rebuild the index asynchronously on startup so reads never block.', pasted: ['Use an event log and rebuild the index asynchronously on startup so reads never block.'] },
       { text: 'Can you compare what another AI suggested with your plan?\n\nSplit the migration into two phases with a shadow table and dual writes for safety.', pasted: ['Split the migration into two phases with a shadow table and dual writes for safety.'] },
       { text: 'Here’s what the other chat answered, do you agree?\n\nWe should debounce the file watcher by 250ms and batch updates per directory.', pasted: ['We should debounce the file watcher by 250ms and batch updates per directory.'] },
       { text: 'I want a second opinion on the other model’s take.\n\nKeep state in SQLite WAL mode and let every reader open its own connection.', pasted: ['Keep state in SQLite WAL mode and let every reader open its own connection.'] },
-      { text: 'A different model replied with this approach:\n\nUse a ring buffer in shared memory instead of piping JSON lines over stdio.', pasted: ['Use a ring buffer in shared memory instead of piping JSON lines over stdio.'] },
+      { text: 'Any thoughts? A different model replied with this approach:\n\nUse a ring buffer in shared memory instead of piping JSON lines over stdio.', pasted: ['Use a ring buffer in shared memory instead of piping JSON lines over stdio.'] },
       { text: 'Sanity-check what another assistant wrote here:\n\nSwitch the parser to streaming chunks so large payloads never sit in memory.', pasted: ['Switch the parser to streaming chunks so large payloads never sit in memory.'] },
-      { text: 'This is what another agent proposed—please weigh in:\n\nStore preferences as individual rows rather than one JSON blob per user.', pasted: ['Store preferences as individual rows rather than one JSON blob per user.'] },
+      { text: 'This is what another chat proposed. Please weigh in:\n\nStore preferences as individual rows rather than one JSON blob per user.', pasted: ['Store preferences as individual rows rather than one JSON blob per user.'] },
       { text: 'Do you agree with the other AI’s answer?\n\nPrefer optimistic concurrency checks over long-lived locks across network hops.', pasted: ['Prefer optimistic concurrency checks over long-lived locks across network hops.'] },
     ],
     no: [
@@ -89,6 +102,8 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'Here is what the compiler said:\n\nerror[E0382]: borrow of moved value: `store` in crates/core/src/prefs.rs:142', pasted: ['error[E0382]: borrow of moved value: `store` in crates/core/src/prefs.rs:142'] },
       { text: 'Can you summarize this pasted email from a customer?\n\nHi team, we tried upgrading yesterday and hit a timeout during backup.', pasted: ['Hi team, we tried upgrading yesterday and hit a timeout during backup.'] },
       { text: 'Another model in the database schema has a foreign key to users.' },
+      { text: 'Go on from here:\n\nWe built the parser. The tests for empty files are still open.', pasted: ['We built the parser. The tests for empty files are still open.'], pastedFromOtherChat: true },
+      { text: 'Put this into the file.\n\nconst store = openStore(path, { readOnly: true })', pasted: ['const store = openStore(path, { readOnly: true })'], pastedFromOtherChat: true },
       { text: 'Here is a reply from this same chat.', pasted: ['Here is a reply from this same chat.'], pastedFromOtherChat: false },
     ],
   },
@@ -102,7 +117,7 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'Every weekday morning, review the new issues and flag blockers.' },
       { text: 'Remind me to clean up merged branches every Friday.' },
       { text: 'Check the error logs every day and file an issue if anything spikes.' },
-      { text: 'Can you generate a weekly digest of completed work?' },
+      { text: 'Could you go through my open issues once a week?' },
       { text: 'On Mondays, triage any new issues that came in over the weekend.' },
     ],
     no: [
@@ -116,6 +131,18 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'Every day of the week is listed in this array.' },
       { text: 'The backup runs every morning automatically.' },
       { text: 'Tests run every night in CI on Linux.' },
+      { text: 'Can you make a cron job that sends the report every Monday?' },
+      { text: 'Please write a test that the digest is sent every Monday.' },
+      { text: 'Update the chart to show every month.' },
+      { text: 'Can you check why the daily backup fails?' },
+      { text: 'Could you look at why this fails every day?' },
+      { text: 'Can you review the daily summary component?' },
+      { text: 'Weekly check for updates is broken.' },
+      { text: 'Look at the option named daily.' },
+      { text: 'Review the code we ship every week.' },
+      { text: 'Please check the sum of every month.' },
+      { text: 'As a user I want to get a report every week, please implement it.' },
+      { text: '2027-01-02 09:00:02 WARN please check disk every week' },
     ],
   },
   reviewers: {
@@ -142,6 +169,11 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'The review button on GitHub is disabled.' },
       { text: 'Fetch the pull request review comments from GitHub.' },
       { text: 'Write a test for the PR review handler.' },
+      { text: 'Check the PR title before you push.' },
+      { text: 'Before you open the PR, check the changelog.' },
+      { text: 'Check that the tests pass before you open the PR.' },
+      { text: 'Before submitting the PR form, check that the title isn’t empty.' },
+      { text: 'Double-check the GitHub token before you send the request.' },
     ],
   },
   canvas: {
@@ -168,6 +200,13 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'Design the retry API for background jobs.' },
       { text: 'Sketch out the algorithm for topological sort.' },
       { text: 'Remove the old wireframe CSS class from the stylesheet.' },
+      { text: 'Build the screen from the mockup.' },
+      { text: 'Give me the path of the mockup.' },
+      { text: 'Draw the card border in red.' },
+      { text: 'Mock up the page object in this test.' },
+      { text: 'What should the interface look like for the parser?' },
+      { text: 'Show me how the form could look up addresses.' },
+      { text: 'Create a mockup for the API response.' },
     ],
   },
   'message-to-issue': {
@@ -194,6 +233,12 @@ const cases: Record<Exclude<TipRule, 'rules'>, { yes: SentMessage[]; no: SentMes
       { text: 'Turn that warning into an error.', hasPriorReply: true },
       { text: 'The parser has an issue with empty responses.', hasPriorReply: true },
       { text: 'Can you explain what caused this issue?', hasPriorReply: true },
+      { text: 'Don’t turn this into an issue.', hasPriorReply: true },
+      { text: 'The button should turn this into an issue.', hasPriorReply: true },
+      { text: 'Create a GitHub issue from this.', hasPriorReply: true },
+      { text: 'Open an issue for this error in their repo.', hasPriorReply: true },
+      { text: 'Turn this into an issue template.', hasPriorReply: true },
+      { text: 'When somebody clicks, create an issue from the message.', hasPriorReply: true },
     ],
   },
 }
@@ -206,7 +251,7 @@ for (const [rule, { yes, no }] of Object.entries(cases) as [Exclude<TipRule, 'ru
       expect(matchTipRule(msg), `expected "${rule}" for: ${msg.text}`).toBe(rule)
     }
     for (const msg of no) {
-      expect(matchTipRule(msg), `expected no tip for: ${msg.text}`).not.toBe(rule)
+      expect(matchTipRule(msg), `expected no tip for: ${msg.text}`).toBeUndefined()
     }
   })
 }
@@ -216,13 +261,13 @@ test('rule "rules" triggers on the third distinct chat with the same opening tex
     'Always explain trade-offs clearly and keep code changes small and focused.',
     'Respond in concise bullet points and cite the exact file paths you read.',
     'Never add new dependencies without asking me first in this repository.',
-    'Check edge cases first, then propose the smallest safe fix you can find.',
+    'Make sure to check edge cases first, then propose the smallest safe fix.',
     'Use American spelling, plain English, and avoid unnecessary abstractions.',
-    'Before writing code, list the files you plan to touch and why they change.',
+    'Ask me before you add a package, and say why it is needed.',
     'Keep every function short and prefer pure helpers we can unit test easily.',
-    'Flag any security or data-loss risks up front before making edits here.',
-    'Write tests only for behavior that could regress without anyone noticing.',
-    'Summarize what changed, what was tested, and what still needs manual review.',
+    'Don’t make edits here before you flag any risk of data loss.',
+    'Never write tests for what would break loudly anyway.',
+    'Each time you finish, say what changed and what still needs a look.',
   ]
   for (const text of repeated) {
     let starts: [string, number[]][] = []
@@ -235,6 +280,7 @@ test('rule "rules" triggers on the third distinct chat with the same opening tex
 
   const sample = repeated[0] ?? ''
   const nonTriggers: { msg: SentMessage; chatIds: number[] }[] = [
+    { msg: { text: 'Read the plan and go on with the next open task in it.', isFirstOwnerMessage: true }, chatIds: [1, 2, 3] }, // a task, not a wish for every time
     { msg: { text: sample, isFirstOwnerMessage: true }, chatIds: [1, 2] }, // only 2 chats
     { msg: { text: sample, isFirstOwnerMessage: true }, chatIds: [1, 1, 1] }, // same chat 3 times
     { msg: { text: sample, isFirstOwnerMessage: false }, chatIds: [1, 2, 3] }, // not first message
@@ -266,7 +312,10 @@ test('code blocks, inline code, quotes and pasted text never trigger non-paste r
   expect(matchTipRule({ text: 'The spec says “every morning check the logs”.' })).toBeUndefined()
   expect(matchTipRule({ text: '    Every morning check the error logs.' })).toBeUndefined()
   expect(matchTipRule({ text: 'Write a handoff for the next agent.', pasted: ['Write a handoff for the next agent.'] })).toBeUndefined()
-  expect(ownWordsOnly('Look:\n```ts\nconst a = 1\n```\n> quoted\n`inline` "str" real words')).toBe('Look: real words')
+  expect(ownSentences('Fix this:\n```ts\nconst a = 1\n```\nReal words. And more!')).toEqual(['fix this', 'real words', 'and more'])
+  // What was pasted and then changed, or came from nobody knows where, could be anybody's words.
+  expect(matchTipRule({ text: 'Write a handoff for the next agent.', pasted: ['Please write a handoff for the next agent'] })).toBeUndefined()
+  expect(matchTipRule({ text: 'Write a handoff for the next agent.', unsure: true })).toBeUndefined()
 })
 
 test('cross-chat paste detection distinguishes another chat from the same chat', () => {
@@ -284,5 +333,7 @@ test('quiet rules enforce closed tips, one per chat per day, unavailable feature
   expect(tipForSentMessage(msg, { ...base, unavailable: ['long-chat'] })).toBeUndefined()
   expect(tipForSentMessage(msg, { ...base, quiet: true })).toBeUndefined()
   expect(tipForSentMessage(msg, { ...base, lastInChat: { day: '2027-01-02', rule: 'canvas', said: 10 } })).toBeUndefined()
+  // The Mac's clock went back since.
+  expect(tipForSentMessage(msg, { ...base, lastInChat: { day: '2027-01-03', rule: 'canvas', said: 10 } })).toBeUndefined()
   expect(tipForSentMessage(msg, { ...base, lastInChat: { day: '2027-01-01', rule: 'canvas', said: 10 } })?.rule).toBe('long-chat')
 })

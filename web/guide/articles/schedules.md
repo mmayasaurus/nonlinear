@@ -5,7 +5,7 @@ related: [automations, templates]
 words: [schedule, recurring issues, repeat, skip, rotation]
 files: [web/src/screens/rules/live.tsx, web/src/screens/rules/rule-form.tsx, web/src/screens/repeats/come-back.tsx]
 gallery: []
-tip: { rule: schedules, says: "An automation can do this on a schedule.", screen: /team/:team/settings/automations }
+tip: { rule: schedules, says: "An automation can create an issue for this on a schedule.", screen: /team/:team/settings/automations }
 checked: 2026-12-31 f922f5c5a7
 tried: not yet
 ---

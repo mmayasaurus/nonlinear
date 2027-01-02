@@ -5,21 +5,28 @@ import { MenuItem, MenuRule } from '../../parts/actions/offer.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { inNumbers } from '../../parts/number.ts'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
+import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { changedFiles, holds, type AboveId, type AroundSet, type BelowId, type Piece } from './around.ts'
 import { Goes } from './keeps-focus.tsx'
 import type { OwnSuggestion, Suggestion } from './suggestions.ts'
-import { TipAnnouncement, TipBar, type ShownTip } from './tip.tsx'
+import { TipAnnouncement, TipBar, type ShownTip, type TipNewCanvasProps } from './tip.tsx'
+import type { ChatTip, TipRule } from './tips.ts'
 
 export interface AroundTip {
   shown: ShownTip | undefined
-  onSent: (sent: { text: string; pasted: readonly string[]; hasFiles: boolean; quiet: boolean }) => void
-  onAction: (openMessageMenu: () => void) => void
-  onLearnMore: (() => void) | undefined
-  onClose: () => void
+  onSent: (sent: { text: string; pasted: readonly string[]; unsure: boolean; quiet: boolean }) => void
+  /** Each goes for the tip that stands there, which can be the one before while somebody writes. */
+  onAction: (tip: ChatTip, makeIssue: (from: ChatSaid) => void) => void
+  onLearnMore: ((tip: ChatTip) => void) | undefined
+  onClose: (tip: ChatTip) => void
   onHideHere: () => void
   onTurnOff: () => void
-  dialog?: ReactNode
+  /** The owner has just done by themselves what this tip is about. */
+  onUsed: (rule: TipRule) => void
+  /** "New canvas" is open. */
+  canvas?: Omit<TipNewCanvasProps, 'returnTo'> | undefined
 }
 
 /** What the window knows of the pieces around the field of one chat. */
@@ -57,17 +64,19 @@ interface AboveProps {
   onSuggest: (one: Suggestion) => void
   onRunning: (() => void) | undefined
   onChanged: (said: number) => void
-  onMessageMenu?: (() => void) | undefined
-  returnTo?: (() => HTMLElement | null | undefined) | undefined
+  /** An agent waits for a yes, or the plan runs low: that goes first, and the tip waits. */
+  isQuiet?: boolean
+  makeIssue?: ((from: ChatSaid) => void) | undefined
+  returnTo?: ReturnTo | undefined
 }
 
 /** Above the line to write in: one line for what fits now, and one for what goes on. */
-export function Above({ around, suggestions, isTyping, page, off, onSuggest, onRunning, onChanged, onMessageMenu, returnTo }: AboveProps) {
+export function Above({ around, suggestions, isTyping, page, off, onSuggest, onRunning, onChanged, isQuiet = false, makeIssue, returnTo }: AboveProps) {
   const runs = useHeld(String(around.running > 0), isTyping, around.running > 0)
   const files = changedFiles(page)
   const latest = page.said.findLast((one) => one.turn_use?.changed)?.id
   const { changed, last } = useHeld(`${String(latest)} ${String(files.count)} ${String(files.atLeast)}`, isTyping, { changed: files, last: latest })
-  const rawTip = around.tip?.shown
+  const rawTip = isQuiet ? undefined : around.tip?.shown
   const [heldTip, setHeldTip] = useState<ShownTip | undefined>(rawTip)
   // Explicit dismissal/use or turning tips off clears at once; a new tip never appears while writing.
   const shownTip = rawTip === undefined
@@ -109,9 +118,9 @@ export function Above({ around, suggestions, isTyping, page, off, onSuggest, onR
           shown={shownTip}
           off={off}
           settingsHref={around.settingsHref}
-          onAction={() => { around.tip?.onAction(onMessageMenu ?? (() => undefined)) }}
-          onLearnMore={around.tip.onLearnMore}
-          onClose={around.tip.onClose}
+          onAction={() => { around.tip?.onAction(shownTip.tip, makeIssue ?? (() => undefined)) }}
+          onLearnMore={around.tip.onLearnMore && (() => { around.tip?.onLearnMore?.(shownTip.tip) })}
+          onClose={() => { around.tip?.onClose(shownTip.tip) }}
           onHideHere={around.tip.onHideHere}
           onTurnOff={around.tip.onTurnOff}
         />
@@ -119,12 +128,10 @@ export function Above({ around, suggestions, isTyping, page, off, onSuggest, onR
     ),
   }
   const on = around.set.above.filter((one) => one.on && its[one.id] !== false && its[one.id] !== undefined)
-  const announced = on.some((one) => one.id === 'tips') ? shownTip : undefined
-  if (on.length === 0) return <TipAnnouncement shown={undefined} />
   return (
     <>
-      <TipAnnouncement shown={announced} />
-      <div className="around-above">{on.map(({ id }) => its[id])}</div>
+      <TipAnnouncement shown={on.some(({ id }) => id === 'tips') ? shownTip : undefined} />
+      {on.length > 0 && <div className="around-above">{on.map(({ id }) => its[id])}</div>}
     </>
   )
 }

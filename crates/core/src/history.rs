@@ -255,7 +255,9 @@ impl Store {
 /// The local events that have a line. Nobody chose the others: a window saves them by itself.
 const SHOWN: &str = "events.kind <> 'draft.set'
     AND NOT (events.kind='note' AND events.op IS 'keep_state')
-    AND NOT (kind='pref.set' AND iif(json_valid(after), after ->> 'pref' IS 'inbox.visited', 0))
+    AND NOT (kind='pref.set' AND iif(json_valid(after),
+        coalesce(after ->> 'pref', '') IN ('inbox.visited', 'chats.tips.starts', 'chats.tips.used')
+        OR coalesce(after ->> 'pref', '') GLOB 'chats.tip.*', 0))
     AND NOT (kind='issue.outside' AND before=after
         AND iif(json_valid(before), before -> 'with' IS NOT NULL, 0))";
 

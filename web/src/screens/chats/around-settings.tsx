@@ -14,7 +14,7 @@ import { useDrafts, useNotNow, usePref, usePrefValue, useSend, useStore } from '
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import {
-  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS, TIPS_CLOSED_PREF, type Piece,
+  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS, TIPS_CLOSED_PREF, TIPS_HIDDEN, type Piece,
 } from './around.ts'
 import { AroundExample } from './around-field.tsx'
 import { names, ownSuggestions, whens, type When } from './suggestions.ts'
@@ -102,7 +102,9 @@ export function AroundSettings({ chat }: { chat?: number }) {
 
 function HiddenHere({ chat, off }: { chat: number; off: string | undefined }) {
   const [hidden, setHidden] = usePref<string[]>(hiddenIn(chat), [], isList)
-  return hidden.length > 0 && <Button size="small" off={off} onPress={() => { setHidden([]) }}>Show hidden suggestions again</Button>
+  const tips = hidden.includes(TIPS_HIDDEN)
+  const what = !tips ? 'hidden suggestions' : hidden.length === 1 ? 'tips' : 'tips and hidden suggestions'
+  return hidden.length > 0 && <Button size="small" off={off} onPress={() => { setHidden([]) }}>Show {what} again</Button>
 }
 
 const ABOUT = 'owner'

@@ -7,7 +7,6 @@ related: [agents-and-non, crew, project]
 words: [custom instructions, instructions, system prompt, guidelines, what agents follow, one agent, one model, claude.md, agents.md]
 files: [web/src/screens/house-rules/, crates/core/src/house_rules.rs, crates/core/src/brief_facts.rs, crates/server/src/door.rs]
 gallery: []
-tip: { rule: rules, says: "Nonlinear can give this to every agent for you.", setting: new-rule }
 checked: 2026-12-31 c2a2120e79
 tried: not yet
 ---

@@ -16,7 +16,7 @@ export const TIP_RULES = [
 
 export type TipRule = (typeof TIP_RULES)[number]
 
-export const TIP_ACTIONS = ['opinions', 'canvas', 'message-menu'] as const
+export const TIP_ACTIONS = ['opinions', 'canvas', 'issue'] as const
 export type TipAction = (typeof TIP_ACTIONS)[number]
 
 export interface ChatTip {
@@ -30,16 +30,16 @@ export interface ChatTip {
 
 export interface SentMessage {
   text: string
-  /** Substrings pasted into the message box before sending. */
+  /** Texts pasted into the message box before sending. */
   pasted?: readonly string[]
-  /** True when the pasted text matches a reply from another chat. */
+  /** Nobody knows who wrote all of it: a draft from before, or words that came in one go. */
+  unsure?: boolean
+  /** The pasted text is a reply from another chat. */
   pastedFromOtherChat?: boolean
-  /** True when this is the owner's first message in the chat. */
+  /** The owner's first message in the chat. */
   isFirstOwnerMessage?: boolean
-  /** True when this chat already has a model reply before this message. */
+  /** A model has replied in this chat before this message. */
   hasPriorReply?: boolean
-  /** True when the message had attached files (never inspected for tips). */
-  hasFiles?: boolean
 }
 
 export interface TipContext {
@@ -95,26 +95,38 @@ export const isTipAction = (value: string): value is TipAction =>
 
 // ---------------------------------------------------------------- Text preparation
 
-/** Removes fenced code blocks, indented code blocks, inline code, blockquotes, quoted strings,
-    and pasted substrings so only the owner's own plain words remain. */
-export function ownWordsOnly(text: string, pasted: readonly string[] = []): string {
+/** Stands for what the owner didn't write. No rule has it, so a request with a hole in it fits none. */
+const HOLE = '§'
+
+/** The sentences that the owner wrote themselves, in small letters and without their end. Code,
+    quotes, pasted text, lists and headings are left out, and so is what comes below a line that
+    ends with a colon: that is mostly the text that the message is about. Nothing if a pasted text
+    isn't there as it was pasted: then nobody knows which words are whose. */
+export function ownSentences(text: string, pasted: readonly string[] = []): string[] | undefined {
   let clean = text.replace(/\r\n?/g, '\n')
-  for (const chunk of pasted) {
-    if (!chunk) continue
-    const normalized = chunk.replace(/\r\n?/g, '\n')
-    clean = clean.split(normalized).join(' ')
+  for (const one of pasted) {
+    const piece = one.replace(/\r\n?/g, '\n').trim()
+    if (piece.length < 3) continue
+    if (!clean.includes(piece)) return undefined
+    clean = clean.split(piece).join(piece.includes('\n') || piece.length > 80 ? `\n${HOLE}\n` : ` ${HOLE} `)
   }
-  // Fenced code blocks (``` or ~~~).
-  clean = clean.replace(/(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, '\n')
-  // Blockquotes (including quoted chat messages and outside copies).
-  clean = clean.replace(/(^|\n)[ \t]*>[^\n]*/g, '\n')
-  // Indented code lines (4+ spaces or tab).
-  clean = clean.replace(/(^|\n)(?: {4}|\t)[^\n]*/g, '\n')
-  // Inline code spans.
-  clean = clean.replace(/`[^`\n]+`/g, ' ')
-  // Double-quoted passages (straight or curly), so quoted phrases never trigger tips.
-  clean = clean.replace(/"[^"\n]+"/g, ' ').replace(/“[^”\n]+”/g, ' ')
-  return clean.replace(/\s+/g, ' ').trim()
+  clean = clean
+    .replace(/(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, `\n${HOLE}\n`)
+    .replace(/(^|\n)(?:[ \t]*>| {4}|\t)[^\n]*/g, `\n${HOLE}`)
+    .replace(/`[^`\n]+`/g, ` ${HOLE} `)
+    .replace(/"[^"]+"|“[^”]+”|«[^»]+»|„[^“”]+[“”]/g, ` ${HOLE} `)
+    .replace(/’/g, "'")
+    .replace(/(^|[\s(:])['‘][^'‘\n]*(?:\w'\w[^'‘\n]*)*'(?=[\s.,;:!?)]|$)/g, `$1 ${HOLE} `)
+    .toLowerCase()
+  const lines = clean.split('\n').map((line) => line.replace(/\s+/g, ' ').trim()).filter((line) => line !== '')
+  const own: string[] = []
+  for (const [i, line] of lines.entries()) {
+    if (/^(?:[-*+•|]|\d+[.)]|#{1,6}) ?/.test(line)) continue
+    own.push(...line.split(/(?<=[.!?;]) /).map((one) => one.replace(/[.!?;:…\s]+$/, '').trim()).filter((one) => one !== '' && one !== HOLE))
+    const next = lines[i + 1]
+    if (line.endsWith(':') && next !== undefined && next !== HOLE) break
+  }
+  return own
 }
 
 /** Normalizes text for equality/substring comparisons (repeated openings, cross-chat pastes). */
@@ -149,6 +161,9 @@ export function openingFingerprint(raw: string): string | undefined {
   if (TRIVIAL_START.test(norm)) return undefined
   return fingerprint(norm)
 }
+
+/** A wish for every time, as "always" or "ask me before". The same task given to three chats is none. */
+const STANDING = /\b(?:always|never|don['’]t|do not|avoid|prefer|whenever|(?:each|every) time|make sure|unless|without asking|ask me (?:first|before)|(?:respond|answer|reply|write) (?:only )?in|be (?:brief|concise|short)|keep (?:it|your|every|all|answers|code))\b/i
 
 const MAX_STARTS = 30
 
@@ -194,154 +209,160 @@ export function isPastedFromOtherChat(
 }
 
 // ---------------------------------------------------------------- Individual rules
-// Every rule errs on the side of silence ("when in doubt: no tip").
+// Each one goes by a whole request, from the beginning of a sentence to the end of what is asked
+// for. Single words say nothing: in "make the handoff dialog wider" and "write a test for every
+// day of the week" all of them are there. A tip that comes wrongly is worse than none, so a way
+// of asking that nobody thought of brings none.
 
-const HANDOFF_CODE_TARGET = /\bhand[\s-]?off\s+(?:the\s+|this\s+|a\s+)?(?:file|data|request|response|socket|connection|packet|token|control|payload|buffer|stream|message|job|event|state|ownership|pointer)\s+to\s+(?:the\s+|a\s+)?(?:parser|lexer|compiler|worker|server|client|thread|process|queue|handler|service|router|kernel|renderer|consumer|pipeline|next\s+stage|next\s+layer)\b/i
+const some = (own: readonly string[], all: readonly RegExp[]) => own.some((one) => all.some((way) => way.test(one)))
+const way = (...parts: readonly string[]) => new RegExp(`^${OPENING}${ASKING}${parts.join('')}`)
 
-function matchesLongChat(own: string): boolean {
-  if (!own) return false
-  if (HANDOFF_CODE_TARGET.test(own)) return false
-  // Asking for a handoff note / summary / prompt.
-  if (/\b(?:write|make|draft|prepare|create|give\s+me|generate|put\s+together|need|want|produce|do)\b[^.?!]{0,40}\b(?:handoff|hand-off)\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:handoff|hand-off)\s+(?:note|summary|prompt|doc|document|brief|message)\b/i.test(own) &&
-      /\b(?:for\s+(?:the\s+)?(?:next|another|a\s+new|a\s+fresh)|please|can\s+you|could\s+you|so\s+i\s+can|to\s+give|to\s+paste|before\s+(?:i|we)\s+(?:start|switch|open|clear|reset))\b/i.test(own)) {
-    return true
-  }
-  // Asking for a summary / recap / prompt to start or continue in a new/fresh/next chat or agent.
-  if (/\b(?:summariz\w*|summary|recap|wrap\s+up|condense|compact|capture|write\s+(?:up|down)|notes?)\b[^.?!]{0,70}\b(?:(?:new|fresh|next|another|clean|separate)\s+(?:chat|session|conversation|agent|thread|context|window)|start\s+(?:a\s+)?(?:new|fresh|clean)\s+(?:chat|session|conversation|thread)|continue\s+in\s+(?:a\s+)?(?:new|fresh|another)\s+(?:chat|session|conversation|thread))\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:summariz\w*|summary|recap|prompt|notes?|context)\b[^.?!]{0,55}\bto\s+(?:give|pass|paste|feed|hand|take)\s+(?:to\s+)?(?:the\s+)?(?:next|another|a\s+new|a\s+fresh)\s+(?:agent|chat|session|model|conversation)\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:context|chat|conversation|thread)\s+(?:is\s+)?(?:getting\s+)?(?:too\s+)?(?:long|full|bloated|crowded|noisy)\b[^.?!]{0,70}\b(?:summariz\w*|summary|recap|handoff|hand-off|start\s+(?:a\s+)?(?:new|fresh)|fresh\s+(?:chat|session|context))\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:start|open|begin)\s+(?:a\s+)?(?:new|fresh|clean)\s+(?:chat|session|conversation)\b[^.?!]{0,55}\b(?:summariz\w*|summary|recap|handoff|hand-off|bring\s+(?:over|along)|carry\s+over)\b/i.test(own)) {
-    return true
-  }
-  return false
+const OPENING = String.raw`(?:(?:ok|okay|alright|all right|great|perfect|thanks|thank you|cool|nice|good|hey|hi|hello|yes|yeah|yep|sure|now|so|and|also|then|next|finally|lastly|actually|well|right|one more thing|last thing)\b[\s,:–—-]*)*`
+const ASKING = String.raw`(?:(?:please|kindly|just|quickly|now|then|also|maybe) |(?:can|could|would|will) you |i(?:'d| would) like you to |i (?:want|need) you to |let's )*`
+/** What was asked for ends here. Another noun would make it a name: "the handoff dialog". */
+const END = String.raw`(?= ?(?:$|[,(–—]|- |(?:so|to|with|without|and|before|please|now|because|since|including|covering|first|then|today|tonight|tomorrow|again|instead|later|too|as|in case)\b))`
+
+// ---- A handoff, or a summary to go on with in a new chat
+
+const HANDOFF = String.raw`(?:(?:short|quick|brief|detailed|full|good|complete|concise|final|clean|new|proper|thorough|session|context|chat) )*hand-?off(?: (?:notes?|summary|prompt|doc|document|message|brief|report))?`
+const WRITE = String.raw`(?:write|make|draft|prepare|create|give|generate|put together|do|leave|produce)(?: up)? (?:me |us )?`
+const FOR_THE_NEXT = String.raw` (?:for|to) (?:(?:the|a|an|my|our) )?(?:next|new|fresh|other|another|following) (?:agent|chat|session|conversation|model|one)(?! to (?!give|pass|paste|hand|continue|start|pick|use))${END}`
+const TO_TAKE_ALONG = String.raw`(?: (?:that |which )?i can (?:paste|give|use|hand|pass|take|copy|put|send)\b| so (?:that )?(?:i|we|you|the next|another|a new)\b| before (?:i|we|you)\b| to (?:give|pass|paste|hand)\b)`
+/** "When you're done," and "We're running out of context,", but not "When a user signs in,". */
+const AT_THE_END = String.raw`(?:(?:(?:when|once|after|before|since|as|because) )?(?:you|we|i|you're|we're|i'm|(?:this|the|our) (?:chat|conversation|session|context))\b[^,]*\b(?:done|finish|finished|stop|ready|switch|chat|conversation|session|context|tokens|limit|long|full)\b[^,]*, ?(?:so )?)?`
+
+const NEW_CHAT = String.raw`(?:(?:a|an|the|my) )?(?:brand[ -]new|new|fresh|next|clean|another|separate|different|second) (?:chat|session|conversation|context(?: window)?|agent)(?= ?(?:$|[,(–—]|- |(?:with|and|so|to|please|without|later|tomorrow|now|because|there)\b))`
+const SO_FAR = String.raw`(?:where we (?:are|stand|left off|got to)|what we(?:'ve| have)? (?:did|done|decided|discussed|built|learned|tried|found|have|covered|agreed|talked|changed|worked)\b(?: (?:on|about|out|so far|here|today|until now))*|everything(?: (?:so far|important|relevant|we\b[^,]{0,30}?))?|(?:this|our|the) (?:whole |entire )?(?:chat|conversation|session|discussion|progress|notes|context|decisions|state|work)(?: so far)?|all (?:of )?this|it all|this|it|the (?:key|main|important) (?:points|decisions))`
+const SUMMARY = String.raw`(?:(?:summari[sz]e|sum up|recap|condense|compress|compact|write up|write down|wrap up) (?:for me )?${SO_FAR}|${WRITE}(?:a|an) (?:(?:short|quick|brief|detailed|full|good|complete|concise|final) )*(?:summary|recap|overview|rundown)(?: of ${SO_FAR})?)`
+const FOR_A_NEW_CHAT = String.raw`,? (?:so (?:that )?(?:i|we) can (?:[\w']+ ){1,6}?|(?:that )?i can (?:[\w']+ ){1,6}?|to (?:give|pass|paste|hand|take|feed|start|continue|carry|use|bring) (?:[\w']+ ){0,5}?|for |before (?:i|we) (?:start|switch|move|open|go|begin) (?:[\w']+ ){0,3}?)${NEW_CHAT}`
+
+const LONG_CHAT = [
+  way(AT_THE_END, ASKING, WRITE, String.raw`(?:a|an|another|one|your) `, HANDOFF, String.raw`(?=,? ?(?:$|first$|(?:please|now|again|covering|including|and (?:stop|then stop|finish))\b))`),
+  way(AT_THE_END, ASKING, WRITE, String.raw`(?:(?:a|an|the|another|one|your) )?`, HANDOFF, `(?:${FOR_THE_NEXT}|${TO_TAKE_ALONG})`),
+  new RegExp(`^${OPENING}i (?:want|need) (?:a|an) ${HANDOFF}(?:${FOR_THE_NEXT}|${TO_TAKE_ALONG})`),
+  way(AT_THE_END, ASKING, SUMMARY, FOR_A_NEW_CHAT),
+  way(WRITE, String.raw`(?:a|the) (?:(?:short|quick|good) )*prompt (?:to|so (?:that )?i can) (?:continue|carry on|pick up|resume|go on) (?:[\w']+ ){0,6}?(?:in|with) `, NEW_CHAT),
+]
+const GETS_LONG = new RegExp(`^${OPENING}(?:${[
+  String.raw`(?:this|our|the) (?:chat|conversation|context|session)(?: window)?(?:'s| is| has gotten| got) (?:(?:getting|becoming|almost|nearly|really|very|too|pretty|quite|a bit) )*(?:long|full|bloated|crowded|noisy)\b`,
+  String.raw`(?:we're|we are|i'm|i am|you're|you are) running (?:out of|low on) (?:context|tokens)\b`,
+  String.raw`(?:let me|i'll|i will|i want to|i'd like to|i'm going to|i need to|we should|let's) (?:start|open|switch to|move to|begin|continue in) ${NEW_CHAT}`,
+].join('|')})`)
+const SUMMARY_NOW = way(SUMMARY, END)
+
+function matchesLongChat(own: readonly string[]): boolean {
+  if (some(own, LONG_CHAT)) return true
+  const clauses = own.flatMap((one) => one.split(/, | [–—-] /))
+  return clauses.some((one) => GETS_LONG.test(one)) && clauses.some((one) => SUMMARY_NOW.test(one))
 }
 
-function matchesOpinions(message: SentMessage, own: string): boolean {
+// ---- The answer of another chat, and what this one thinks of it
+
+const JUDGE = /\b(?:what do you (?:think|say)|do you agree|is (?:this|that|it) (?:right|correct|true|accurate|better)|(?:any )?thoughts|second opinion|compare|which (?:one )?is better|who(?:'s| is) right|critique|weigh in|sanity[- ]?check|poke holes|what would you (?:change|do differently))\b/
+const OTHER_MODEL = /\b(?:another|other|second|different) (?:model|ai|chat|assistant|llm)(?:'s)?\b/
+
+/** Text from another chat can also be the handoff to go on with, or code to put in. Only who asks
+    for a judgment wants to compare. */
+function matchesOpinions(message: SentMessage, own: readonly string[]): boolean {
+  if (!own.some((one) => JUDGE.test(one))) return false
   if (message.pastedFromOtherChat) return true
-  const hasSubstantialPaste = (message.pasted ?? []).some((one) => normalizeForCompare(one).length >= 40)
-  if (!hasSubstantialPaste) return false
-  if (!own) return false
-  // Owner pasted text and explicitly asks to compare or review what another model/AI/chat said.
-  if (/\b(?:another|other|second|different)\s+(?:model|ai|chat|assistant|llm|agent)\b[^.?!]{0,50}\b(?:said|answered|replied|suggested|wrote|gave|thinks|recommends|proposed|answer|reply|response|take|opinion)\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:compare|second\s+opinion|weigh\s+in|sanity[- ]check|what\s+do\s+you\s+think(?:\s+of)?|do\s+you\s+agree\s+with)\b[^.?!]{0,55}\b(?:another|the\s+other|this\s+other)\s+(?:model|ai|chat|assistant|llm|agent)\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:here(?:'|’)s|this\s+is)\s+(?:what|the\s+(?:answer|reply|response)\s+from)\s+(?:another|the\s+other)\s+(?:model|ai|chat|assistant|llm|agent)\b/i.test(own)) {
-    return true
-  }
-  return false
+  return (message.pasted ?? []).some((one) => normalizeForCompare(one).length >= 40) && own.some((one) => OTHER_MODEL.test(one))
 }
 
-const CADENCE = /\b(?:every\s+(?:morning|evening|night|day|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|other\s+(?:day|week)|(?:\d+|two|three|four)\s+(?:days|weeks))|each\s+(?:morning|evening|night|day|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month)|on\s+(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays))\b/i
-const SCHEDULE_TASK_VERB = /\b(?:check|run|review|scan|audit|send|post|create|file|make|open|generate|summarize|digest|clean(?:\s+up)?|triage|look\s+(?:at|for|through|over)|update|remind|ping|report|flag|verify|test|sweep|collect|list|pull|sync|back\s+up|watch|monitor)\b/i
-const SCHEDULE_ASK_LEAD = /\b(?:can\s+you|could\s+you|would\s+you|please|i\s+want\s+you\s+to|i(?:'|’)d\s+like\s+you\s+to|set\s+up|schedule|automate|make\s+sure\s+you|remind\s+me\s+to)\b/i
-const SCHEDULE_NOT_ASK = /\b(?:every\s+day\s+has|every\s+week\s+(?:has|we\s+ship|we\s+meet|we\s+release)|cron\s+job\s+runs|backup\s+runs|tests?\s+run|ci\s+runs|billing\s+cycle|resets?\s+every|users?\s+(?:get|receive)|customers?\s+(?:get|receive)|i\s+(?:check|run|review|read|walk|go|work|start)\b|we\s+(?:check|run|review|meet|ship|deploy|release)\b|days?\s+of\s+the\s+week|for\s+every\s+(?:day|monday|week|month)\s+in\s+(?:the\s+)?(?:calendar|range|list|array|table|year|quarter))\b/i
+// ---- Every day, every week
 
-function matchesSchedules(own: string): boolean {
-  if (!own) return false
-  if (SCHEDULE_NOT_ASK.test(own)) return false
-  // Explicit daily/weekly ask with an ask lead or leading cadence + imperative verb.
-  if (CADENCE.test(own)) {
-    if (SCHEDULE_ASK_LEAD.test(own) && SCHEDULE_TASK_VERB.test(own)) return true
-    if (/(?:^|[.?!]\s+)(?:every\s+(?:morning|evening|night|day|weekday(?:\s+(?:morning|evening|night))?|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|other\s+(?:day|week))|each\s+(?:morning|day|week|weekday(?:\s+(?:morning|evening|night))?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays))(?:,?\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?,?\s+(?:please\s+)?(?:check|run|review|scan|audit|send|post|create|file|make|open|generate|summarize|clean|triage|look|update|remind|ping|report|flag|verify|test|sweep|collect|list|monitor)\b/i.test(own)) {
-      return true
-    }
-    if (/(?:^|[.?!]\s+)(?:please\s+)?(?:check|run|review|scan|audit|send|post|create|file|open|generate|summarize|clean|triage|update|remind\s+me|report|flag|verify|test|sweep|collect|monitor)\b[^.?!]{0,65}\b(?:every\s+(?:morning|evening|night|day|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday|week|month|other\s+(?:day|week))|each\s+(?:morning|day|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|on\s+(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays))\b/i.test(own)) {
-      return true
-    }
-  }
-  if (/\b(?:daily|weekly|monthly)\b/i.test(own) && SCHEDULE_ASK_LEAD.test(own) && SCHEDULE_TASK_VERB.test(own) &&
-      /\b(?:on\s+a\s+(?:daily|weekly|monthly)\s+(?:basis|schedule)|(?:do|run|send|create|file|make|generate|check|audit|review|triage|clean)\b[^.?!]{0,35}\b(?:daily|weekly|monthly)|(?:daily|weekly|monthly)\s+(?:check|audit|review|report|digest|summary|triage|sweep|cleanup|clean\s+up|scan|issue|task|reminder))\b/i.test(own)) {
-    return true
-  }
-  return false
+const DAYS = '(?:mon|tues|wednes|thurs|fri|satur|sun)day'
+const TIME = String.raw`(?: at (?:\d{1,2}(?::\d{2})? ?(?:am|pm)?|noon|midnight))?`
+const EVERY_DAY = String.raw`(?:(?:every|each) (?:single )?(?:${DAYS}|morning|evening|night|afternoon|day|weekday|workday|weekend|week|month|other (?:day|week)|(?:\d+|two|three|four) (?:days|weeks|months))(?: (?:morning|evening|night|afternoon))?|on ${DAYS}s)${TIME}`
+/** At the beginning, "weekly" is part of a name: "weekly check". */
+const HOW_OFTEN = String.raw`(?:${EVERY_DAY}|(?:once (?:a|per) (?:day|week|month)|daily|weekly|monthly)${TIME})`
+const REGULARLY = String.raw`(?:check|review|run|rerun|scan|audit|summari[sz]e|triage|look (?:at|for|through|over)|go (?:through|over)|report|(?:send|give|tell|ping) me|clean up|monitor|back up|do (?:this|that|it|the same)|(?:create|file|open|write) an? (?:new )?(?:issue|task|report|summary))`
+const AFTER_OFTEN = String.raw`(?= ?(?:$|[,(–—]|- |(?:and (?!(?:daily|weekly|monthly|every|each)\b)|(?:before|so|starting|from now on|please|until|without|for me)\b)))`
+/** What is checked every day is done by somebody. What a program does every day is a feature. */
+const A_FEATURE = /\b(?:that|which|why|when|how|where|because|if|whether|should|must|jobs?|cron|buttons?|pages?|component|function|class|method|chart|graph|calendar|table|columns?|rows?|fields?|endpoint|api|feature|template|users?|customers?|fake|dummy|i|we|you|they|runs|fails?|breaks?|shows?|says|label|menu|picker|view|filter|options?|settings?|labell?ed|called|named)\b|\b(?:for|of|in|on|with|to|from|by|per|at|since|until|over|than|or|and|the|a)$/
+const A_SPEC = /\b(?:implement|features?|requirements?|acceptance|user story|as an? (?:user|admin|customer)|cron|(?:app|site|server|system|service|user|users|button|job|script|screen|page) (?:should|must|will|needs? to))\b/
+
+const SCHEDULES = [
+  way(EVERY_DAY, ',? ', ASKING, REGULARLY, String.raw` (?:the|my|our|all|any|for|if|that|whether|this|these|open|new|stale|old|failed|a|an|everything|what|how|which)\b`),
+  way(String.raw`remind me (?:${HOW_OFTEN} (?:to|about)\b|(?:to|about) [^,]{2,80}? ${HOW_OFTEN}${AFTER_OFTEN})`),
+]
+const OFTEN_AFTER = way(`(?:${REGULARLY}|schedule|automate)(?<what>(?: [^,]{2,80}?)?) ${HOW_OFTEN}${AFTER_OFTEN}`)
+
+function matchesSchedules(own: readonly string[]): boolean {
+  if (own.some((one) => A_SPEC.test(one))) return false
+  return some(own, SCHEDULES) || own.some((one) => {
+    const found = OFTEN_AFTER.exec(one)
+    // "Check every day in the list" has nothing in between: there the days are what is checked.
+    if (!found || (found.groups?.['what'] === '' && !/ do (?:this|that|it|the same) /.test(` ${one}`))) return false
+    return !A_FEATURE.test((found.groups?.['what'] ?? '').trim())
+  })
 }
 
-const REVIEW_NOT_ASK = /\b(?:github\s+(?:requires?|runs?|shows?|blocks?|checks?)|how\s+(?:do|does)\s+(?:pull\s+request|pr)\s+reviews?|already\s+(?:pushed|opened|sent)|review\s+button|fetch\s+(?:the\s+)?(?:pr|pull\s+request)\s+review|write\s+(?:a\s+)?test\s+for\s+(?:the\s+)?(?:pr|pull\s+request)\s+review)\b/i
+// ---- A review before something goes to GitHub
 
-function matchesReviewers(own: string): boolean {
-  if (!own) return false
-  if (REVIEW_NOT_ASK.test(own)) return false
-  const mentionsTarget = /\b(?:github|pull\s+requests?|prs?)\b/i.test(own)
-  if (!mentionsTarget) return false
-  // Asking for a review/check before pushing/opening/submitting to GitHub or a PR.
-  if (/\b(?:review|check|audit|look\s+over|double[- ]check|second\s+(?:pair\s+of\s+)?eyes|get\s+(?:a\s+)?(?:code\s+)?review|have\s+(?:another|a\s+different|someone)\s+(?:model|agent|else)\s+review)\b[^.?!]{0,65}\b(?:before\s+(?:i|we|you|it|this)\s+(?:push|open|create|submit|send|put|raise|publish|go(?:es)?\s+to)|before\s+(?:opening|creating|submitting|pushing|sending|raising)\s+(?:a\s+|the\s+)?(?:pr|pull\s+request|to\s+github)|before\s+(?:it|this)\s+goes\s+(?:up\s+)?to\s+github|pre[- ]pr)\b/i.test(own)) {
-    return true
-  }
-  if (/\bbefore\s+(?:(?:i|we|you)\s+(?:push|open|create|submit|send|put|raise)|(?:opening|creating|submitting|pushing)\s+(?:a\s+|the\s+)?(?:pr|pull\s+request)|(?:it|this)\s+goes\s+(?:up\s+)?to\s+github)\b[^.?!]{0,65}\b(?:review|check|audit|look\s+over|double[- ]check|second\s+(?:pair\s+of\s+)?eyes|another\s+(?:model|agent)\s+(?:review|check|look))\b/i.test(own)) {
-    return true
-  }
-  if (/\b(?:can\s+you|could\s+you|please|want\s+(?:a|another|someone)|need\s+(?:a|someone\s+to)|do\s+a)\b[^.?!]{0,40}\b(?:pre[- ]pr\s+review|(?:review|audit|look\s+over)\b[^.?!]{0,40}\b(?:before\s+(?:pushing|opening|creating|submitting|github|the\s+pr|a\s+pr|a\s+pull\s+request|it\s+goes\s+to\s+github)|prior\s+to\s+(?:pushing|opening|a\s+pr|pull\s+request|github)))\b/i.test(own)) {
-    return true
-  }
-  return false
-}
+const MY_WORK = String.raw`(?:this|it|that|everything|all (?:of )?(?:this|it)|(?:my|the|these|those|our|this|all|your)(?: (?:my|the|our))? (?:(?:latest|new|whole|last|recent|code|staged|uncommitted|local) )*(?:code|changes?|branch|work|commits?|diff|patch|files|implementation|fix|refactor))`
+const CAREFULLY = String.raw`(?: (?:again|carefully|once more|closely|thoroughly|first|over|one (?:last|more) time|for (?:bugs|mistakes|problems|issues|errors)|with fresh eyes))*`
+const TO_GITHUB = String.raw`before (?:(?:i|we|you|it|this|they) (?:push|open|create|submit|send|put|raise|publish|goes|go|make)|opening|creating|submitting|pushing|sending|raising|making) (?:(?:it|this|that|a|an|the|my|our|up|on|to|new|draft|changes|branch|code) ){0,5}(?:github|prs?|pull requests?)${END}`
+const LOOK_AT_IT = String.raw`(?:(?:(?:code[ -])?review|check|audit|look over|go over|double[ -]?check) ${MY_WORK}|(?:look|check|read) (?:this|it|everything) over)`
+const REVIEW_A_PART = String.raw`review (?:the|my|our|this) (?!\w+ (?:page|button|screen|form|dialog|comments?|component)\b)[\w-]+(?: [\w-]+)?`
+const A_LOOK = String.raw`(?:a|another|one more) (?:(?:quick|final|last|code|second|thorough|proper|full|independent|fresh|pre-?pr) )*(?:review|check|pair of eyes|look|opinion|audit)(?: (?:of|on|at|over) ${MY_WORK})?`
+const GET = String.raw`(?:i(?:'d| would) like|i (?:want|need)|(?:can|could) (?:i|we) (?:get|have)|(?:get|do|run|give (?:me|this|it)))`
+const SOMEBODY_ELSE = String.raw`(?:another|a different|a second|some other) (?:model|agent|ai|person)|someone else|somebody else`
 
-const CANVAS_NOT_ASK = /\b(?:mock\s*up\s+(?:a\s+)?(?:fake|test|dummy|stub|db|database|server|api|client|response|fixture|data)|(?:html|svg|2d|webgl)\s+canvas|canvas\s+(?:element|api|context|tag|rendering|resizing)|docs\/mockups|wireframe\s+(?:css|class|mode|shader|mesh)|how\s+(?:the|this)\s+(?:screen|page|view)\s+looks?\s+(?:in\s+(?:safari|chrome|firefox|webkit|production|dark\s+mode)|right\s+now|on\s+mobile))\b/i
+const REVIEWERS = [
+  way(LOOK_AT_IT, CAREFULLY, ',? ', TO_GITHUB),
+  way(TO_GITHUB, ',? ', ASKING, LOOK_AT_IT, CAREFULLY, END),
+  way(REVIEW_A_PART, ',? (?=before (?:i|we) )', TO_GITHUB),
+  way('(?=before (?:i|we) )', TO_GITHUB, ',? ', ASKING, REVIEW_A_PART, END),
+  way(GET, ' ', A_LOOK, CAREFULLY, ' ', TO_GITHUB),
+  way(String.raw`(?:(?:have|get|let|ask|can|could) )(?:${SOMEBODY_ELSE}) (?:to )?`, LOOK_AT_IT, CAREFULLY, ' ', TO_GITHUB),
+  way(GET, String.raw` an? (?:(?:quick|final|thorough|full) )*pre-?pr review(?: (?:of|on) ${MY_WORK})?`, END),
+]
+const matchesReviewers = (own: readonly string[]) => some(own, REVIEWERS)
 
-function matchesCanvas(own: string): boolean {
-  if (!own) return false
-  if (CANVAS_NOT_ASK.test(own)) return false
-  // Asking for a mockup / wireframe / UI sketch.
-  if (/\b(?:make|create|draw|sketch|design|mock\s*up|wireframe|prototype|draft|build|show\s+me|give\s+me|put\s+together|let(?:'|’)s\s+(?:design|sketch|draw|mock\s*up|wireframe|explore))\b[^.?!]{0,45}\b(?:mock-?ups?|wireframes?|ui\s+sketch(?:es)?|screen\s+sketch(?:es)?|screen\s+design(?:s)?|layout\s+(?:ideas?|options?|mock-?ups?))\b/i.test(own)) {
-    return true
-  }
-  // Asking how a screen / page / dialog / layout could/should/might look.
-  if (/\bhow\s+(?:this|the|a|our|that)\s+(?:[a-z-]+\s+){0,2}(?:screen|page|view|dialog|modal|panel|sidebar|form|card|layout|ui|interface|dashboard|empty\s+state)\s+(?:could|should|might|would)\s+look\b/i.test(own)) {
-    return true
-  }
-  // Asking to sketch/draw/mock up a UI surface.
-  if (/\b(?:sketch(?:\s+out)?|draw|mock\s*up|wireframe)\b[^.?!]{0,35}\b(?:a\s+|the\s+|this\s+|our\s+)?(?:new\s+)?(?:screen|page|dialog|modal|panel|sidebar|layout|ui|interface|view|card|form|settings\s+page)\b/i.test(own)) {
-    return true
-  }
-  // "What could/would this screen look like?"
-  if (/\bwhat\s+(?:(?:could|should|might|would)\s+)?(?:this|the|a|our)\s+(?:new\s+)?(?:screen|page|view|dialog|modal|panel|sidebar|layout|ui|interface|settings\s+page)\s+(?:(?:could|should|might|would)\s+)?look\s+like\b/i.test(own)) {
-    return true
-  }
-  return false
-}
+// ---- How a screen could look
 
-const ISSUE_NOT_ASK = /\b(?:issue\s+(?:tracker|template|page|view|list|board|number|id|prefix|history|status)|(?:causes|caused|creates|created|has|had|there(?:'|’)s|there\s+is|with)\s+an?\s+issue\b|what\s+caused\s+this\s+issue|an?\s+issue\s+with\s+(?:your|the|this|that)|explain\s+this\s+issue|fix\s+this\s+issue|resolve\s+this\s+issue|github(?:'|’)s\s+repo)\b/i
+const NAMES = String.raw`(?:(?!(?:over|on|in|behind|under|of|for|to|and|with|when|api)\b)[\w'-]+ ){0,3}`
+const SCREEN = String.raw`(?:screen|page|dialog|modal|pop-?up|panel|sidebar(?: navigation)?|form|card|layout|ui|dashboard|view|window|homepage|website|empty state)`
+const OF_IT = String.raw`(?:${END}| (?:of|for|showing)\b)`
+const COULD = '(?:could|should|might|would)'
+const WHICH = '(?:this|the|a|our|that|my)'
 
-function matchesMessageToIssue(message: SentMessage, own: string): boolean {
-  if (!message.hasPriorReply) return false
-  if (!own) return false
-  if (ISSUE_NOT_ASK.test(own)) return false
-  const ref = `(?:that|this|it|(?:your|the|that|this)\\s+(?:last\\s+|previous\\s+)?(?:answer|reply|response|message|summary|plan|list|suggestion|explanation|above)|what\\s+you\\s+(?:just\\s+)?(?:said|wrote|answered|replied|suggested))`
-  if (new RegExp(`\\b(?:turn|convert)\\s+${ref}\\s+into\\s+(?:an?\\s+)?(?:issue|ticket)\\b`, 'i').test(own)) {
-    return true
-  }
-  if (new RegExp(`\\b(?:make|create|file|open|log|write)\\s+(?:an?\\s+)?(?:issue|ticket)\\s+(?:from|out\\s+of|for|based\\s+on|using)\\s+${ref}\\b`, 'i').test(own)) {
-    return true
-  }
-  if (new RegExp(`\\b(?:save|put|file|log)\\s+${ref}\\s+(?:as|into)\\s+(?:an?\\s+)?(?:issue|ticket)\\b`, 'i').test(own)) {
-    return true
-  }
-  return false
+const CANVAS = [
+  way(String.raw`(?:make|create|draw|sketch|design|draft|build|show|give|do|put together|prepare|come up with) (?:me |us )?(?:an?|another|some|one|two|three|\d|a few|a couple(?: of)?|several) (?:(?:quick|rough|simple|new|different|small|ui|visual|clickable|first|design|basic|better) )*(?:mock-?ups?|wireframes?|(?:screen|ui|layout) sketch(?:es)?|screen designs?)`, OF_IT),
+  way(String.raw`(?:show|give|sketch|draw|make|come up with) (?:me |us )?(?:some|two|three|\d|a few|a couple(?: of)?|several) (?:layout|design) (?:ideas|options)(?: (?:of|for) ${WHICH} ${NAMES}${SCREEN})?`, END),
+  way(String.raw`(?:sketch(?: out)?|wireframe|mock ?up) ${WHICH} ${NAMES}${SCREEN}(?: for (?:me|us)| (?:of|for) ${WHICH} [\w' -]+)?`, END),
+  way(String.raw`draw ${WHICH} ${NAMES}(?:screen|page|dialog|layout|ui|dashboard|homepage)`, OF_IT),
+  way(String.raw`(?:(?:show me|sketch|draw|explore|try out|give me an idea of) )?how (?:${WHICH} ${NAMES}${SCREEN} ${COULD}|${COULD} ${WHICH} ${NAMES}${SCREEN}) look(?: like)?`, END),
+  way(String.raw`(?:show me )?what (?:${WHICH} ${NAMES}${SCREEN} ${COULD}|${COULD} ${WHICH} ${NAMES}${SCREEN}) look like`, END),
+]
+const IN_CODE = /\b(?:api|database|db|server|endpoint|response|requests?|json|tests?|jest|vitest|playwright|stubs?|fixtures?|css|svg|webgl|shader|schema|class|function|algorithm|object|props?)\b/
+const matchesCanvas = (own: readonly string[]) => own.some((one) => !IN_CODE.test(one) && some([one], CANVAS))
+
+// ---- An issue from an answer
+
+const THE_ANSWER = String.raw`(?:that|this|it|all (?:of )?(?:this|that)|(?:your|the|that|this) (?:(?:last|previous|latest) )?(?:answer|reply|response|message|summary|plan|list|suggestion|explanation)|what you (?:just )?(?:said|wrote|answered|replied|suggested))`
+const AN_ISSUE_END = String.raw`(?= ?(?:$|[,(–—]|- |(?:please|so|and|now|too|for (?:the team|later|me|us)|in (?:triage|nonlinear))\b))`
+const TO_ISSUE = [
+  way(String.raw`(?:turn|convert|make) ${THE_ANSWER} into (?:an? )?(?:new )?(?:issue|ticket)`, AN_ISSUE_END),
+  way(String.raw`(?:make|create|file|open|log|write|add) (?:me )?an? (?:new )?(?:issue|ticket) (?:from|out of|based on|for) ${THE_ANSWER}`, AN_ISSUE_END),
+  way(String.raw`(?:save|put|file|log|keep) ${THE_ANSWER} (?:as|into) an? (?:new )?(?:issue|ticket)`, AN_ISSUE_END),
+]
+const ELSEWHERE = /\b(?:github|gitlab|bitbucket|jira|linear|trello|asana|repo|repository|upstream)\b/
+
+function matchesMessageToIssue(message: SentMessage, own: readonly string[]): boolean {
+  return message.hasPriorReply === true && !own.some((one) => ELSEWHERE.test(one)) && some(own, TO_ISSUE)
 }
 
 // ---------------------------------------------------------------- Matcher & selector
 
-/** Returns the first matching tip rule for a sent message, or undefined if none fits cleanly.
-    `openingCount` is the number of distinct chats (including this one) that began with the same text. */
+/** The rule that a sent message fits, or nothing.
+    `openingCount`: how many chats, with this one, began with the same text. */
 export function matchTipRule(message: SentMessage, openingCount = 0): TipRule | undefined {
-  // Paste rules first when their specific structural signal fires.
-  const own = ownWordsOnly(message.text, message.pasted)
+  if (message.isFirstOwnerMessage && openingCount >= 3 && STANDING.test(message.text)) return 'rules'
+  const own = message.unsure ? undefined : ownSentences(message.text, message.pasted)
+  if (!own || own.length === 0) return undefined
   if (matchesOpinions(message, own)) return 'opinions'
-  if (message.isFirstOwnerMessage && openingCount >= 3) return 'rules'
-  // Non-paste rules look strictly at the owner's own non-code, non-quoted, non-pasted words.
-  if (!own) return undefined
   if (matchesLongChat(own)) return 'long-chat'
   if (matchesSchedules(own)) return 'schedules'
   if (matchesReviewers(own)) return 'reviewers'
@@ -359,7 +380,8 @@ export function tipForSentMessage(
   catalog: readonly ChatTip[] = tipCatalog(),
 ): ChatTip | undefined {
   if (context.quiet) return undefined
-  if (context.lastInChat?.day === context.today) return undefined
+  // Also if the Mac's clock went back since: the day of the last one is still to come then.
+  if (context.lastInChat && context.lastInChat.day >= context.today) return undefined
   const openingCount = message.isFirstOwnerMessage
     ? recordOpening(context.starts ?? [], context.chatId, message.text).count
     : 0

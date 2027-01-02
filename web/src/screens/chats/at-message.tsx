@@ -27,6 +27,8 @@ export interface MessageActs {
   noChapter: (one: ChatSaid) => void
   issue: (one: ChatSaid) => void
   page: (one: ChatSaid) => void
+  /** Somebody asked for opinions about a message. */
+  asked: () => void
 }
 
 export function useStableActs(now: MessageActs): MessageActs {
@@ -40,6 +42,7 @@ export function useStableActs(now: MessageActs): MessageActs {
     noChapter: (one) => { latest.current.noChapter(one) },
     issue: (one) => { latest.current.issue(one) },
     page: (one) => { latest.current.page(one) },
+    asked: () => { latest.current.asked() },
   }), [])
 }
 
@@ -88,7 +91,7 @@ export function AtMessage({ one, chat, project, acts, noBranch, noQuote, chapter
         <MenuRule />
         <MenuItem icon="todo" off={empty ?? off} onAction={() => { acts.issue(one) }}>Create issue…</MenuItem>
         <MenuItem icon="docs" off={empty ?? off} onAction={() => { acts.page(one) }}>Create page</MenuItem>
-        {ask && <MenuItem icon="comment" off={empty ?? off} onAction={() => { ask({ idea: one.words, project, source: { chat: { chat, said: one.id } } }) }}>Ask for opinions…</MenuItem>}
+        {ask && <MenuItem icon="comment" off={empty ?? off} onAction={() => { acts.asked(); ask({ idea: one.words, project, source: { chat: { chat, said: one.id } } }) }}>Ask for opinions…</MenuItem>}
       </Actions>
     </span>
   )

@@ -3,24 +3,24 @@ import { useAnswer, useBasics, useNotNow, usePref, usePrefValue, useStore } from
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { useAddCanvas } from '../canvas/new-canvas.tsx'
 import { useAskOpinions } from '../opinions/asking.ts'
 import { Around as ScreenAround } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
-import { addressOf } from '../shell/screen.ts'
 import { SETTINGS, settingHref, TEAM_SETTINGS, teamSettingsHref } from '../settings/table.ts'
 import {
   AROUND_PREF, aroundOf, AT_ONCE_PREF, hiddenIn, keepAround, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS,
-  tipIn, TIPS_CLOSED_PREF, TIPS_STARTS_PREF,
+  tipIn, TIPS_CLOSED_PREF, TIPS_HIDDEN, TIPS_STARTS_PREF, TIPS_USED_PREF,
 } from './around.ts'
 import { AroundSettings } from './around-settings.tsx'
 import type { Around } from './around-field.tsx'
 import { useLayers } from './context.tsx'
 import { isAutomaticLongChat } from './fill.tsx'
 import { ownSuggestions } from './suggestions.ts'
-import { actionLabelFor, TipNewCanvas, type ShownTip } from './tip.tsx'
+import { actionLabelFor, tipCame, type ShownTip } from './tip.tsx'
 import {
-  isPastedFromOtherChat, localDay, openingFingerprint, readChatTipState, readTipStarts,
-  recordOpening, tipCatalog, tipForSentMessage, type TipRule,
+  isPastedFromOtherChat, isTipRule, localDay, openingFingerprint, readChatTipState, readTipStarts,
+  recordOpening, tipCatalog, tipForSentMessage, type ChatTipState, type TipRule,
 } from './tips.ts'
 
 const isList = (value: JsonValue): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
@@ -53,6 +53,13 @@ export function rememberCopiedReply(chatId: number, id: number, text: string) {
 
 const neverBuilt = () => false
 
+const catalog = tipCatalog()
+/** That one waits for the day on which a chat gets the rules, too (stage 12, Task 13e). Until then
+    nobody counts how chats begin. */
+const hasRulesTip = catalog.some(({ rule }) => rule === 'rules')
+/** One line in one chat: VoiceOver says each of them once. */
+const stampOf = (chat: number, { rule, said }: Pick<ChatTipState, 'rule' | 'said'>) => `${String(chat)}:${rule}:${String(said)}`
+
 /** What the owner chose for the pieces around the field of this chat. Its own choice goes first. */
 export function useLiveAround(chat: number, running: number, page?: ChatPage, hasLinkedCanvas = false): Around {
   const store = useStore()
@@ -62,6 +69,7 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
   const screenAround = use(ScreenAround)
   const isBuilt = screenAround?.isBuilt ?? neverBuilt
   const askOpinions = useAskOpinions()
+  const addCanvas = useAddCanvas()
 
   const all = usePrefValue(AROUND_PREF) ?? null
   const here = usePrefValue(aroundOf(chat)) ?? null
@@ -75,6 +83,7 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
 
   // Tips state and feature availability checks.
   const [closedTips, setClosedTips] = usePref<string[]>(TIPS_CLOSED_PREF, [], isList)
+  const [used, setUsed] = usePref<string[]>(TIPS_USED_PREF, [], isList)
   const startsRaw = usePrefValue(TIPS_STARTS_PREF) ?? null
   const tipStarts = useMemo(() => readTipStarts(startsRaw), [startsRaw])
   const chatTipRaw = usePrefValue(tipIn(chat)) ?? null
@@ -92,16 +101,17 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
   const isAutoLong = isAutomaticLongChat(longLayer.raw, longLayer.parent?.raw)
 
   const { answer: houseRules } = useAnswer(
-    isBuilt(SETTINGS, 'rules') ? { window: 'house_rules' } : undefined,
+    hasRulesTip && isBuilt(SETTINGS, 'rules') ? { window: 'house_rules' } : undefined,
     { parts: ['rules', 'trash'] },
   )
-  const hasHouseRules = (houseRules?.rules ?? []).some((rule) => rule.on)
+  // As long as the answer isn't here, nobody knows whether it is in use. Then no tip.
+  const hasHouseRules = houseRules?.rules.some((rule) => rule.on) ?? true
 
   const { answer: automations } = useAnswer(
     teamPrefix !== undefined && isBuilt(TEAM_SETTINGS, 'automations') ? { automations: { team: teamPrefix } } : undefined,
     { parts: ['teams', 'trash'] },
   )
-  const hasSchedule = (automations ?? []).some((one) => one.on && typeof one.when === 'object' && 'clock' in one.when)
+  const hasSchedule = automations?.some((one) => one.on && typeof one.when === 'object' && 'clock' in one.when) ?? true
 
   const reviewRules = team?.reviewers?.rules ?? []
   const reviewRule = (projectId !== undefined ? reviewRules.find((one) => one.project === projectId) : undefined)
@@ -114,7 +124,7 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
   const canAskOpinions = askOpinions !== null && basics.crew.length >= 2 && hasTriageProject
 
   const unavailable = useMemo<TipRule[]>(() => {
-    const out: TipRule[] = []
+    const out: TipRule[] = used.filter(isTipRule)
     if (!isBuilt(SETTINGS, 'chats') || isAutoLong || page?.boundary != null || page?.refresh != null) out.push('long-chat')
     if (!isBuilt(SETTINGS, 'rules') || hasHouseRules) out.push('rules')
     if (!canAskOpinions) out.push('opinions')
@@ -123,24 +133,30 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
     if (!isBuilt('/canvas/:canvas') || basics.projects.length === 0 || hasLinkedCanvas) out.push('canvas')
     if (!isBuilt('/new')) out.push('message-to-issue')
     return out
-  }, [isBuilt, isAutoLong, page?.boundary, page?.refresh, hasHouseRules, canAskOpinions, teamPrefix, hasSchedule, team, hasReviewFirst, basics.projects.length, hasLinkedCanvas])
+  }, [used, isBuilt, isAutoLong, page?.boundary, page?.refresh, hasHouseRules, canAskOpinions, teamPrefix, hasSchedule, team, hasReviewFirst, basics.projects.length, hasLinkedCanvas])
 
-  const tipsOn = set.above.find((one) => one.id === 'tips')?.on !== false
-  const catalog = useMemo(() => tipCatalog(), [])
+  const tipsOn = set.above.find((one) => one.id === 'tips')?.on !== false && !hidden.includes(TIPS_HIDDEN)
+  // The message that brought the tip, and the reply that it was about. By now there can be newer ones.
+  const asked = savedTip && page?.said.find((one) => one.by === 'owner' && one.id >= savedTip.said && one.words !== '')
+  const reply = savedTip && page?.said.findLast((one) => one.by === 'model' && one.id < savedTip.said && one.state !== 'coming' && one.words !== '')
+  const hasReply = reply !== undefined
   const shown = useMemo<ShownTip | undefined>(() => {
     if (!tipsOn || !savedTip || savedTip.done) return undefined
     if (closedTips.includes(savedTip.rule) || unavailable.includes(savedTip.rule)) return undefined
     const tip = catalog.find((one) => one.rule === savedTip.rule)
-    if (!tip) return undefined
-    return { tip, stamp: `${tip.rule}:${String(savedTip.said)}`, actionLabel: actionLabelFor(tip) }
-  }, [tipsOn, savedTip, closedTips, unavailable, catalog])
+    if (!tip || (tip.action === 'issue' && !hasReply)) return undefined
+    return { tip, stamp: stampOf(chat, savedTip), actionLabel: actionLabelFor(tip) }
+  }, [chat, tipsOn, savedTip, closedTips, unavailable, hasReply])
 
   const [canvasOpen, setCanvasOpen] = useState(false)
 
-  const markUsed = () => {
+  // So it doesn't come back either when closed tips are shown again, or tips are turned on again.
+  const settle = () => {
     if (!savedTip || savedTip.done) return
     store.setPref(tipIn(chat), { ...savedTip, done: true })
   }
+
+  const onUsed = (rule: TipRule) => { if (!used.includes(rule)) setUsed([...used, rule]) }
 
   const turnOffTipsIn = (targetKey: string, current: ReturnType<typeof readAround>) => {
     store.setPref(targetKey, keepAround({
@@ -163,31 +179,30 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
     settings: <AroundSettings chat={chat} />,
     tip: {
       shown,
-      onSent: ({ text, pasted, hasFiles, quiet }) => {
-        const isFirstOwnerMessage = !(page?.said.some((one) => one.by === 'owner') ?? false)
-        const hasPriorReply = page?.said.some((one) => one.by === 'model' && one.words !== '') ?? false
+      onSent: ({ text, pasted, unsure, quiet }) => {
+        if (!tipsOn || !page) return
+        const isFirstOwnerMessage = !page.more && !page.said.some((one) => one.by === 'owner')
+        const hasPriorReply = page.said.some((one) => one.by === 'model' && one.words !== '')
         let currentStarts = tipStarts
-        if (isFirstOwnerMessage && openingFingerprint(text) !== undefined) {
+        if (hasRulesTip && isFirstOwnerMessage && openingFingerprint(text) !== undefined) {
           const recorded = recordOpening(tipStarts, chat, text)
           currentStarts = recorded.next
           store.setPref(TIPS_STARTS_PREF, recorded.next)
         }
-        if (!tipsOn) return
         const today = localDay(Date.now())
         const pastedFromOtherChat = isPastedFromOtherChat(pasted, chat, recentReplies)
         const matched = tipForSentMessage(
-          { text, pasted, pastedFromOtherChat, isFirstOwnerMessage, hasPriorReply, hasFiles },
+          { text, pasted, pastedFromOtherChat, isFirstOwnerMessage, hasPriorReply, unsure },
           { chatId: chat, today, closed: closedTips, unavailable, lastInChat: savedTip, starts: currentStarts, quiet },
           catalog,
         )
         if (!matched) return
-        const stampId = (page?.said.at(-1)?.id ?? 0) + 1
-        store.setPref(tipIn(chat), { day: today, rule: matched.rule, said: stampId })
+        const came = { day: today, rule: matched.rule, said: (page.said.at(-1)?.id ?? 0) + 1 }
+        tipCame(stampOf(chat, came))
+        store.setPref(tipIn(chat), came)
       },
-      onAction: (openMessageMenu) => {
-        if (!shown) return
-        const { tip } = shown
-        markUsed()
+      onAction: (tip, makeIssue) => {
+        settle()
         if (tip.setting !== undefined) {
           if (tip.setting === 'team-review-first' && teamPrefix !== undefined) {
             go.to(teamSettingsHref(teamPrefix, 'reviews', {
@@ -200,46 +215,45 @@ export function useLiveAround(chat: number, running: number, page?: ChatPage, ha
         } else if (tip.screen === '/team/:team/settings/automations' && teamPrefix !== undefined) {
           go.to(teamSettingsHref(teamPrefix, 'automations'))
         } else if (tip.action === 'opinions' && askOpinions) {
-          const lastOwn = page?.said.findLast((one) => one.by === 'owner' && one.words !== '')
+          onUsed('opinions')
           askOpinions({
-            idea: lastOwn?.words ?? '',
+            idea: asked?.words ?? '',
             project: projectId,
-            ...(lastOwn && { source: { chat: { chat, said: lastOwn.id } } }),
+            ...(asked && { source: { chat: { chat, said: asked.id } } }),
           })
         } else if (tip.action === 'canvas') {
           setCanvasOpen(true)
-        } else if (tip.action === 'message-menu') {
-          openMessageMenu()
+        } else if (tip.action === 'issue' && reply) {
+          makeIssue(reply)
         }
       },
-      onLearnMore: shown && screenAround?.guide?.open
-        ? () => { screenAround.guide?.open?.(shown.tip.article) }
-        : undefined,
-      onClose: () => {
-        if (!shown) return
-        if (!closedTips.includes(shown.tip.rule)) setClosedTips([...closedTips, shown.tip.rule])
+      onLearnMore: screenAround?.guide?.open && (({ article }) => { screenAround.guide?.open?.(article) }),
+      onClose: ({ rule }) => {
+        settle()
+        if (!closedTips.includes(rule)) setClosedTips([...closedTips, rule])
       },
+      // Not with settings of its own for this chat: those would keep everything else as it is today.
       onHideHere: () => {
-        turnOffTipsIn(aroundOf(chat), set)
+        settle()
+        setHidden([...hidden, TIPS_HIDDEN])
       },
       onTurnOff: () => {
+        settle()
         const globalSet = readAround(all, show)
         turnOffTipsIn(AROUND_PREF, globalSet)
         if (here !== null) turnOffTipsIn(aroundOf(chat), set)
       },
-      dialog: (
-        <TipNewCanvas
-          isOpen={canvasOpen}
-          projects={basics.projects}
-          initialProject={projectId}
-          off={off}
-          onClose={() => { setCanvasOpen(false) }}
-          onCreate={async (project, title) => {
-            const id = await store.call({ canvas_new: { of: { project }, title } })
-            go.to(addressOf('/canvas/:canvas', { canvas: id }))
-          }}
-        />
-      ),
+      onUsed,
+      canvas: canvasOpen ? {
+        projects: basics.projects,
+        project: projectId,
+        off,
+        onClose: () => { setCanvasOpen(false) },
+        onCreate: async (project, title) => {
+          await addCanvas({ project }, title)
+          onUsed('canvas')
+        },
+      } : undefined,
     },
   }
 }

@@ -1,16 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { MenuItem, MenuRule } from '../../parts/actions/offer.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
-import { Dialog } from '../../parts/dialog.tsx'
-import { Field } from '../../parts/field.tsx'
+import type { ReturnTo } from '../../parts/hanging.ts'
 import { Picker } from '../../parts/picker.tsx'
-import { Problem, useSending } from '../panes/sending.tsx'
+import { NewCanvasDialog } from '../canvas/new-canvas.tsx'
 import type { ChatTip, TipAction } from './tips.ts'
 
 export interface ShownTip {
   tip: ChatTip
-  /** Unique stamp for this tip appearance so a screen reader announces it once. */
+  /** Another one for each time that a tip comes, in whichever chat. */
   stamp: string
   /** Label for the primary button ("Show setting", "Ask for opinions…", etc.). */
   actionLabel: string
@@ -49,83 +48,55 @@ export function TipBar({ shown, off, settingsHref, onAction, onLearnMore, onClos
   )
 }
 
-/** Polite live region that announces each new tip once without moving focus. */
+/** The tips that came in this window and still stand where they came. Only those are said. One that
+    stood there already, as in a chat that is opened again, after a reload or in a second window,
+    isn't news. Nor is one that only waited while an agent asked something. */
+const news = new Set<string>()
+export const tipCame = (stamp: string) => { news.add(stamp) }
+
+/** For VoiceOver: a tip that has just come, once and when there is a pause. The focus stays where it is. */
 export function TipAnnouncement({ shown }: { shown: ShownTip | undefined }) {
-  const last = useRef('')
-  const [said, setSaid] = useState('')
-  const stamp = shown?.stamp ?? ''
-  const text = shown ? `${shown.tip.says} ${shown.actionLabel}.` : ''
-  useEffect(() => {
-    if (stamp !== '' && stamp !== last.current) {
-      last.current = stamp
-      setSaid(text)
-    } else if (stamp === '' && last.current !== '') {
-      last.current = ''
-      setSaid('')
-    }
-  }, [stamp, text])
-  return <p className="unseen" role="status" aria-live="polite" aria-atomic="true">{said}</p>
+  const stamp = shown?.stamp
+  useEffect(() => stamp === undefined ? undefined : () => { news.delete(stamp) }, [stamp])
+  return (
+    <p className="unseen" role="status" aria-live="polite" aria-atomic="true">
+      {shown && news.has(shown.stamp) ? `${shown.tip.says} ${shown.actionLabel}.` : ''}
+    </p>
+  )
 }
 
 export function actionLabelFor(tip: ChatTip): string {
   const action: TipAction | undefined = tip.action
   if (action === 'opinions') return 'Ask for opinions…'
   if (action === 'canvas') return 'New canvas…'
-  if (action === 'message-menu') return 'Show message menu'
+  // The name that it has in the menu of the message.
+  if (action === 'issue') return 'Create issue…'
   return 'Show setting'
 }
 
-interface TipNewCanvasProps {
-  isOpen: boolean
+export interface TipNewCanvasProps {
   projects: readonly { id: number; name: string }[]
-  initialProject: number | undefined
+  /** The project of this chat. Without one somebody has to choose, as soon as there are several. */
+  project: number | undefined
   off: string | undefined
   onCreate: (project: number, title: string) => Promise<unknown>
   onClose: () => void
+  returnTo: ReturnTo
 }
 
-/** Opens when the canvas tip's "New canvas…" button is pressed. */
-export function TipNewCanvas({ isOpen, projects, initialProject, off, onCreate, onClose }: TipNewCanvasProps) {
-  const [title, setTitle] = useState('')
-  const [picked, setPicked] = useState<number | undefined>(initialProject ?? projects[0]?.id)
-  const { send, stateOf } = useSending()
-  const { isSending, problem } = stateOf('new-canvas')
-  if (!isOpen) return null
-  const project = initialProject ?? picked ?? projects[0]?.id
-  const isEmpty = title.trim() === '' || project === undefined
-  const close = () => { if (!isSending) { setTitle(''); onClose() } }
-  const submit = () => {
-    if (isEmpty || off !== undefined) return
-    send('new-canvas', async () => { await onCreate(project, title.trim()) }, () => { setTitle(''); onClose() })
-  }
+/** "New canvas…" of the tip: the same small window as at the canvases, with the project if the chat has none. */
+export function TipNewCanvas({ projects, project: own, off, onCreate, onClose, returnTo }: TipNewCanvasProps) {
+  const [picked, setPicked] = useState<number | undefined>(projects.length === 1 ? projects[0]?.id : undefined)
+  const project = own ?? picked
   return (
-    <Dialog
-      title="New canvas"
-      isOpen
-      width={440}
-      onClose={close}
-      stays={isSending}
-      actions={
-        <>
-          <Button isDisabled={isSending} onPress={close}>Cancel</Button>
-          <Button look="primary" isDisabled={isEmpty} isPending={isSending} off={off} onPress={submit}>Create canvas</Button>
-        </>
-      }
+    <NewCanvasDialog
+      onAdd={async (title) => { if (project !== undefined) await onCreate(project, title) }}
+      {...{ off, onClose, returnTo }}
+      isIncomplete={project === undefined}
     >
-      <form onSubmit={(event) => { event.preventDefault(); submit() }}>
-        {initialProject === undefined && projects.length > 1 && (
-          <Picker
-            label="Project"
-            none="Choose project"
-            caret
-            value={project ?? null}
-            choices={projects.map(({ id, name }) => ({ id, name }))}
-            onChange={(to) => { setPicked(to) }}
-          />
-        )}
-        <Field label="Title" autoFocus value={title} onChange={setTitle} placeholder="What do you want to sketch?" />
-      </form>
-      <Problem>{problem}</Problem>
-    </Dialog>
+      {own === undefined && projects.length > 1 && (
+        <Picker label="Project" none="Choose project" caret value={picked ?? null} choices={projects.map(({ id, name }) => ({ id, name }))} onChange={setPicked} />
+      )}
+    </NewCanvasDialog>
   )
 }

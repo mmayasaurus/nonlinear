@@ -105,7 +105,8 @@ test('a handoff request brings the tip, opens its setting, and stays gone after 
   await expect(field(page)).toBeVisible()
 
   // Sending a handoff ask brings one quiet tip line without stealing focus from the field.
-  await field(page).fill('Can you write a handoff for the next agent?')
+  // Typed, and not filled in: words that come in one go can be somebody else's, and bring none.
+  await field(page).pressSequentially('Can you write a handoff for the next agent?')
   await button(page, 'Send').click()
   const tip = page.locator('.around-tip[data-tip="long-chat"]')
   await expect(tip).toBeVisible()
@@ -130,7 +131,7 @@ test('a handoff request brings the tip, opens its setting, and stays gone after 
   await picker.getByRole('button', { name: /picked/ }).click()
   const activeField = page.locator('.chat[data-now] .chat-write textarea')
   await expect(activeField).toBeVisible()
-  await activeField.fill('Can you summarize where we are so I can start a new chat?')
+  await activeField.pressSequentially('Can you summarize where we are so I can start a new chat?')
   await page.locator('.chat[data-now]').getByRole('button', { name: 'Send', exact: true }).click()
 
   const activeTip = page.locator('.chat[data-now] .around-tip[data-tip="long-chat"]')
@@ -145,7 +146,7 @@ test('a handoff request brings the tip, opens its setting, and stays gone after 
   await page.getByRole('dialog', { name: 'New chat' }).getByRole('button', { name: /picked/ }).click()
   const thirdField = page.locator('.chat[data-now] .chat-write textarea')
   await expect(thirdField).toBeVisible()
-  await thirdField.fill('Please draft a handoff note for the next agent.')
+  await thirdField.pressSequentially('Please draft a handoff note for the next agent.')
   await page.locator('.chat[data-now]').getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.locator('.chat[data-now]')).toContainText('Here is a short handoff summary.')
   await expect(page.locator('.around-tip[data-tip="long-chat"]')).toHaveCount(0)
@@ -156,4 +157,9 @@ test('a handoff request brings the tip, opens its setting, and stays gone after 
   await expect(reset).toBeVisible()
   await reset.click()
   await expect(reset).toHaveCount(0)
+
+  // That is for the next time. The lines that were closed or used don't stand in their chats again.
+  await page.goto(nonlinear.withKey('/chats'))
+  await expect(page.locator('.chat[data-now] .chat-write textarea')).toBeVisible()
+  await expect(page.locator('.around-tip')).toHaveCount(0)
 })

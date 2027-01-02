@@ -7,7 +7,6 @@ import { When } from '../../parts/ago.tsx'
 import { Button, MayBeOff } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
-import { Field } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Face, type People } from '../../parts/notes/notes.tsx'
@@ -19,10 +18,11 @@ import type { IssueDesign } from '../../wire/IssueDesign.ts'
 import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
-import { Problem, useSending } from '../panes/sending.tsx'
+import { Problem } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { addressOf } from '../shell/screen.ts'
 import { asPicked } from './picked.ts'
+import { NewCanvasDialog } from './new-canvas.tsx'
 import { onlyThis } from './said.ts'
 import { Sketch, usePicture } from './sketch.tsx'
 import './all.css'
@@ -50,40 +50,12 @@ interface CanvasesProps {
 
 /** "New canvas", with the question what it is about. */
 export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 'off'> & { button: (open: () => void) => ReactElement }) {
-  const [title, setTitle] = useState<string | null>(null)
+  const [isOpen, setOpen] = useState(false)
   const opener = useRef<HTMLSpanElement>(null)
-  const { send, stateOf } = useSending()
-  const { isSending, problem } = stateOf('new')
-  const isEmpty = (title ?? '').trim() === ''
-  const add = () => {
-    if (title === null || isEmpty || off !== undefined) return
-    send('new', async () => { await onAdd(title.trim()) }, () => { setTitle(null) })
-  }
-  const close = () => { if (!isSending) setTitle(null) }
   return (
     <span ref={opener}>
-      {button(() => { setTitle('') })}
-      {title !== null && (
-        <Dialog
-          title="New canvas"
-          isOpen
-          width={440}
-          onClose={close}
-          stays={isSending}
-          returnTo={() => opener.current?.querySelector('button')}
-          actions={
-            <>
-              <Button isDisabled={isSending} onPress={close}>Cancel</Button>
-              <Button look="primary" isDisabled={isEmpty} isPending={isSending} off={off} onPress={add}>Create canvas</Button>
-            </>
-          }
-        >
-          <form onSubmit={(event) => { event.preventDefault(); add() }}>
-            <Field label="Title" autoFocus value={title} onChange={setTitle} placeholder="What do you want to sketch?" />
-          </form>
-          <Problem>{problem}</Problem>
-        </Dialog>
-      )}
+      {button(() => { setOpen(true) })}
+      {isOpen && <NewCanvasDialog onAdd={onAdd} off={off} onClose={() => { setOpen(false) }} returnTo={() => opener.current?.querySelector('button')} />}
     </span>
   )
 }

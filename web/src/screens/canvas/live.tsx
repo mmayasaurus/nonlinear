@@ -25,6 +25,7 @@ import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { AllCanvases, CanvasesOfIssue, NewCanvas, type Built } from './all.tsx'
 import { Canvas, type CanvasPosition } from './canvas.tsx'
+import { useAddCanvas } from './new-canvas.tsx'
 import { canvasHref as hrefOf } from './called.ts'
 import { FREE, LooksFiled, type IssueChoices, type Wanted } from './into-issues.tsx'
 import { NO_PROJECT, ownerChoices, projectChoices } from '../new/choices.tsx'
@@ -370,15 +371,9 @@ function useOpenNotes(): ReadonlyMap<number, number> {
     return open
   }, [answer])
 }
-/** Makes a canvas, and opens it. */
 function useAdd(of: CanvasOf) {
-  const say = useSaidHere(true)
-  const go = useGo()
-  return async (title: string) => {
-    const entry = entryNow()
-    const id = await say({ canvas_new: { of, title } })
-    if (entryNow() === entry) go.to(hrefOf(id))
-  }
+  const add = useAddCanvas()
+  return (title: string) => add(of, title)
 }
 
 /** What the small pictures and the faces of a list need. */
