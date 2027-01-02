@@ -638,7 +638,7 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("stop_all.rs", "stop_notice"),
         ("pulls.rs", "saw_pulls"),
         // How far GitHub's comments and checks were told, so that only what is new is told again.
-        ("ready.rs", "saw_checks sent_a_comment"),
+        ("ready.rs", "saw_checks sends_a_comment sent_a_comment"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as runs_with"),
         ("sent.rs", "forget_unattached note_sent"),

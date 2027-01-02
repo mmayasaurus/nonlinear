@@ -359,8 +359,11 @@ impl Gate {
         };
         let started = task::spawn_blocking(start).await;
         self.0 = Some(started.map_err(|_| NoAnswer::Silent)??);
-        let Some(Some((ended, printed))) = self.ends(patience).await else {
-            return Err(NoAnswer::Silent);
+        let (ended, printed) = match self.ends(patience).await {
+            Some(Some(it)) => it,
+            // A long log that is slow to come says nothing about how GitHub is.
+            None if question.is_log() => return Err(NoAnswer::Half),
+            _ => return Err(NoAnswer::Silent),
         };
         if ended.code() == Some(NOT_SIGNED_IN) {
             return Err(NoAnswer::NotSignedIn);
@@ -504,7 +507,8 @@ fn read_log(mut printed: File) -> Result<Answer, NoAnswer> {
         read.map(|_| bytes).map_err(|_| NoAnswer::Silent)
     };
     let mut answer = Answer::read(&part(0, LOG_HEAD)?).ok_or(NoAnswer::Silent)?;
-    let end = part(length - LOG_END, LOG_END)?;
+    // With the character before it, which says whether a line begins there.
+    let end = part(length - LOG_END - 1, LOG_END + 1)?;
     let end = String::from_utf8_lossy(&end);
     answer.body = end
         .split_once('\n')

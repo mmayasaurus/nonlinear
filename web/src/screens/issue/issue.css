@@ -992,8 +992,11 @@
       gap: 4px 14px;
     }
 
-    [aria-expanded='true'] svg:last-child {
+    [aria-expanded='true'] .pull-chevron {
       transform: rotate(90deg);
+    }
+    .pull-chevron {
+      display: inline-flex;
     }
 
     .pull-log {

@@ -51,6 +51,7 @@ function Thread({ thread, privateRepo, missing }: { thread: ReviewThread; privat
   const article = useRef<HTMLElement>(null)
   const visited = useRef(false)
   useEffect(() => {
+    if (conversation !== id) visited.current = false
     if (active && conversation === id && !visited.current && article.current) {
       visited.current = true
       if (!article.current.contains(document.activeElement)) article.current.focus()

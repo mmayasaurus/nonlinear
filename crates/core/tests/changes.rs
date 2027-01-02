@@ -1516,7 +1516,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             ..Default::default()
         };
         b.store
-            .saw_checks(5, slice::from_ref(&pull), [(7, facts)].into())
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(&pull),
+                [(7, facts)].into(),
+            )
             .unwrap();
     };
     checks(None);
@@ -1541,7 +1546,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         };
         facts.details.comments = Some(count);
         b.store
-            .saw_checks(5, slice::from_ref(&agents), [(7, facts)].into())
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(&agents),
+                [(7, facts)].into(),
+            )
             .unwrap();
     };
     b.store

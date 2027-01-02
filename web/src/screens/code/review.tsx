@@ -89,6 +89,12 @@ function Reader({ review, pull, hide }: { review: PullReview; pull: number; hide
   const requested = conversation && files.find((one) => grouped.get(one)?.some(({ id }) => id === conversation))
   const first = requested || (files.find((one) => !one.hidden) ?? files[0])
   const [selected, choose] = useState(first?.path)
+  // A link to another conversation goes to its file. After that the reader chooses again.
+  const [followed, follow] = useState(conversation)
+  if (followed !== conversation) {
+    follow(conversation)
+    if (requested) choose(requested.path)
+  }
   const file = files.find((one) => one.path === selected) ?? first
   if (file?.path !== selected) choose(file?.path)
   const [viewed, setViewed] = usePref<string[]>(`review.viewed.${String(pull)}`, [])

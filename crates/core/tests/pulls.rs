@@ -4493,6 +4493,7 @@ fn a_claim_does_not_give_access_to_an_unlinked_repository() {
     look(&b, slice::from_ref(&one));
     b.store
         .saw_checks(
+            b.store.asked(),
             5,
             &[one],
             [(7, nonlinear_core::PullFacts::default())].into(),
@@ -4559,7 +4560,12 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     };
     let see = |one: &SeenPull, facts: &nonlinear_core::PullFacts| {
         b.store
-            .saw_checks(5, slice::from_ref(one), [(7, facts.clone())].into())
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(one),
+                [(7, facts.clone())].into(),
+            )
             .unwrap();
     };
     let verdict = || {
@@ -4759,7 +4765,9 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
     b.clock.set(at);
     b.store.told(agent.id, &clean).unwrap();
     // A second repository is still answering. The first one keeps its age.
-    b.store.saw_checks(6, &[], Default::default()).unwrap();
+    b.store
+        .saw_checks(b.store.asked(), 6, &[], Default::default())
+        .unwrap();
     assert_eq!(verdict(), PullVerdict::Unknown);
     let expired = b
         .store
@@ -4935,6 +4943,7 @@ fn an_unclaimed_pull_warns_about_real_files_and_a_draft_keeps_the_plan() {
     look(&b, slice::from_ref(&draft));
     b.store
         .saw_checks(
+            b.store.asked(),
             5,
             &[draft],
             [(4, nonlinear_core::PullFacts::default())].into(),
@@ -5236,7 +5245,12 @@ fn one_agent_pull_tells_both_issues_but_rings_only_once() {
             duration: None,
         });
         b.store
-            .saw_checks(5, slice::from_ref(&pr), [(7, facts)].into())
+            .saw_checks(
+                b.store.asked(),
+                5,
+                slice::from_ref(&pr),
+                [(7, facts)].into(),
+            )
             .unwrap();
     };
     let news = || {
@@ -5295,7 +5309,12 @@ fn one_agent_pull_tells_both_issues_but_rings_only_once() {
     let mut facts = nonlinear_core::PullFacts::default();
     facts.details.comments = Some(1);
     b.store
-        .saw_checks(5, slice::from_ref(&new), [(8, facts)].into())
+        .saw_checks(
+            b.store.asked(),
+            5,
+            slice::from_ref(&new),
+            [(8, facts)].into(),
+        )
         .unwrap();
     assert_eq!(news().len(), 3);
     link(&b, "TST", &[REPO], &[]);
@@ -5305,11 +5324,12 @@ fn one_agent_pull_tells_both_issues_but_rings_only_once() {
     let Bench { store, clock, dir } = b;
     drop(store);
     let store = Store::open(Home::open(dir.path()).unwrap(), clock).unwrap();
-    let see = |facts| {
+    let saw = |asked, facts| {
         store
-            .saw_checks(5, slice::from_ref(&pr), [(7, facts)].into())
+            .saw_checks(asked, 5, slice::from_ref(&pr), [(7, facts)].into())
             .unwrap();
     };
+    let see = |facts| saw(store.asked(), facts);
     let whole = |comments| {
         let mut facts = nonlinear_core::PullFacts {
             checks_complete: true,
@@ -5341,9 +5361,47 @@ fn one_agent_pull_tells_both_issues_but_rings_only_once() {
     assert_eq!(told(), [(failed, 1), (comments, 1)]);
     // More within minutes joins the line that is still unread. What the owner sent doesn't.
     see(whole(9));
-    store.sent_a_comment(*pull).unwrap();
+    let sends = || store.sends_a_comment(*pull, pr.updated_at).unwrap();
+    let arrived = |one, how| store.sent_a_comment(one, how).unwrap();
+    // Asked for before the owner's went out, and saved after it arrived.
+    let early = store.asked();
+    arrived(sends(), Some(true));
+    saw(early, whole(9));
+    // This computer of GitHub's is behind. Then there it is.
+    see(whole(9));
     see(whole(10));
-    let mut lines = told();
-    lines.sort_by_key(|(kind, _)| kind.name());
-    assert_eq!(lines, [(comments, 2), (failed, 1)]);
+    // While one is on its way nobody can tell whose the new one is. It was the owner's.
+    let sending = sends();
+    see(whole(11));
+    arrived(sending, Some(true));
+    see(whole(11));
+    // One that GitHub refused takes nothing away from the next.
+    arrived(sends(), Some(false));
+    let count = || {
+        let mut lines = told();
+        lines.sort_by_key(|(kind, _)| kind.name());
+        lines
+    };
+    assert_eq!(count(), [(comments, 2), (failed, 1)]);
+    // Somebody else's came with the owner's. An older look after that brings neither again.
+    let early = store.asked();
+    arrived(sends(), Some(true));
+    see(whole(13));
+    saw(early, whole(11));
+    see(whole(13));
+    assert_eq!(count(), [(comments, 3), (failed, 1)]);
+    // A second check of the same name fails. Half an answer with only one of them lowers nothing.
+    let both = |is_whole| {
+        let mut facts = whole(13);
+        facts.checks_complete = is_whole;
+        if is_whole {
+            let again = facts.details.checks[0].clone();
+            facts.details.checks.push(again);
+        }
+        facts
+    };
+    see(both(true));
+    see(both(false));
+    see(both(true));
+    assert_eq!(count(), [(comments, 3), (failed, 2)]);
 }

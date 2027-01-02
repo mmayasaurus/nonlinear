@@ -67,7 +67,13 @@ export function ReviewActions({ thread }: { thread: ReviewThread }) {
   const active = usePaneActive()
   const [conversation] = useWords('conversation')
   const [replyHere] = useWords('reply')
-  const [open, edit] = useState(conversation === thread.id && replyHere === 'yes')
+  const wanted = conversation === thread.id && replyHere === 'yes'
+  const [open, edit] = useState(wanted)
+  const [followed, follow] = useState(wanted)
+  if (followed !== wanted) {
+    follow(wanted)
+    if (wanted) edit(true)
+  }
   if (!here || source?.file.hidden) return null
   const { issue, head, about, writing, off, available } = here
   const reply = replyTo(thread.id)

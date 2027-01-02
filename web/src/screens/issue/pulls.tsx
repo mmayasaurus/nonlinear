@@ -10,8 +10,9 @@ import { counted } from '../said/said.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Ago, lasting, useClock } from '../../parts/ago.tsx'
-import { useGoesAway } from '../../parts/hanging.ts'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Leads } from '../../parts/link.tsx'
+import { useNextLine } from '../../parts/lines.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
@@ -117,6 +118,8 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
   const keyFor = (check: PullCheck, index: number) => JSON.stringify([pull.work?.commit, check.job, check.name, index])
   const failed = failures.find((check, i) => keyFor(check, i) === opened)
   const panel = useGoesAway<HTMLElement>()
+  const failureLines = useNextLine()
+  const inPanel = (what: string) => panel.current?.querySelector<HTMLElement>(what)
   return (
     <section ref={panel} data-key={pull.url} className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
       <header>
@@ -133,11 +136,11 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
             <Button look="plain" size="small" aria-expanded={resultsOpen} onPress={() => { showResults(!resultsOpen) }}>
               {status.checks_complete ? <><CheckRing {...status} />{status.passed} of {status.total}{passedOf(status)}</> : 'Partial check results'}
             </Button>
-            {failures.length > 0 && <LongList label="Failed checks" rows={failures.map((check, i) => ({ id: keyFor(check, i), check }))} chosen={({ id }) => id === opened}>
-              {(shown) => <div className="pull-failures">{shown.map(({ id: key, check }) => {
+            {failures.length > 0 && <LongList label="Failed checks" rows={failures.map((check, i) => ({ id: keyFor(check, i), check }))} keep={() => true}>
+              {(shown) => <div ref={failureLines} className="pull-failures">{shown.map(({ id: key, check }) => {
                 const label = <><Icon name="close" color="stuck" size={15} /><Words>{check.name}</Words> failed</>
                 return <span key={key} data-key={key}>{issue ? <Button look="plain" size="small" aria-expanded={opened === key}
-                  onPress={() => { openCheck(opened === key ? undefined : key) }}>{label}<Icon name="chevron" size={14} /></Button> : label}</span>
+                  onPress={() => { openCheck(opened === key ? undefined : key) }}>{label}<span className="pull-chevron"><Icon name="chevron" size={14} /></span></Button> : label}</span>
               })}</div>}
             </LongList>}
             {status.running > 0 && <span>{status.running} running</span>}
@@ -145,7 +148,8 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
           {current && verdict === 'clean' && <strong>Ready to merge</strong>}
           {pull.work?.told_at !== undefined && <span>Agent told <Ago at={pull.work.told_at} short /></span>}
         </div>
-        {current && issue && failed && <FailedCheck key={opened} issue={issue} check={failed} pull={pull} />}
+        {current && issue && failed && <FailedCheck key={opened} issue={issue} check={failed} pull={pull}
+          returnTo={() => inPanel('.pull-strip button') ?? inPanel('header a')} />}
         {status && details && details.checks.length > 0 && (resultsOpen || stale || !reviews) && (
           <div className="pull-checks">
             <strong>{stale ? 'Last known results' : 'Checks'}</strong>
@@ -160,16 +164,17 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
               : reasonForDisplay(reason)}
           </div>
         ))}
-        {issue && pull.work && <div className="pull-strip">
+        {issue && pull.work && <div className="pull-strip pull-talk">
           <Button look="plain" size="small" icon="comment" aria-expanded={open} onPress={() => { expand(!open) }}>
             {current && (status.conversations_complete || status.open_conversations > 0) ? conversations(status) : 'Conversations'}
-            <Icon name="chevron" size={14} />
+            <span className="pull-chevron"><Icon name="chevron" size={14} /></span>
           </Button>
           {current && comments != null && <Leads className="link link-words" href={reviewHref(issue.id, pull.work.id)}>{counted(comments, 'comment')}
             {details?.last_comment_at != null && comments === details.other_comments && <> · Latest <Ago at={details.last_comment_at} short /></>}
           </Leads>}
         </div>}
-        {open && issue && pull.work && <PullComments key={pull.work.commit} issue={issue} pull={pull} work={pull.work} href={reviewHref(issue.id, pull.work.id)} />}
+        {open && issue && pull.work && <PullComments key={pull.work.commit} issue={issue} pull={pull} work={pull.work} href={reviewHref(issue.id, pull.work.id)}
+          returnTo={() => inPanel('.pull-talk button')} />}
       </div>
       {actions?.(pull, verdict === 'clean')}
       {issue && others.length > 0 && <div className="pull-linked">
@@ -204,7 +209,8 @@ export function PullChecks({ checks }: { checks: readonly PullCheck[] }) {
   )
 }
 
-function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullCheck; pull: PullView }) {
+function FailedCheck({ issue, check, pull, returnTo }: { issue: IssueView; check: PullCheck; pull: PullView; returnTo: ReturnTo }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
   const store = useStore()
   const [job, url] = check.job ?? []
   const { id } = issue
@@ -227,7 +233,7 @@ function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullChec
     return () => { here = false }
   }, [id, job, store])
   return (
-    <div className="pull-log">
+    <div ref={box} className="pull-log">
       {job ? log !== undefined ? <>
         <small>{called} <FromOutside /></small>
         <pre ref={lines} tabIndex={0} role="region" aria-label={called}><Words>{log}</Words></pre>
@@ -237,12 +243,12 @@ function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullChec
         <Button size="small" icon="send" aria-expanded={asking} onPress={() => { ask(!asking) }}>Ask an agent to fix it…</Button>
         <Leads className="link link-words" href={url ?? pull.url + '/checks'}>Open on GitHub</Leads>
       </div>
-      {asking && <AskForFix issue={issue} number={pull.number} job={job} />}
+      {asking && <AskForFix issue={issue} number={pull.number} job={job} onSent={() => { box.current?.querySelector('button')?.focus() }} />}
     </div>
   )
 }
 
-function AskForFix({ issue, number, job }: { issue: IssueView; number: number; job: string | undefined }) {
+function AskForFix({ issue, number, job, onSent }: { issue: IssueView; number: number; job: string | undefined; onSent: () => void }) {
   const { crew } = useBasics()
   const choices = agentsForNote(crew, issue).map(({ name, says }) => ({ id: name, name, note: says }))
   const [chosen, choose] = useState(issue.claim?.crew ?? null)
@@ -250,16 +256,20 @@ function AskForFix({ issue, number, job }: { issue: IssueView; number: number; j
   const { send, isSaving, refused } = useSend()
   const off = useNotNow()
   const [sent, told] = useState<string>()
+  const form = useRef<HTMLDivElement>(null)
   const text = `Please fix the failed check on pull request ${String(number)}.` + (job ? ` Read the log with non check-log ${issue.id} ${job}.` : '')
   if (sent) return <p role="status">Sent your request to <Words>{sent}</Words> in the issue room.</p>
-  return <>
+  return <div ref={form}>
     <p><Words>{text}</Words></p>
     <div className="pull-strip">
       <Picker label="Agent" none="Choose an agent" value={agent?.name ?? null} onChange={choose} choices={choices} caret />
       <Button size="small" look="primary" off={off} isDisabled={!agent} isPending={isSaving} onPress={() => {
-        if (agent) send({ say: { room: { issue: issue.id }, text, names: [{ crew: agent.id }], answers: null, files: [] } }, () => { told(agent.name) })
+        if (agent) send({ say: { room: { issue: issue.id }, text, names: [{ crew: agent.id }], answers: null, files: [] } }, () => {
+          if (form.current?.contains(document.activeElement)) onSent()
+          told(agent.name)
+        })
       }}>Send to issue room</Button>
       {refused && <span role="alert"><Words>{refused}</Words></span>}
     </div>
-  </>
+  </div>
 }

@@ -4,6 +4,7 @@ import { FromOutside } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { TextLink } from '../../parts/link.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -29,7 +30,8 @@ interface Comment {
   thread?: ReviewThread
 }
 
-export function PullComments({ work, ...here }: Here & { work: PullWork }) {
+export function PullComments({ work, returnTo, ...here }: Here & { work: PullWork; returnTo: ReturnTo }) {
+  const box = useGoesAway<HTMLDivElement>(returnTo)
   const { review, problem, loading, refresh, stale } = useReview(work)
   const [botsOpen, expand] = useState(false)
   const [otherOpen, show] = useState(false)
@@ -43,7 +45,7 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
     {(shown) => shown.map((one) => <CommentLine key={one.post.id} {...here} {...one} />)}
   </LongList>
   return (
-    <>
+    <div ref={box}>
       {loading && <div className="pull-strip" role="status">Loading comments…</div>}
       {(problem || stale) && <div className="pull-strip" role="status">
         <Words>{problem ?? 'These comments may be out of date.'}</Words>
@@ -55,7 +57,7 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
           {grouped.length > 0 && <>
             <Button look="plain" size="small" icon="mac" aria-expanded={botsOpen} onPress={() => { expand(!botsOpen) }}>
               {counted(grouped.length, 'comment')} from {counted(new Set(grouped.map(({ post }) => post.author)).size, 'bot')}
-              <Icon name="chevron" size={14} />
+              <span className="pull-chevron"><Icon name="chevron" size={14} /></span>
             </Button>
             {bots.length > 0 && <span>· {counted(new Set(bots.map(({ thread }) => thread.id)).size, 'open conversation')}</span>}
           </>}
@@ -68,7 +70,7 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
         {botsOpen && lines(grouped, 'Comments from bots')}
         {otherOpen && lines(other, 'Other comments')}
       </>}
-    </>
+    </div>
   )
 }
 

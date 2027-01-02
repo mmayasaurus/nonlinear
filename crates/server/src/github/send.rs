@@ -595,19 +595,31 @@ impl GitHub {
         let name = action.label.lines().next().unwrap_or_default().to_owned();
         let unknown = format!("{name}\n{UNKNOWN}");
         let duplicate = unknown.clone();
-        let receipt = blocking(move || {
+        let comment_on = (!matches!(action.expected, Expected::Resolved(_)))
+            .then_some((pending.pull, pending.updated));
+        let (receipt, sending) = blocking(move || {
+            let sending = comment_on
+                .map(|(pull, updated)| store.sends_a_comment(pull, updated))
+                .transpose()?;
             let receipt = action.receipt;
-            let (first, _) = receipt.note(&store, "asked")?;
+            let noted = receipt.note(&store, "asked");
+            if !matches!(noted, Ok((true, _)))
+                && let Some(sending) = sending
+            {
+                store.sent_a_comment(sending, Some(false))?;
+            }
+            let (first, _) = noted?;
             if !first {
                 return Err(Refusal::invalid(duplicate));
             }
-            Ok(receipt)
+            Ok((receipt, sending))
         })
         .await
         .and_then(|result| result)
         .map_err(with_count)?;
         let mut before_resolve = None;
-        let refusal = match self.attempt(app, &action.mutation, true).await {
+        // An error if nobody knows whether it went through.
+        let went = match self.attempt(app, &action.mutation, true).await {
             Ok((answer, _)) => {
                 let (root, limited) = self.graph_response(app, &answer, app.store.now());
                 if action.expected.accepted(&root["data"]) {
@@ -626,16 +638,31 @@ impl GitHub {
                             &ours.body,
                         ));
                     }
-                    None
+                    Ok(None)
                 } else {
-                    let reason = rejected(&root, limited)
-                        .ok_or_else(|| with_count(Refusal::invalid(unknown)))?;
-                    Some(NotSent::Rejected(reason))
+                    rejected(&root, limited)
+                        .map(|reason| Some(NotSent::Rejected(reason)))
+                        .ok_or(())
                 }
             }
-            Err((_, Some(why))) => Some(why),
-            Err((_, None)) => return Err(with_count(Refusal::invalid(unknown))),
+            Err((_, Some(why))) => Ok(Some(why)),
+            Err((_, None)) => Err(()),
         };
+        // However it went, the looks at GitHub have to know.
+        let noted = if let Some(sending) = sending {
+            let store = Arc::clone(&app.store);
+            let arrived = went.as_ref().ok().map(Option::is_none);
+            blocking(move || {
+                store
+                    .sent_a_comment(sending, arrived)
+                    .map_err(Refusal::from)
+            })
+            .await
+            .and_then(|result| result)
+        } else {
+            Ok(())
+        };
+        let refusal = went.map_err(|()| with_count(Refusal::invalid(unknown)))?;
         let store = Arc::clone(&app.store);
         if let Some(reason) = refusal {
             blocking(move || receipt.note(&store, "refused"))
@@ -657,8 +684,6 @@ impl GitHub {
             };
             return Err(Refusal::invalid(message));
         }
-        let comment_on =
-            (!matches!(action.expected, Expected::Resolved(_))).then_some(pending.pull);
         // Even if the receipt can't be saved, the window must put away the
         // confirmed draft. The earlier "asked" still prevents a second post.
         pending.completed.push(action.expected);
@@ -668,13 +693,11 @@ impl GitHub {
             if let Some(reply) = before_resolve {
                 reply.note(&store, "sent")?;
             }
-            if let Some(pull) = comment_on {
-                store.sent_a_comment(pull)?;
-            }
             Ok(())
         })
             .await
             .and_then(|result| result)
+            .and(noted)
             .map_err(|_| Refusal::invalid(format!(
                 "GitHub confirmed {} of the selected items. Nonlinear couldn’t save the last confirmation. Check the pull request on GitHub before trying again.", sent.len()
             )))?;

@@ -687,8 +687,11 @@ impl Store {
                             .as_ref()
                             .is_some_and(|(n, url)| n == job && url.starts_with(&prefix))
                 }) {
-                    visible_repo(conn, ctx, &pull.repo)?;
-                    return Ok(pull.repo);
+                    return match visible_repo(conn, ctx, &pull.repo) {
+                        // Another answer would say that there is such a job.
+                        Err(CoreError::NotFound(_)) => Err(missing()),
+                        seen => seen.map(|_| pull.repo),
+                    };
                 }
             }
             Err(missing())
