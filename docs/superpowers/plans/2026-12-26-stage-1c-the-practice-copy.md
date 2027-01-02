@@ -312,7 +312,7 @@ no_text_is_changed_but_links_and_mentions()          // proptest: everything els
 
 **Taking it away** ("Forget the key") takes the key out of the Keychain. The practice copy stays until it is thrown away, and at Linear the key stays until it is removed there, with the button to that page.
 
-- [x] **Step 1: Draw it,** and get the owner's yes. Drawn and approved: where it is found in Preferences or the menu, the key, the teams, the choices with suggestions, progress with what is happening and how long it may take, the report, "Compare 20", "Run again".
+- [x] **Step 1: Draw it,** and get the owner's yes. Drawn and approved: where it is found in Settings > General > Setup or the menu, the key, the teams, the choices with suggestions, progress with what is happening and how long it may take, the report, "Compare 20", "Run again".
 - [x] **Step 2: Write the failing browser tests** against the stand-in: the whole way with the keyboard; the page has no field for the key and never gets back what was typed, and "Forget the key" takes it out of the Keychain; a run that is interrupted; running again warns that whatever was tried out will be lost; **Compare 20** picks 20 issues by chance, shows each in the copy with a link that opens it in Linear in the browser, and keeps "Right" or "Wrong" with a note.
 - [x] **Step 3: Implement.**
 - [ ] **Step 4 (owner): The first real run,** one team. An agent may read the counts in the report. It doesn't copy issue texts into the repository, a pull request or a message.
