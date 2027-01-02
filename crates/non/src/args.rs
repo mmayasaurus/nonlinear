@@ -167,6 +167,9 @@ pub(crate) enum Command {
         /// Canvas number
         #[arg(required = true, value_name = "NUMBER")]
         id: Option<i64>,
+        /// Show the drawing as it was after this change
+        #[arg(long, value_name = "CHANGE")]
+        at: Option<i64>,
     },
     /// Read page, canvas and code notes with replies
     #[command(

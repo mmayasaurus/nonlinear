@@ -1,0 +1,5 @@
+mutation ReplyToThread($id: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) {
+    comment { id state viewerDidAuthor }
+  }
+}

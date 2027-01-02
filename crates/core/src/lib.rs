@@ -270,6 +270,7 @@ pub use nonlinear_wire::{Moved as MovedIssue, MovedToTeam};
 pub use nonlinear_wire::{
     BrainPage, CanGoBack, FactAsk, FactView, HistoryBy, HowMany, InSettings, Spent,
 };
+pub use pull_text::preview_links;
 pub use pulls::{Followed, RepoFacts, RepoSeen, RepoToAsk, SeenPull, is_repo_name};
 // What the screens asked for.
 pub use looks::is_a_color;

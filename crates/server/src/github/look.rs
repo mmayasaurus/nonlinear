@@ -22,16 +22,16 @@ pub(super) struct Page {
     pub quiet: bool,
 }
 
-fn text(value: &Value) -> Option<String> {
+pub(super) fn text(value: &Value) -> Option<String> {
     let value = value.as_str()?;
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-fn oid(value: &Value) -> Option<String> {
+pub(super) fn oid(value: &Value) -> Option<String> {
     nonlinear_wire::object_id(value.as_str()?.as_bytes()).map(str::to_owned)
 }
 
-fn next(list: &Value) -> Result<Option<String>, No> {
+pub(super) fn next(list: &Value) -> Result<Option<String>, No> {
     let page = &list["pageInfo"];
     match page["hasNextPage"].as_bool() {
         Some(false) => Ok(None),

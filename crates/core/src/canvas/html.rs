@@ -458,7 +458,17 @@ fn part_of(node: &NodeRef, path: &str) -> Option<ScreenPart> {
     Some(part)
 }
 
+/// Whether the list of parts ends before the screen does. Only a full list can, so nearly never
+/// anything is read again for it.
+pub(super) fn has_more_parts(html: &str, listed: usize) -> bool {
+    listed >= PARTS && parts_up_to(&Document::from(html), PARTS + 1).len() > PARTS
+}
+
 fn parts_of(doc: &Document) -> Vec<ScreenPart> {
+    parts_up_to(doc, PARTS)
+}
+
+fn parts_up_to(doc: &Document, most: usize) -> Vec<ScreenPart> {
     let mut parts = Vec::new();
     let Some(body) = doc.body() else {
         return parts;
@@ -468,7 +478,7 @@ fn parts_of(doc: &Document) -> Vec<ScreenPart> {
     while let Some((node, path)) = stack.pop() {
         if !path.is_empty() {
             parts.extend(part_of(&node, &path));
-            if parts.len() >= PARTS {
+            if parts.len() >= most {
                 break;
             }
             if node.has_name("svg") {

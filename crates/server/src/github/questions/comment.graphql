@@ -1,0 +1,5 @@
+mutation CommentOnPull($id: ID!, $head: GitObjectID!, $body: String!) {
+  addPullRequestReview(input: {pullRequestId: $id, commitOID: $head, body: $body, event: COMMENT}) {
+    pullRequestReview { id state viewerDidAuthor }
+  }
+}

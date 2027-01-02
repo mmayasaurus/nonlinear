@@ -524,7 +524,14 @@ pub fn ask(question: &Question) -> Option<Answer> {
     let main = MainThreadMarker::new()?;
     let alert = NSAlert::new(main);
     alert.setMessageText(&NSString::from_str(&question.title));
-    alert.setInformativeText(&NSString::from_str(&question.text));
+    if question.second == Some(nonlinear_server::SEND_REVIEW) {
+        let frame = NSRect::new(NSPoint::new(0., 0.), NSSize::new(480., 300.));
+        let view = NSView::initWithFrame(NSView::alloc(main), frame);
+        scroll_words(main, &view, frame, &question.text)?;
+        alert.setAccessoryView(Some(&view));
+    } else {
+        alert.setInformativeText(&NSString::from_str(&question.text));
+    }
     for button in [Some(question.first.as_str()), question.second]
         .into_iter()
         .flatten()
@@ -544,6 +551,20 @@ pub fn ask(question: &Question) -> Option<Answer> {
         // The Mac closed it. Nobody has answered.
         None
     }
+}
+
+fn scroll_words(main: MainThreadMarker, view: &NSView, frame: NSRect, words: &str) -> Option<()> {
+    let scroll = NSTextView::scrollableTextView(main);
+    scroll.setFrame(frame);
+    let document = scroll.documentView()?;
+    let text = document.downcast_ref::<NSTextView>()?;
+    text.setRichText(false);
+    text.setImportsGraphics(false);
+    text.setAutomaticLinkDetectionEnabled(false);
+    text.setEditable(false);
+    text.setString(&NSString::from_str(words));
+    view.addSubview(&scroll);
+    Some(())
 }
 
 fn accepts_work_press(elapsed: Duration, enter: bool) -> bool {
@@ -625,20 +646,12 @@ pub fn work_pane(
     let deny = pane.choices.contains(&WorkChoice::Deny);
     let frame = |y, height| NSRect::new(NSPoint::new(0., y), NSSize::new(460., height));
     let view = NSView::initWithFrame(NSView::alloc(main), frame(0., 260.));
-    let scroll = NSTextView::scrollableTextView(main);
-    scroll.setFrame(if deny || write.is_some() {
+    let area = if deny || write.is_some() {
         frame(36., 224.)
     } else {
         frame(0., 260.)
-    });
-    let document = scroll.documentView().ok_or(CANNOT_OPEN)?;
-    let text = document.downcast_ref::<NSTextView>().ok_or(CANNOT_OPEN)?;
-    text.setRichText(false);
-    text.setImportsGraphics(false);
-    text.setAutomaticLinkDetectionEnabled(false);
-    text.setEditable(false);
-    text.setString(&NSString::from_str(&pane.text));
-    view.addSubview(&scroll);
+    };
+    scroll_words(main, &view, area, &pane.text).ok_or(CANNOT_OPEN)?;
     let field = NSTextField::initWithFrame(NSTextField::alloc(main), frame(0., 26.));
     if deny {
         field.setPlaceholderString(Some(&NSString::from_str(

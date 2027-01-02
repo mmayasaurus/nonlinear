@@ -246,7 +246,7 @@ pub fn facts(node: &Value, head: &str) -> PullFacts {
     facts
 }
 
-fn check(item: &Value) -> Option<PullCheck> {
+pub fn check(item: &Value) -> Option<PullCheck> {
     use CheckResult::{Failed, Passed, Running, Unknown};
     let (name, result) = match item["__typename"].as_str()? {
         "CheckRun" => (
