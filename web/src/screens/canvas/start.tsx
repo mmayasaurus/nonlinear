@@ -69,8 +69,6 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onFind
   const box = useGoesAway<HTMLDivElement>(returnTo)
   const [count, setCount] = useState<Many>(3)
   const [size, setSize] = useState('Phone')
-  const [query, search] = useState('')
-  const find = (typed: string) => { search(typed); onFindIssue(typed) }
   const its = askable.find(({ name }) => name === who)
   const wanted = sizes.find(({ name }) => name === size)
   return (
@@ -110,11 +108,9 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onFind
           <Menu label="Add a blank screen" side="top" width={210} button={<Button icon="mock">Add a blank screen</Button>}>
             <ScreenSizes onScreen={onScreen} />
           </Menu>
-          {(query !== '' || (issues.found?.length ?? 0) > 0) && (
-            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} searchNote="Issue number or text" onSearch={find} nothing={issues.nothing} foot={issues.foot} button={<Button icon="todo">Start from an issue…</Button>}>
-              {(issues.found ?? []).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
-            </Menu>
-          )}
+          <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} searchNote="Issue number or text" onSearch={onFindIssue} nothing={issues.nothing} foot={issues.foot} button={<Button icon="todo">Start from an issue…</Button>}>
+            {(issues.found ?? []).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
+          </Menu>
         </div>
         <p className="canvas-start-drop">You can also drop a picture anywhere on this page.</p>
       </div>

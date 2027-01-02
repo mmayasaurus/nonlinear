@@ -2,7 +2,7 @@ import { LongChat } from '../chats/context.tsx'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useThrowAway } from '../../parts/thrown-away.ts'
 import { useClock } from '../../parts/ago.tsx'
-import { useAnswer, useLast, useBasics, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useLast, useNotNow, useRows, usePref, useDrafts, useSend, useStore } from '../../store/hooks.tsx'
 import { keeps } from '../../store/ops.ts'
 import type { Op } from '../../wire/Op.ts'
 import { askAgain, byWork, CREW } from '../crew/live-asks.ts'
@@ -82,7 +82,6 @@ function Plans() {
   useEffect(() => {
     if (period === 'custom' && custom !== `${dates.from}..${dates.to}`) setCustom(`${dates.from}..${dates.to}`)
   }, [period, custom, dates.from, dates.to, setCustom])
-  const { crew } = useBasics()
   const { answer: members, problem: crewProblem } = useAnswer(CREW, byWork)
   const rows = useRows()
   const store = useStore()
@@ -116,8 +115,9 @@ function Plans() {
   const { answer: fresh, problem: tokenProblem } = useAnswer(tokensOp, { parts: ['usage', 'crew', 'trash', 'projects'], anyIssue: by === 'project', issues: (named?.issues ?? []).map(({ id }) => id) })
   const said = useLast(fresh, `${period} ${dates.from} ${dates.to}`)
   const { answer: folders, problem: folderProblem } = useAnswer({ window: 'session_folders' }, { parts: ['usage', 'crew'] })
-  // Whoever is at work stays on the account that their run began with.
-  const running = useMemo(() => members?.map(runningAs) ?? (crewProblem === undefined ? undefined : crew), [members, crewProblem, crew])
+  // Whoever is at work stays on the account that their run began with. If that can't be read, the plans
+  // stand there without anybody on them: a wrong place would be worse.
+  const running = useMemo(() => members?.map(runningAs) ?? (crewProblem === undefined ? undefined : []), [members, crewProblem])
   const accounts = useMemo(() => (limits && running ? plansOf(limits, running, rows) : null), [limits, running, rows])
   const tokens = useMemo(() => tokensOf(said, { span: period, limits: limits ?? [], folders }), [said, period, limits, folders])
   // On and off are one choice, so there is one sender for both: never two at the same time.
