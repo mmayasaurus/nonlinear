@@ -41,11 +41,7 @@ def reviewer_row(p, number, name, detail, cost, small):
     )
 
 
-def review_settings(p, small, adding):
-    label = "Review before pull requests"
-    count = "Number of reviews"
-    skip = "Skip the AI that wrote it"
-    number = rad(p, count, "1", "1", "2", "3", "Custom…", pad=8)
+def review_order(p, small):
     line = "display: flex; align-items: center; gap: 12px"
     rows = [
         ("Gemini", "Default", openrouter.formatModelPrice("plan")),
@@ -53,18 +49,29 @@ def review_settings(p, small, adding):
         (LOCAL, "On this Mac", "Free · Reads only"),
     ]
     return (
-        f'<li style="padding: {7 if small else 10}px {13 if small else 16}px; border-top: 1px solid var(--line); '
-        f'background: var(--well); --ko: var(--well)">'
-        f'<div style="{line}; justify-content: space-between"><strong style="font-size: 15px">{label}</strong>{flip(True, label)}</div>'
-        f'<div style="{line}; flex-wrap: wrap; margin: 3px 0 10px"><span style="{B}">{count}</span>{number}'
-        f'<span style="{MUT}; {SMALL}">Reviews use the reviewer’s plan or key.</span></div>'
         f'<div style="{line}; justify-content: space-between; margin: 0 0 6px"><h3 style="margin: 0; font-size: 14px">Reviewers</h3>{openrouter.price_head()}</div>'
         f'<ol aria-label="Reviewers" style="{UL}; border: 1px solid var(--line); border-radius: 8px; '
         f'background: var(--card); --ko: var(--card)">'
         + "".join(reviewer_row(p, i, *row, small) for i, row in enumerate(rows, 1)) +
         f'</ol><div style="{line}; justify-content: space-between; {SMALL}; {MUT}; margin-top: 6px">'
         f'<span>OpenRouter · {LEFT}</span>{openrouter.more_link(SECOND)}</div>'
-        f'<div style="{SMALL}; {MUT}; margin-top: 3px">{openrouter.formatModelPrice(openrouter.FEATURED[5], pages=True)}</div><div style="{line}; margin-top: 6px">{flip(True, skip)}{skip}'
+        f'<div style="{SMALL}; {MUT}; margin-top: 3px">{openrouter.formatModelPrice(openrouter.FEATURED[5], pages=True)}</div>'
+    )
+
+
+def review_settings(p, small, adding):
+    label = "Review before pull requests"
+    count = "Number of reviews"
+    skip = "Skip the AI that wrote it"
+    number = rad(p, count, "1", "1", "2", "3", "Custom…", pad=8)
+    line = "display: flex; align-items: center; gap: 12px"
+    return (
+        f'<li style="padding: {7 if small else 10}px {13 if small else 16}px; border-top: 1px solid var(--line); '
+        f'background: var(--well); --ko: var(--well)">'
+        f'<div style="{line}; justify-content: space-between"><strong style="font-size: 15px">{label}</strong>{flip(True, label)}</div>'
+        f'<div style="{line}; flex-wrap: wrap; margin: 3px 0 10px"><span style="{B}">{count}</span>{number}'
+        f'<span style="{MUT}; {SMALL}">Reviews use the reviewer’s plan or key.</span></div>'
+        f'{review_order(p, small)}<div style="{line}; margin-top: 6px">{flip(True, skip)}{skip}'
         f'<button aria-haspopup="dialog" aria-expanded="{str(adding).lower()}" style="{SEC}; margin-left: auto; '
         f'height: 28px; {SMALL}">{p.ic("plus", 14)}Add reviewer…</button></div></li>'
     )

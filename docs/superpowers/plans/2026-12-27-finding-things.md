@@ -102,7 +102,7 @@ For an agent, search returns matching passages of about 300 words from pages it 
 
 # What can be set
 
-The first choice is in bold. Rights and money are in sight, the rest is folded under "More options" of the page "Finding".
+The first choice is in bold. Rights and money are in sight, the rest is folded under "More options" of the page "Search".
 
 | Setting | Choices | What can go wrong | Task |
 |---|---|---|---|
@@ -129,7 +129,7 @@ The first choice is in bold. Rights and money are in sight, the rest is folded u
 | Lines about the code in a briefing | **10** / a number of mine / all / none | "Each one costs a little with every start." | 10 |
 | Code by meaning | **Off** / on, for each folder or repository | "The first time can take a while." | 11 |
 
-Task 7 puts each row into the table of stage 13, under its chapter `Finding`. Agents that see none of a folder find nothing of it, whatever stands here.
+Task 7 puts each row into the table of stage 13, under its chapter `Search`. Agents that see none of a folder find nothing of it, whatever stands here.
 
 # What only the owner can decide
 
@@ -212,7 +212,7 @@ B   (after 4)  9 the map of the code ─ 10 non, MCP, ⌘K ─ 11 code by meanin
 
 ### Task 2: Drawings
 
-- [ ] **Step 1: Draw,** in Fleece light and dark, large and small window: the search with hits by words and by meaning, why each is there, "Nothing fits", and "By words only"; the map of the pages; a briefing with pages in it; the page "Finding" before and after "Get it ready", with "More options" open (including the guided way for an engine on this Mac), while it works and when something is wrong; the switch at a folder and at a repository; `⌘K` with a name from the code; the map of the code beside the Code tab.
+- [ ] **Step 1: Draw,** in Fleece light and dark, large and small window: the search with hits by words and by meaning, why each is there, "Nothing fits", and "By words only"; the map of the pages; a briefing with pages in it; the page "Search" before and after "Get it ready", with "More options" open (including the guided way for an engine on this Mac), while it works and when something is wrong; the switch at a folder and at a repository; `⌘K` with a name from the code; the map of the code beside the Code tab.
 - [ ] **Step 2 (owner): yes or changes.** Nothing is built before.
 
 ### Task 3: Core: passages, and two lists made one
@@ -330,7 +330,7 @@ where_an_engine_runs_is_for_display_only()      // same choice for each RunsWher
 the_warning_comes_before_the_first_text()       // no redirect or proxy in our own connection
 switched_off_nothing_of_it_runs()                // no `finder`, no new numbers, the words-only rule of Task 3
 ```
-- [ ] **Step 3: Run them, implement, run.** Give `finder` and any model program we start the lowest priority. Take 32 passages at a time at first. Start with the newest and most used pages. Give a question the next turn before another batch. Publish finished passages as they come. "Finding" shows pages done out of all, also after a stop. Stop only programs we started after 2 quiet minutes. All these settings can be changed. Keep the minute for a changed page on an idle Mac, the 0.3 seconds for a question and the 1 GB for memory as in the table.
+- [ ] **Step 3: Run them, implement, run.** Give `finder` and any model program we start the lowest priority. Take 32 passages at a time at first. Start with the newest and most used pages. Give a question the next turn before another batch. Publish finished passages as they come. "Search" shows pages done out of all, also after a stop. Stop only programs we started after 2 quiet minutes. All these settings can be changed. Keep the minute for a changed page on an idle Mac, the 0.3 seconds for a question and the 1 GB for memory as in the table.
 - [ ] **Step 4: An engine that answers on this Mac, under "More options".** First fail `the_walk_works_without_a_download()`, `a_wrong_model_or_width_gets_no_text()` and `an_engine_already_running_is_left_running()`. Under "More options" guide the owner through stage 12's list, show where to put the model, show the warning in (b) and let the owner choose before the first question. Then check with a harmless question for 768 finite numbers. For llama.cpp started here use the box above. For any engine already running use stage 12's own connection and key handling. Have `finder` ask through that connection. Never claim to shut in, set the priority of or stop a program somebody else started. If the engine or model can't be checked, explain how to choose another and go on by words. Run the tests again.
 - [ ] **Step 5: One press, "Get it ready".** First fail `nothing_is_fetched_before_get_it_ready()`, `both_fingerprints_must_match_before_use()`, `a_stopped_download_never_runs()`, `one_press_removes_only_our_two_downloads()` and `downloads_alone_never_start_an_empty_database()`. Follow the [safe start](../specs/2026-12-25-safe-start-design.md). In `crates/server/tests/left.rs` use `says_so` on `models/` with either file or a partial download, one at a time. In `crates/app/src/start_tests.rs` add those cases to `whatever_is_left_of_an_old_one_keeps_a_new_one_from_beginning`. With a missing or empty database, even without the note, the app must report the loss and create nothing. An empty folder or only the Mac's own entries still allows a first start. Pin the two versions, sources, sizes, licenses and SHA-256 fingerprints in Nonlinear. Show both sizes, sources and licenses before "Get it ready". Only that press lets Nonlinear fetch them once. Check both files before use, including after a restart. After the database opens, put both files and unfinished downloads under `models/` in the data folder, out of backups and exports. Add that name to `ONCE_THERE_IS_ONE` in `crates/core/src/remains.rs` so the usual checks cover it, including a folder nobody can read. If either check fails, use neither and offer to try again. One press stops the work and removes both copies, leaving the owner's own files alone. Run the tests again.
 - [ ] **Step 6 (real Mac):** Try each available way with this project's papers, shut in where we start the program. Check the chosen cut and the signed bytes against Step 1. Compare 200,000 passages in 50 ms, time claims and saves in turns and use the window during the first 5,000 pages. Record the load and results. The trial's claim timings were for a different model. **Commit.** `git commit -m "finder, server: work out what texts mean"`
@@ -395,9 +395,9 @@ Commands: `non search "…" [--words] [--limit 20]`; `non map [NAME] [--all]`. A
 *(The guide, 2026-12-29: the search screen shows the articles that fit as its last group, "From the guide", as `⌘K` does by words from the guide's Task 5 on: [the guide](2026-12-29-the-guide.md), Task 9.)*
 
 **Files:** Create: `web/src/screens/finding/Finding.tsx`, `web/src/screens/docs/Map.tsx`. Modify: the search and `⌘K` of 1b, stage 13's table (`SETTINGS`, `Chapter::Finding`), `stories/`. Test: `web/tests/finding.spec.ts`
-*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Finding` sits under **This Mac** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner; the repository switches sit on A repository's page.)*
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Search` stands under App in Settings; the repository switches sit on A repository's page.)*
 
-- [ ] **Step 1: Write the failing tests:** as drawn: why a hit is there, "Some of the words" below the join, the warning in (b) before a choice, "Nothing fits", "By words only" with its reason; a press opens the paragraph and marks it. `the_engine_walk_is_always_under_more_options` covers "More options". `get_it_ready_shows_both_sizes_sources_and_licenses` covers "Get it ready", stopping, trying again and removing both downloads. `progress_counts_finished_pages` shows how many of all pages are done on "Finding", what still works, and hits from finished passages before the last page is done. Try every row of "What can be set", with its sentence only where the table has one, and explanations of words only behind the little "i"; "Make it all anew"; the one switch; the map by keyboard and with VoiceOver; the smallest window.
+- [ ] **Step 1: Write the failing tests:** as drawn: why a hit is there, "Some of the words" below the join, the warning in (b) before a choice, "Nothing fits", "By words only" with its reason; a press opens the paragraph and marks it. `the_engine_walk_is_always_under_more_options` covers "More options". `get_it_ready_shows_both_sizes_sources_and_licenses` covers "Get it ready", stopping, trying again and removing both downloads. `progress_counts_finished_pages` shows how many of all pages are done on "Search", what still works, and hits from finished passages before the last page is done. Try every row of "What can be set", with its sentence only where the table has one, and explanations of words only behind the little "i"; "Make it all anew"; the one switch; the map by keyboard and with VoiceOver; the smallest window.
 - [ ] **Step 2: Implement, commit.** `git commit -m "web: show what was found and why, and the map of the pages"`
 
 ### Task 8: Attack it and prove Part A

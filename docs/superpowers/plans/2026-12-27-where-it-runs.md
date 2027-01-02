@@ -32,7 +32,7 @@
 
 ## What you get
 
-**In Preferences: "How it gets there"** ("How it gets to your phone and to other people"). *(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **Phones and people** in Preferences' grouped left list once Preferences passes six sections, waiting for the owner; "What hangs on the makers" sits on `New versions` under **This Mac**; and Task 22's lent models sit under `Crew and accounts > Your own models`.)* First "Only on this Mac", then the ways, each with these five lines in sight:
+**Settings > Phones and other devices > How it gets there** (“How it gets to your phone and to other people”). See [One page, several plans](2026-12-28-one-page-several-plans.md). “What hangs on the makers” is in Settings > General > Setup > New versions and Task 22’s lent models in Settings > Local models. First "Only on this Mac", then the ways, each with these five lines in sight:
 
 | | Your Cloudflare account | Your Supabase project | A server of yours | Straight to this Mac |
 |---|---|---|---|---|
@@ -422,7 +422,7 @@ fifty_carriers_that_never_answer_hold_up_nobody()       // the window's calls an
 **Files:** Create: `docs/addresses.txt`, `scripts/check-addresses.sh`, `docs/hosting.md` (its first part). Modify: `.github/workflows/ci.yml`, `AGENTS.md`, `scripts/test-guards.sh`. Test: `crates/proof/tests/calls_nobody.rs`
 
 - [ ] **Step 1: Write the failing tests:** the script looks into the *finished* app, `non`, the page and the carrier for every web address, and stops at one that isn't in the list; each line says who asks, when, what goes along and how to change it, or "only text, never called"; a made-up address in each of the four is found. **The program itself:** started new, with a moved clock and a proxy that writes down each call, it calls nobody. With one thing turned on, only that thing's address.
-- [ ] **Step 2: Implement.** "What hangs on the makers", the table above, stands in Preferences on the page "New versions" (stage 13, Task 5), and in `docs/hosting.md`. `AGENTS.md`: nothing may count on a service that only the makers have, and a new address needs its line. **Commit:** `git commit -m "docs, scripts: name every address in the program and what hangs on the makers"`
+- [ ] **Step 2: Implement.** "What hangs on the makers", the table above, stands in Settings > General > Setup > New versions (stage 13, Task 5), and in `docs/hosting.md`. `AGENTS.md`: nothing may count on a service that only the makers have, and a new address needs its line. **Commit:** `git commit -m "docs, scripts: name every address in the program and what hangs on the makers"`
 
 ### Task 3: Trials
 
@@ -545,7 +545,7 @@ two_homes_with_different_carriers_share_both_ways()      // ten things, broken o
 **Files:** Create: `web/src/screens/preferences/how-it-gets-there/`. Modify: `web/src/screens/{project,preferences}/`, the setup of stage 13, `docs/hosting.md`. Test: `web/tests/how-it-gets-there.spec.ts`
 
 - [ ] **Step 1: Draw first,** and get the owner's yes.
-- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; from half of it on it sends more slowly, and from 70 percent on the Mac and the phone say so and only questions that wait still go at once; each way opens its walk and has no steps here; who has moved and who hasn't; "Try it" sends a piece there and back; a model that is lent and each way with who can read what stand on "Who can see what" (9f); keyboard, VoiceOver, 960 by 640, light and dark.
+- [ ] **Step 2: Write the failing tests:** the five lines of each way are in sight without a press; a way that hasn't had its yes says "Not yet"; "Another one" takes an address, asks it what it can do, and says in words what won't work over it; how much of the day or the month is used, for Supabase as "about", or "This one has no limit"; from half of it on it sends more slowly, and from 70 percent on the Mac and the phone say so and only questions that wait still go at once; each way opens its walk and has no steps here; who has moved and who hasn't; "Try it" sends a piece there and back; a model that is lent and each way with who can read what stand in Settings > People and sharing > Who can see what (9f); keyboard, VoiceOver, 960 by 640, light and dark.
 - [ ] **Step 3: The setup** has one question for this and not two: "What do you want to do with it?" (stage 13, Task 12). Whoever ticks the phone or people gets the ways, in the decided order, each with its walk. For a phone Cloudflare stands first, because Supabase needs a second place for its app.
 - [ ] **Step 4: `docs/hosting.md`,** one part for each way: what it costs, who sees what, how to end it, and the steps, made from the walk's own file. Somebody who isn't a programmer tries the first one from the page alone. Then the carriers that others wrote: by whom, with which parts, and whether we have read them. **Commit:** `git commit -m "web, docs: choose how it gets to your phone and to other people"`
 

@@ -18,7 +18,7 @@
 
 ### The steps
 
-Review uses the list in Proof. For other steps, choose a job or name someone. Each step says how often work can go back to the builder (3 times at first) and what happens next.
+Review uses the list in Reviews. For other steps, choose a job or name someone. Each step says how often work can go back to the builder (3 times at first) and what happens next.
 
 | Step | What you set | Who makes sure |
 |---|---|---|
@@ -26,12 +26,12 @@ Review uses the list in Proof. For other steps, choose a job or name someone. Ea
 | **Plan first** | Your yes: always, only for big ones (more than 8 files, or risk from "look closer" on), never. Whether one more agent looks at it | Code: no building before it |
 | **Build** | Tests first, yes or no | "Tests first" is told, not made sure |
 | **Your commands** | Which ones. They have to end well | Code runs them itself |
-| **Review** | Number of reviews. Use the ordered list in Team settings > Proof | Code counts reviews and open findings before the pull request |
+| **Review** | Number of reviews. Use the ordered list in Team settings > Reviews | Code counts reviews and open findings before the pull request |
 | **Second opinion** | Nothing. It is stage 6's | As there |
 | **Show me** | Whether you look before it goes on | Code: a picture, a link, or the sentence why there is none |
 | **Open the pull request** | Draft or ready. At most so many changed lines, else split | Code opens it |
 | **Comments on GitHub** | Whose are waited for, how long (30 minutes at first, or "No end"), how many rounds (3) | Code, by stage 3 |
-| **Check that it works** | One of the three levels on the team's page "Proof" (`Checks`, `Another agent`, `You`), with "Who checks an agent's work". Never less than the team's, unless you say "Different here" | Code, by stage 6 |
+| **Check that it works** | One of the three levels on the team's page "Reviews" (`Checks`, `Another agent`, `You`), with "Who checks an agent's work". Never less than the team's, unless you say "Different here" | Code, by stage 6 |
 | **Merge** | By itself when clean and proven (only in a goal, and only where the owner turned goal merging on for that repository; see [One page, several plans](2026-12-28-one-page-several-plans.md)); ask me; ask me from "look closer" on | Code, by stage 6. The stricter of this and the yes counts |
 | **Afterwards** | A note for the shared brain, open ends as issues in Triage, the worktree onto stage 3's list of finished ones | The note and the issues are suggestions. Whether the worktree goes by itself or after your yes is set there |
 
@@ -43,7 +43,7 @@ Review uses the list in Proof. For other steps, choose a job or name someone. Ea
 
 | Way | Its steps | More runs than today |
 |---|---|---|
-| **Quick** | Build, your commands, pull request, merge | 0 with reviews off in Proof |
+| **Quick** | Build, your commands, pull request, merge | 0 with reviews off in Reviews |
 | **Usual** | Build with tests first, your commands, one round of review, pull request, check, merge | 1 |
 | **Careful** | Plan first (your yes only for big ones), build with tests first, your commands, three rounds (stopping when one finds nothing important), a second opinion, pull request (a draft, at most 400 changed lines), comments, check by another agent, merge (ask me from "look closer" on), afterwards | 4 |
 
@@ -51,7 +51,7 @@ Where a way has no step for comments, a check or a merge, what holds today goes 
 
 **Reviewers** *(the owner, on 2026-12-31: "a "reviewers" setting, where users can set a rule for PRs to be reviewed by the user's choice of other AI types in descending order *before* they're actually submitted to github, so people can have their agents make fixes to things before they go through checks and everything?")*
 
-**Team settings > Proof > Review before pull requests** is the one place to set the list. Each project can have its own. Turn reviews on or off and choose "Number of reviews": 1 (the default), 2, 3 or "Custom…". Beside the number: "Each review uses the reviewer’s plan or key." Use one list. When the switch applies, take the higher of the number in Proof (project first, then team) and the number the way asks for. This applies even to Quick, a custom way without a review, or work without a way. Quick says "and your reviews" when the switch is on. With the switch off, keep the steps the way asks for.
+**Team settings > Reviews > Review before pull requests** is the one place to set the list. Each project can have its own. Turn reviews on or off and choose "Number of reviews": 1 (the default), 2, 3 or "Custom…". Beside the number: "Each review uses the reviewer’s plan or key." Use one list. When the switch applies, take the higher of the number in Reviews (project first, then team) and the number the way asks for. This applies even to Quick, a custom way without a review, or work without a way. Quick says "and your reviews" when the switch is on. With the switch off, keep the steps the way asks for.
 
 - **Reviewers.** Drag the handles or use the arrow keys to set the order. Each line names an AI and can specify a model, effort and account. "Default" uses the account's review settings. Two models from the same company can have separate lines.
 - **Add reviewer…** *(the owner: "Reviewers should list every type of model/account the user has set up, so if they plug in Openrouter or something they can have that as one of their set reviewer models")* Group choices by account and search them all from one field. Include every connected AI account, API key, every model offered through OpenRouter or another service with a key, models on this Mac and agents in the crew. Read the connections as they change. Never hardcode names.
@@ -70,7 +70,7 @@ Drawings: `Reviewers`, `ReviewersDark`, `ReviewersSmall`, `ReviewersAdd`, `Revie
 5. **Only the commit that passed the last review goes to GitHub.** Even a one-line fix needs another look, just at the difference since that review. If no reviewer is left or the owner doesn't want to wait, the owner can choose "Open anyway". The pull request and the history then say "Changed after the review".
 6. **The builder can't talk a finding away.** It mends it, or says why it doesn't apply. The next reviewer decides, or you.
 
-**Points 2, 3 and 6 are how it is at first.** These review settings belong in Proof, under the folded line. The last one is in sight, because it gives a right:
+**Points 2, 3 and 6 are how it is at first.** These review settings belong in Reviews, under the folded line. The last one is in sight, because it gives a right:
 
 | At first | Instead | What can go wrong |
 |---|---|---|
@@ -96,7 +96,7 @@ The first line of your list that fits decides: type, label, team or project. How
 | If it is merged all the same | Can't happen | "Merged before its 3 review rounds". The issue then waits in "Needs a check" and isn't done by itself, unless "Who checks an agent's work" says "Nobody". The rounds can still be done, and what they find becomes issues |
 | Your commands | Nonlinear ran them | "Not known": the agent ran them itself, or didn't |
 
-**"Also for agents that I open myself"** stands beside what protects you, off at first. With it the hook before a command answers "Not yet", and says why, when an agent wants to open a pull request or merge one before its steps are done, or when a rule says "Nonlinear makes sure". What can go wrong: "An agent can stand still until you look." It needs the hook that you add on the page "Hooks" (Task 47); until then the switch says that nothing is held. It holds what the program asks its hook about: a script can get around it, and if Nonlinear doesn't answer within 2 seconds, the agent goes on. Which programs can take it stands in the first file, under their table.
+**"Also for agents that I open myself"** stands beside what protects you, off at first. With it the hook before a command answers "Not yet", and says why, when an agent wants to open a pull request or merge one before its steps are done, or when a rule says "Nonlinear makes sure". What can go wrong: "An agent can stand still until you look." It needs the hook that you add on Settings > AI accounts > Activity from each program (Task 47); until then the switch says that nothing is held. It holds what the program asks its hook about: a script can get around it, and if Nonlinear doesn't answer within 2 seconds, the agent goes on. Which programs can take it stands in the first file, under their table.
 
 ### Several agents on one issue
 
@@ -124,7 +124,7 @@ You write a rule in your own words, or take one from a list with a blank to fill
 
 **How Nonlinear decides:** first our code, from forms that it knows: a number of lines, a file or folder, a command, "before …", "when …". What it can't place, your main agent places, with one sentence why. If it rests or there is none, it is "Always in mind" and "Reviewers look for it". Your words also say for whom the rule is: "In the project Website, …". The page says how it understood that, and if nothing here has that name, it says so and takes "for all". Nothing is saved before you press.
 
-**"Nonlinear makes sure" is looked at when work starts, before the pull request and before the merge.** It isn't watched in between, and the page says so. What must not happen at all is held by the run's fence. For agents that you opened yourself there is no fence, so there such a rule is told, and held only with "Also for agents that I open myself". They hear a rule for a moment right after it, until you have added one more hook on the page "Hooks".
+**"Nonlinear makes sure" is looked at when work starts, before the pull request and before the merge.** It isn't watched in between, and the page says so. What must not happen at all is held by the run's fence. For agents that you opened yourself there is no fence, so there such a rule is told, and held only with "Also for agents that I open myself". They hear a rule for a moment right after it, until you have added one more hook on Settings > AI accounts > Activity from each program.
 
 **A rule that doesn't work gets a stronger way.** Reviews, checks and our own code note which rule was broken, once for each piece of work. From three times in a week on, as it is at first:
 
@@ -157,7 +157,7 @@ For whom a rule is, is chosen as on every line of the page. **Where two have a n
 | **Also for agents that I open myself** | Off | "An agent can stand still until you look." |
 | **Reviews for pull requests of agents that you opened,** for each repository | A press begins them. Or "By themselves", 10 a day at first | "They use your plan while nobody looks." |
 
-Beside it are two ways to go. One leads to **"Who checks an agent's work"** at a team's "Proof", with what holds now ("Another kind of model"): it is one setting for finished issues and for pull requests, and who reviews is chosen nowhere else. The other leads to "What agents may change", where you give an agent the right to change ways, rules, commands and numbers.
+Beside it are two ways to go. One leads to **"Who checks an agent's work"** at a team's "Reviews", with what holds now ("Another kind of model"): it is one setting for finished issues and for pull requests, and who reviews is chosen nowhere else. The other leads to "What agents may change", where you give an agent the right to change ways, rules, commands and numbers.
 
 **The numbers** are folded under "More options":
 
@@ -185,7 +185,7 @@ It is the box for a new rule, on top of the page "Rules", and it also takes what
 | Ask me before you add a package | A rule |
 | Explain things as if I were new to this | A rule for every agent, always in mind |
 | Three reviews before every pull request | A step in a way of working |
-| agent-b should do all the reviews | Reviewers in Team settings > Proof |
+| agent-b should do all the reviews | Reviewers in Team settings > Reviews |
 
 **One card shows** what would be set, where it stands afterwards, and what it costs if it costs something ("about 2 more runs for each issue"). It has "Do it", "Change it first" and "Not now". A wish with two parts gets two cards. If it isn't clear, there is one question, never two. Money, sign-ins, commands, a company's own text, what protects you, and the hours, the number and the share of a plan of agents have a place of their own: the card says where, goes there with the number filled in, and makes no rule beside it.
 
@@ -443,7 +443,7 @@ what_cant_work_is_gray_with_its_reason()               // each `NotHere` once: "
 **Interfaces. Produces:** `moment_of(tool: &str, command: Option<&str>, files: &[String]) -> Vec<Moment>`, pure; `Report::Moment`, the hook's question to the server with the name of the tool, the command, the files and the step; table `rule_said(session, rule_id, at, step, times, PRIMARY KEY(session, rule_id))`, where the same step again changes nothing; table `rule_broken(rule_id, issue_id, work, seen_by CHECK(seen_by IN ('code','review','check')), at, UNIQUE(rule_id, issue_id, work))`, where `work` is the run that broke it, or the session of an agent from outside. So a rule is broken once for each piece of work, however often and by whomever that is seen; table `rule_grown(rule_id, way, version, at, undone_at)`; `Store::rules_grow(now) -> Vec<Grown>` with `struct Grown { id: i64, rule: i64, way: HowHeard, version: u32 }`, for rules with `Decides::Nonlinear` and by the setting `rules.grow` (Task 46). The server calls it after each new row in `rule_broken`. Each is a new version of that rule by 'nonlinear', with more ways and the same words, with one line `InboxKind::RuleGotStronger`; "Undo" is `OwnerOp::UndoGrown { id: i64 }`; `Store::rule_offers(now) -> Vec<RuleOffer>` with `enum RuleOffer { Stronger { rule, times: u32, way: HowHeard }, MakeSure { rule, what: Checked }, LookUp { rule } }`; `Op::Rule { id: i64 }`, `non rule 7`, for whoever the rule is for.
 
 **How it is today,** read in `crates/non/src/{hook,hooks}.rs`: the hook before a command runs without waiting (`async`), and nothing is answered there. By Claude's page, what such a hook says arrives only with the next message. The one after a tool answers, but asks the server only now and then. So two things are new:
-- **One more hook that waits,** for the tools that run a command or change a file. It is there only while a rule has such a moment, or while "Also for agents that I open myself" is on. Runs of Nonlinear get it with their start. For agents that the owner opened it is one more line on 1b's page "Hooks", added by a press, and Codex asks once whether it may be trusted. Until then they hear the rule right after the tool.
+- **One more hook that waits,** for the tools that run a command or change a file. It is there only while a rule has such a moment, or while "Also for agents that I open myself" is on. Runs of Nonlinear get it with their start. For agents that the owner opened it is one more line on Settings > AI accounts > Activity from each program, added by a press, and Codex asks once whether it may be trusted. Until then they hear the rule right after the tool.
 - **A small file with the moments in force,** `moments.json` in the data folder, written by the server. The hook reads it first and asks the server only if the command or the file fits. So a command that no rule is about costs no call. It has the moments of the rules as they are now and of every older `rules_version` that some work still goes by, and the server then says which rules count for this work. It is written whole and put in place at once, before a save is answered, and anew at each start of the server.
 - **Steps are counted by the hook after a tool,** in a small file for each session, as `Once` keeps its times. `moments.json` also has the fewest steps and minutes of the rules that are said again. When that many have passed, the hook asks, with the step it is at, also if no moment fits.
 
@@ -490,7 +490,7 @@ pub enum WayDo { Begin { step: u32, round: u32 }, BackToBuilder { step: u32, wha
 pub fn next(way: &Way, done: &[StepRow], facts: &WayFacts, now: Ms) -> WayDo;                    // pure
 Store::{way_begin(piece: i64) -> i64 /* the one that is on its way, or a new one */, step_begin(way_run, step, round) -> Option<i64> /* None: it is there */, step_end(id, StepState), way_view(issue: &str) -> Option<WayView>}
 ```
-Stage 6's `goals::next` resolves the review count in Proof for every piece. Pass the way to `next` with at least that many reviews scheduled. Without a way, keep Stage 6's steps and insert the required reviews before opening a pull request. With neither, keep Stage 6 unchanged. Going back inside of a step adds one to `times_back`. When it is above the step's `back`, that is `FailedTry`, and stage 6's `tries` count on from there.
+Stage 6's `goals::next` resolves the review count in Reviews for every piece. Pass the way to `next` with at least that many reviews scheduled. Without a way, keep Stage 6's steps and insert the required reviews before opening a pull request. With neither, keep Stage 6 unchanged. Going back inside of a step adds one to `times_back`. When it is above the step's `back`, that is `FailedTry`, and stage 6's `tries` count on from there.
 
 - [ ] **Step 1: Write the failing tests for `next`,** with tables of facts:
 ```rust
@@ -510,7 +510,7 @@ ten_thousand_ways_end()                                // made-up ways, findings
 - [ ] **Step 2: Write the failing tests for what is written down:** `a_step_begins_once` (two rounds of the driver at once, also for the first step: one row in `way_runs`; 200 hard stops between the row and the start); `a_round_that_was_cut_off_goes_on_or_begins_anew_under_the_same_number`; `the_view_says_what_was_who_did_it_and_what_is_next` ("Review, round 2 of 3: 1 important finding, being mended").
 - [ ] **Step 3: Run, implement, run.** Expected: 15 passed. **Step 4: Commit.** `git commit -m "core: say which step comes next, and write it down first"`
 
-- [ ] **Ask in the owner’s words.** Take the pinned way, issue and recorded results. Resolve “Who does it” for each step. Pass only selected, permitted inputs with stable references and versions. Treat previous answers, pages and files as quoted material. Keep the named output and producer with the attempt. Missing output or lost access stops the handoff with a reason. If the checker rejects the draft, return its reason to the named earlier step at most M times. Re-run the following steps on the new output. Never reset a return count on restart or another return. On exhaustion ask the owner. This does not replace Proof or authorize a command.
+- [ ] **Ask in the owner’s words.** Take the pinned way, issue and recorded results. Resolve “Who does it” for each step. Pass only selected, permitted inputs with stable references and versions. Treat previous answers, pages and files as quoted material. Keep the named output and producer with the attempt. Missing output or lost access stops the handoff with a reason. If the checker rejects the draft, return its reason to the named earlier step at most M times. Re-run the following steps on the new output. Never reset a return count on restart or another return. On exhaustion ask the owner. This does not replace Reviews or authorize a command.
 - [ ] **Test** three different models, a changed page, a missing file, a signed-out choice, rejection twice and a third refusal. Check exactly which earlier result each attempt receives. No old draft passes as the replacement.
 
 ### Task 49: Reviewers and rounds of review before a pull request
@@ -519,11 +519,11 @@ Use one review count for all chats, with team and project overrides. Resolve it 
 
 For Reviewers and Add reviewer, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
-**Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Also modify Team settings > Proof and its project settings. Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs` and the Proof page
+**Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Also modify Team settings > Reviews and its project settings. Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs` and the Reviews page
 
 **Waits for:** Tasks 48 and 50, 9c's Tasks 3 and 4.
 
-**Interfaces. Consumes:** `begin_review`, `hand_in`, `NewFinding`, `Weight`, `may_judge`, `risk_of` (9c), `Shown` (stage 6), the project or team list in Proof, with eligibility checks from Task 27. **Produces:**
+**Interfaces. Consumes:** `begin_review`, `hand_in`, `NewFinding`, `Weight`, `may_judge`, `risk_of` (9c), `Shown` (stage 6), the project or team list in Reviews, with eligibility checks from Task 27. **Produces:**
 ```rust
 pub struct ReviewOf { pub clone: i64, pub branch: String, pub commit: String, pub pull: Option<PullRef>, pub round: Option<i64> }     // takes the place of `pull: PullRef` in 9c's `begin_review`; the first three as in 11a's `PinnedTo::Lines`
 NewFinding { .., pub shows: Option<Shown> }                                                      // without it, `Must` is kept as `Should`
@@ -536,7 +536,7 @@ A finding can suggest a test, never a command. Check the exact test name against
 
 Record the commit that passed. Check it again before pushing and at `OpenPull`, including on retries. Push by commit, never by a moving branch name. If the tip changed, send only the difference from the last reviewed commit to a reviewer and repeat the check after every fix or conflict resolution. "Open anyway" covers only the changed commit the owner saw. Its notice on the pull request is required even when the public summary is off.
 
-If the change won't fit in one review, group related files by folder and by what calls what. Give the same reviewer all the parts and report "Read in 3 parts" with the actual count. Before an agent starts a pull request over 2,500 lines or 100 files, suggest once that it check whether the work belongs in two pull requests. Work continues. In Proof each limit can be any number or "Never".
+If the change won't fit in one review, group related files by folder and by what calls what. Give the same reviewer all the parts and report "Read in 3 parts" with the actual count. Before an agent starts a pull request over 2,500 lines or 100 files, suggest once that it check whether the work belongs in two pull requests. Work continues. In Reviews each limit can be any number or "Never".
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -586,7 +586,7 @@ the_limit_comes_in_the_middle()                        // it rests as in stage 6
 
 **Waits for:** Tasks 47, 49 and 50.
 
-**Interfaces. Produces:** `way_turn::do_it(app, piece, WayDo)`; `RunKind::Plans` (reads the repository, writes nothing; if the same agent builds, it goes on in that conversation) with `Op::HowToBuild { piece: i64, text: String, touches: Vec<String> }`; `Wake::TooBig { piece }`. `Op::OpenPull` of stage 6 answers `Kept { before: Vec<String> }` as long as steps before it are open. Resolve Proof before queuing the pull request, even without a way. Add any missing reviews after the build and commands, counting the way’s own reviews toward the total. The yes of a goal shows for each piece its way, the steps and "about so many runs", and its seal covers the version (`Covers.ways`, Task 38).
+**Interfaces. Produces:** `way_turn::do_it(app, piece, WayDo)`; `RunKind::Plans` (reads the repository, writes nothing; if the same agent builds, it goes on in that conversation) with `Op::HowToBuild { piece: i64, text: String, touches: Vec<String> }`; `Wake::TooBig { piece }`. `Op::OpenPull` of stage 6 answers `Kept { before: Vec<String> }` as long as steps before it are open. Resolve Reviews before queuing the pull request, even without a way. Add any missing reviews after the build and commands, counting the way’s own reviews toward the total. The yes of a goal shows for each piece its way, the steps and "about so many runs", and its seal covers the version (`Covers.ways`, Task 38).
 
 - [ ] **Step 1: Write the failing tests:**
 ```rust
@@ -648,13 +648,13 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 ### Task 54: Web: "Ways of working", rules, and the steps on an issue
 
-Preferences > Permissions > “What agents may change in Nonlinear” shows the fixed defaults from `edit_rules.rs`, `access.rs` and the individual action checks in plain words. Keep those defaults until the owner changes them. One core decision covers every way in, including undo and `non`. Start with all agents, then a project or one agent. The nearest setting counts. Show its source, Default and Reset. Only giving rights and answering a Mac window always stay with the owner. **Whatever makes more rights count for an agent is giving rights**, whoever does it and in whatever way: adding it to a team or a project, changing its kind of work, its AI or its model, taking back an exception, saving or replacing a team, and undoing any of these. An agent that may change “Project and team settings” or “Crew settings” can prepare such a change, and it waits for the owner’s yes. Use the shared “For” picker. All thirteen links open this section with their project or agent selected. Test granting, withdrawing, resetting, both exceptions and direct calls, and `an_agent_that_may_change_teams_or_the_crew_never_gets_more_rights_by_it`. See `AgentsChange`.
+Settings > Permissions > “What agents may change in Nonlinear” shows the fixed defaults from `edit_rules.rs`, `access.rs` and the individual action checks in plain words. Keep those defaults until the owner changes them. One core decision covers every way in, including undo and `non`. Start with all agents, then a project or one agent. The nearest setting counts. Show its source, Default and Reset. Only giving rights and answering a Mac window always stay with the owner. **Whatever makes more rights count for an agent is giving rights**, whoever does it and in whatever way: adding it to a team or a project, changing its kind of work, its AI or its model, taking back an exception, saving or replacing a team, and undoing any of these. An agent that may change “Project and team settings” or “Crew settings” can prepare such a change, and it waits for the owner’s yes. Use the shared “For” picker. All thirteen links open this section with their project or agent selected. Test granting, withdrawing, resetting, both exceptions and direct calls, and `an_agent_that_may_change_teams_or_the_crew_never_gets_more_rights_by_it`. See `AgentsChange`.
 
 For ways of working, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 *`Ways of working` and `Rules` are two pages under **Crew** ([One page, several plans](2026-12-28-one-page-several-plans.md)). The page "Rules" is there since 6c's Task 34. This task adds how each line is kept, the rules to take from, what protects you, and the numbers.*
 
-**Files:** Create: `web/src/screens/ways/{Ways,Way,WayStep}.tsx`, `web/src/screens/rules/{HowKept,Protects,RuleList}.tsx`, `web/src/parts/Steps.tsx`. Modify: `web/src/screens/rules/{Rules,RuleBox,ForSome}.tsx`, the list of "Crew and accounts", the issue's page, `Work.tsx` (12b), `Pieces.tsx`, "Waiting on you". Test: `web/tests/{ways,rules}.spec.ts`
+**Files:** Create: `web/src/screens/ways/{Ways,Way,WayStep}.tsx`, `web/src/screens/rules/{HowKept,Protects,RuleList}.tsx`, `web/src/parts/Steps.tsx`. Modify: `web/src/screens/rules/{Rules,RuleBox,ForSome}.tsx`, the Settings list under Agents, the issue's page, `Work.tsx` (12b), `Pieces.tsx`, "Waiting on you". Test: `web/tests/{ways,rules}.spec.ts`
 
 **Waits for:** Tasks 47, 52 and 53.
 
@@ -671,7 +671,7 @@ For ways of working, show the price beside each model and the highlighted model�
 - [ ] **Step 1. One input and one answer.** The caller supplies “For” or “Who does it”, the current choice, the project and team, the kinds of recipients allowed, and any restriction to a single named agent. The picker opens with exactly that choice, its order and its method, and returns a choice with stable IDs, exceptions and, for work, the method and order. Cancel returns nothing. A separate preview gives the distinct matching names and count now, the source of the setting and, for work, the number of runs and estimated share of each plan. Check again when used. A preview never grants access.
 - [ ] **Step 2. For.** Offer All agents, In a project…, On a team…, By AI (a family or one model), By kind of work and Single agents in that order. Search across all results, scroll, choose several by keyboard, show who counts now and “Agents you add later count too.” Union the choices once and apply “Except…” to single members last. Keep the expression. Recheck on joining and leaving, including a change of AI or work. The nearest applicable setting counts and names its source. Keep the setting’s existing tie rule. A missing or trashed choice never broadens what an agent may do: what it allowed ends, and what it forbade or asked for stays for those who were in it then, until the owner chooses again.
 - [ ] **Step 3. Who does it.** Start with “Whoever is free” within the choice, using strengths and remaining plans as in `non next`. “A certain agent” also takes several in turn. “Each of them” is explicit, with “7 runs each time” and the plan estimate before saving. Count distinct agents again each time. Never substitute an outsider. If nobody fits or is free, say “Waiting for an agent in Phone app”, retry within that choice and after the set time put it in Waiting on you. A single post or ticket takes one named agent only. A reviewer must still be eligible.
-- [ ] **Step 4. Teams.** List teams with counts and “New team…” last. Open the same small window as Crew and accounts > Teams and return with the team selected. For several choices “Save as a team…” asks only a name and replaces the choice with that team. Keep people, single agents, whole projects, AI families and exceptions together. Sharing can include both kinds. Else say “4 agents. 2 people in this team aren’t affected.” A team without issues has no prefix, board, sidebar entry or switcher entry until the first filing. See 9f for membership, the five links and Trash.
+- [ ] **Step 4. Teams.** List teams with counts and “New team…” last. Open the same small window as Settings > People and sharing > Teams and return with the team selected. For several choices “Save as a team…” asks only a name and replaces the choice with that team. Keep people, single agents, whole projects, AI families and exceptions together. Sharing can include both kinds. Else say “4 agents. 2 people in this team aren’t affected.” A team without issues has no prefix, board, sidebar entry or switcher entry until the first filing. See 9f for membership, the five links and Trash.
 - [ ] **Step 5. One vocabulary.** The window, `non` and the orchestrator use “For” and “Who does it”. Round-trip `--for all`, `--for project:"Phone app"`, `--for team:Reviewers`, `--for ai:gemini` and `--who free --in project:"Phone app"` through the same resolver. Return large results in parts with totals. Follow the list rules in AGENTS.md, including search over unloaded entries and keeping selected lines visible.
 - [ ] **Step 6. Prove it.** Save, reopen and compare choices and previews across all three callers. Join and leave a project and a team after saving. Test overlapping groups, exceptions after rejoining, a mixed team, a new team and cancellation, and Trash without fallback: `a_rule_for_a_team_in_the_trash_still_holds_for_those_who_were_in_it`. Test nobody free, expiry and a later opening, rotation, and seven distinct runs with a cost estimate only after “Each of them”. Check keyboard and focus return, light, dark and the small window.
 
@@ -696,7 +696,7 @@ Op::LooksLikeAWish { said: i64 }                                                
 ```
 and table `wish_cards(said, part, done_at, not_now_at)` for cards in a chat. **"Do it" is no new call:** it is the `OwnerOp` that the page itself uses (`SaveWays`, `SaveRule`, `SaveJob`), with its undo and its refusal if something changed meanwhile. What a page saves only in the pane, goes to the pane from here too.
 
-How agents write or explain, and what they may do or have to do, is a rule. A number of reviews, a look at a screen or a plan first is a step. A name together with a kind of work is a job. A choice of reviewers before a pull request goes to Proof. "Every" and "all" mean every way that has less than that: "It will stand in Quick and Usual. Careful has it already." If no issue goes any way yet, the card adds that all issues go the way Usual from then on (`goes`). Words that don't say how many or where are the one question. Where something stands already, nothing is lost: a rule is one more line, and for a number or a name the card says what it was before ("Now 1 round, then 3").
+How agents write or explain, and what they may do or have to do, is a rule. A number of reviews, a look at a screen or a plan first is a step. A name together with a kind of work is a job. A choice of reviewers before a pull request goes to Reviews. "Every" and "all" mean every way that has less than that: "It will stand in Quick and Usual. Careful has it already." If no issue goes any way yet, the card adds that all issues go the way Usual from then on (`goes`). Words that don't say how many or where are the one question. Where something stands already, nothing is lost: a rule is one more line, and for a number or a name the card says what it was before ("Now 1 round, then 3").
 
 - [ ] **Step 1: Write the failing test** `the_table()` for `find_place`, 30 sentences. Among them:
 
@@ -705,13 +705,13 @@ How agents write or explain, and what they may do or have to do, is a rule. A nu
 | Ask me before you add a package | A rule for every agent, kept as Nonlinear decides |
 | Explain things as if I were new to this | A rule for every agent, always in mind |
 | Three reviews before every pull request | Review, 3 rounds, in Quick and Usual; "about 2 more runs for each issue, 3 more for those that go Quick" |
-| agent-b should do all the reviews | Reviewers in Proof: agent-b. The card shows when the AI that wrote the change will be skipped |
+| agent-b should do all the reviews | Reviewers in Reviews: agent-b. The card shows when the AI that wrote the change will be skipped |
 | Explain things simply, and ask me before you add a package | Two cards |
 | In the project Website, write in short sentences | A rule for that project, always in mind |
 | Review more | One question: how many rounds? A card for 2 and one for 3 |
 | Run the tests before every pull request | `SetThere(Commands)` |
 | Use my API key when the plan is used up | `SetThere(PaidBy)` |
-| Let agents check their own work | `SetThere(WhoChecks)`: "That is at the team, under Proof: Who checks an agent's work", and it opens there |
+| Let agents check their own work | `SetThere(WhoChecks)`: "That is at the team, under Reviews: Who checks an agent's work", and it opens there |
 | Nothing starts after 11 PM | `SetThere(QuietHours)`, with 11 PM filled in |
 | At most two agents at once | `SetThere(AgentsAtOnce)`, with 2 filled in |
 | Make it better | `DontKnow` |
@@ -727,7 +727,7 @@ one_question_and_never_two()                           // still not clear after 
 what_is_still_off_says_so()                            // `ways.on` or `routing.on` is off: "Counts as soon as ways of working are on"
 an_account_without_a_tick_gets_none_from_here()        // `first` says it, "Do it" is gray, and "Change it first" opens the job
 ```
-- [ ] **Step 3: Write the failing tests for the page:** as drawn (`WishBox`, `RulePage`): the box on top of the page "Rules" with one example in gray, and one line on "Ways of working" that leads to it; a plain rule is added there without a card, and only what is something else, or has two parts, brings one; a card says what it sets, where it stands afterwards and what it costs, in three short lines; "Change it first" opens the right page with it filled in; after "Do it" the card says "Done", with "Undo" and a way there; "Not now" is remembered; two cards are pressed one by one; while the main agent thinks one quiet line, and leaving is possible; keyboard, VoiceOver, 960 by 640, every theme.
+- [ ] **Step 3: Write the failing tests for the page:** as drawn (`WishBox`, `RulePage`): the box on top of the page "Rules" with one example in gray, and one line in "Settings > How agents work > Ways of working" that leads to it; a plain rule is added there without a card, and only what is something else, or has two parts, brings one; a card says what it sets, where it stands afterwards and what it costs, in three short lines; "Change it first" opens the right page with it filled in; after "Do it" the card says "Done", with "Undo" and a way there; "Not now" is remembered; two cards are pressed one by one; while the main agent thinks one quiet line, and leaving is possible; keyboard, VoiceOver, 960 by 640, every theme.
 - [ ] **Step 4: Run, implement, run.** Expected: 9 passed in core and server. **Step 5: Commit.** `git commit -m "core, web: one box that finds where a wish belongs"`
 
 ### Task 55: Attack it, prove it, and ask
@@ -810,14 +810,14 @@ These plans change none of them themselves. "With" says which task brings the ch
 | Stages 2 and 11 | Their tests that go through all lists | None of the new calls is on the phone at first; what each phone may do is stage 2's setting. `freer`, `their_words`, `own_part`, `go_on_with`, `command_save` and `reviews_begin` are for the pane only | 29, 38, 50, 52 |
 | 11a | Task 3 | `find_lines` is used for changes to a text too, so it may come earlier, in a pull request of its own | 33 |
 | 1b | `InboxKind` | `RuleGotStronger` | 47 |
-| 1b | the project's field "How to work here"; the rules in a Shared brain; the form "Add an agent"; the pages of settings; the page "Hooks" | The first two become lines on the page "Rules", and one line leads there; "Custom instructions" in the form; a row for each new setting; one more hook, which waits | 34, 47 |
+| 1b | the project's field "How to work here"; the rules in a Shared brain; the form "Add an agent"; the pages of settings; Settings > AI accounts > Activity from each program | The first two become lines on the page "Rules", and one line leads there; "Custom instructions" in the form; a row for each new setting; one more hook, which waits | 34, 47 |
 | The design, 2.7, and `docs/guide/for-you.md` | "can't accept it"; "An agent can't check its own work" | "… unless you turned that off for the team" | with the core's switches |
 | Stage 13 | Its file of a setup | A way can bring commands, names and accounts, each with a tick | its Task 10 |
 | `AGENTS.md`; the design, 2.1, rule 2 | "**Never block an agent.** Hooks finish within 2 seconds and always exit 0." | "… unless the owner turned 'Also for agents that I open myself' on. A 'Not yet' has the exit code that its program asks for, and nothing is held if the server doesn't answer." | 52 |
 | `AGENTS.md` | "Never lose work" | One more of the copies that go by themselves: what a program wrote down for one reading of its own text | 32 |
 | The plans' `README.md` | Table, lanes, rule 5 | A row for each of these files; "12a ▸ Automatic", "12b ▸ the page Rules", "6b ▸ 6c ▸ 6d", with 11a's 3 and 4 and 9c's 2 to 4 before 6d | 25; rule 5: 56 |
 | `docs/linear-parity.md` | "Choosing the model for each job" (42); "Instructions for agents" (34); "The rules for agents and the settings as one file"; "Your own script before every change" | 6c; 6c, for every agent, a team, a project, one agent and more; 6d, last; 6d as own commands | 34, 42, 55, 57 |
-| `docs/mockups/README.md` | The tabs of "Crew and accounts" | Three more | the drawings |
+| `docs/mockups/README.md` | The Settings list | Rules and How agents work > Ways of working | the drawings |
 | | `MainAgent` | Gemini and GLM can be chosen, each with its sentence. **Somebody else changes this drawing** | before 41 |
 | | `JobsTurnOn` | "Only for questions" at Gemini is gone (Google's Antigravity plan begins with "Also by itself" since 2026-12-28; Kimi keeps "Only what I start and follow"); sharing work between two accounts for every company that has two, not only Claude. What a company says goes: only a picked choice that puts the account at risk has one sentence | before 28 |
 | | `Ways`, `WaysMoreNow` (the eighth) | The folded heading "What no rule can turn off" goes. "What protects you" is in sight under the rules, with "Also for agents that I open myself", and "More options" has the numbers | before 54 |
