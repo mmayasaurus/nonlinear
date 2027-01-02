@@ -610,7 +610,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AskUnknown` | Command approval for an unrecognized local script | `not built` | | Ask for another way opens `AskAnotherWay`. The command stays refused. |
 | `AskChanged` | Warning pane when a previously allowed script changed | `not built` | | Changed-script before/now diff approval pane |
 | `CodeMain` | Read-only main branch tree with edit-target chooser | `not built` | | Main-copy read-only browser and "Where shall this be changed?" popover |
-| `CodeReview` | Pull request review with GitHub comment threads | `not built` | | For the way in, see `GitHubOnIssue`. Review changes is under Code in pull request 299. This older drawing shows a separate Review tab. |
+| `CodeReview` | Pull request review with GitHub comment threads | begun | code/review-threads.tsx | For the way in, see `GitHubOnIssue`. Review changes is built, on the Code tab. This older drawing shows a separate Review tab. |
 | `CodeReviewSend` | Confirmation dialog before posting review replies | `not built` | | Batch send-to-GitHub review confirmation dialog |
 | `PhoneCode`, `PhoneCodeDark` | Phone summary of what changed and file list | `not built` | | Phone "What changed" screen |
 | `PhoneFile` | Phone view of one diff with inline note | `not built` | | Phone file diff and note thread |
