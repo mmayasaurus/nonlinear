@@ -825,6 +825,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::PlaceNote { .. }
                 | OwnerOp::NoteToIssue { .. }
                 | OwnerOp::ChangePart(_)
+                | OwnerOp::CanvasBack { .. }
                 | OwnerOp::ScreenBack { .. }
                 | OwnerOp::AskScreens(_)
                 | OwnerOp::AskOpinions(_)
@@ -1022,6 +1023,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | WindowOp::SignIn { .. }
                 | WindowOp::GitHub
                 | WindowOp::ReposToChoose
+                | WindowOp::PullReview { .. }
+                | WindowOp::ReviewFile { .. }
+                | WindowOp::SendReview(_)
+                | WindowOp::ReviewQueue { .. }
+                | WindowOp::IssueForPull { .. }
                 | WindowOp::GitWork { .. }
                 | WindowOp::WhereItWouldStart { .. }
                 | WindowOp::SharedWork { .. }

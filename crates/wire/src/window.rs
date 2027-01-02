@@ -965,6 +965,31 @@ pub enum WindowOp {
         from: crate::CrewTalk,
         to: crate::CrewTalk,
     },
+    ReviewQueue {
+        team: String,
+        project: Option<i64>,
+        page: crate::QueuePage,
+    },
+    IssueForPull {
+        team: String,
+        project: Option<i64>,
+        pull: i64,
+        head: String,
+        title: String,
+        anyway: bool,
+    },
+    SendReview(crate::ReviewBatch),
+    PullReview {
+        pull: i64,
+        head: String,
+    },
+    ReviewFile {
+        pull: i64,
+        head: String,
+        base: String,
+        path: String,
+        anyway: bool,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

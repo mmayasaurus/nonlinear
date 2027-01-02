@@ -1,6 +1,7 @@
 //! A claim's working copy and the owner's decisions about a linked repository.
 //! The server checks real folders outside the database lock. Nothing here runs git.
 mod choices;
+mod queue;
 pub(crate) use choices::take_back;
 
 use std::collections::BTreeSet;
@@ -626,6 +627,28 @@ impl Store {
                 });
             }
             Ok(result)
+        })
+    }
+}
+
+impl Store {
+    /// Resolve the window's local number only while this exact repository is linked.
+    pub fn review_target(&self, pull: i64, head: &str) -> Result<(String, i64, u32), CoreError> {
+        self.read(|conn| {
+            let (repo, name, github_id, number): (i64, String, i64, u32) = conn
+                .query_row(
+                    "SELECT r.id,r.name,r.github_id,p.number FROM pull_requests p
+                     JOIN repos r ON r.id=p.repo_id
+                     WHERE p.id=?1 AND p.commit_id=?2 AND r.github_id IS NOT NULL",
+                    params![pull, head],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?
+                .ok_or_else(changed)?;
+            if repo != linked(conn, &name)? {
+                return Err(changed());
+            }
+            Ok((name, github_id, number))
         })
     }
 }

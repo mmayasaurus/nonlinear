@@ -88,6 +88,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::CanvasBack { .. }) => ("canvas back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
         Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
@@ -478,6 +479,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::MayMerge { .. }) => ("may merge", Owner),
         Op::Owner(OwnerOp::LinkPull { .. }) => ("link pull", Owner),
         Op::Owner(OwnerOp::TrustAuthor { .. }) => ("trust author", Owner),
+        Op::Window(WindowOp::ReviewQueue { .. }) => ("review queue", Shows),
+        Op::Window(WindowOp::IssueForPull { .. }) => ("issue for pull", Sets),
+        Op::Window(WindowOp::SendReview(_)) => ("send review", Sets),
+        Op::Window(WindowOp::PullReview { .. }) => ("pull review", Shows),
+        Op::Window(WindowOp::ReviewFile { .. }) => ("review file", Shows),
         Op::Window(WindowOp::GitWork { .. }) => ("git work", Shows),
         Op::Window(WindowOp::WhereItWouldStart { .. }) => ("where it would start", Shows),
         Op::Window(WindowOp::ShowFolder { .. }) => ("show folder", Shows),
@@ -680,6 +686,7 @@ pub(crate) async fn answer(
                     | Op::Owner(
                         OwnerOp::ChangePart(_)
                             | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::CanvasBack { .. }
                             | OwnerOp::AskScreens(_)
                             | OwnerOp::AskOpinions(_)
                     )
@@ -1397,8 +1404,12 @@ impl Asked<'_> {
                 version,
                 part,
                 to_save,
+                beside,
             } => value(if to_save == Some(true) {
+                // First: nothing else that is asked for skips this check.
                 store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else if let Some(other) = beside {
+                store.screen_beside(ctx.actor, canvas, &thing, version, other)
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),
@@ -2078,7 +2089,11 @@ impl Asked<'_> {
                 canvas,
                 thing,
                 version,
-            } => value(store.screen_back(ctx, canvas, thing, version)),
+                seen,
+            } => value(store.screen_back(ctx, canvas, thing, version, seen)),
+            OwnerOp::CanvasBack { canvas, to, seen } => {
+                value(store.canvas_back(ctx, canvas, to, seen))
+            }
             OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
             OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),

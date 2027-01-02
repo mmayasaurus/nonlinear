@@ -103,6 +103,8 @@ export class Sync {
   readonly #things = new Map<string, CanvasThing>()
   /** The last change of the server's that was taken in. */
   #seen = 0
+  /** The last change that was made here. The server's news of it can still be on the way. */
+  #mine = 0
   /** What waits to be sent, and what is on its way. */
   #next = new Map<string, CanvasStep>()
   #going: Map<string, CanvasStep> | null = null
@@ -232,6 +234,13 @@ export class Sync {
       const stop = this.subscribe(check)
       check()
     })
+  }
+
+  /** The change with which everything that is drawn here now is saved. Whatever others draw after that isn't in it. */
+  async savedAs(): Promise<number> {
+    const seen = this.#seen
+    await this.saved()
+    return Math.max(seen, this.#mine)
   }
 
   /** Keep a touch-up out of the drawing and its retry queue until the store accepts it. */
@@ -443,6 +452,7 @@ export class Sync {
   }
 
   #drawn(drawn: Drawn, say: string) {
+    this.#mine = Math.max(this.#mine, drawn.change)
     const others = drawn.overtook.filter(({ by }) => by !== 'owner')
     this.#tell.drawn(drawn, say)
     if (others.length > 0) this.#tell.overtook(others, drawn.event)

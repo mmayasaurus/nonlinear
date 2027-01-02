@@ -1,0 +1,15 @@
+query Replies($id: ID!, $after: String!) {
+  rateLimit { cost limit remaining resetAt }
+  viewer { login }
+  node(id: $id) {
+    ... on PullRequestReviewThread {
+      id
+      pullRequest { id headRefOid baseRefOid updatedAt }
+      comments(first: 100, after: $after) {
+        totalCount
+        pageInfo { hasNextPage endCursor }
+        nodes { id author { __typename login } viewerDidAuthor createdAt body }
+      }
+    }
+  }
+}

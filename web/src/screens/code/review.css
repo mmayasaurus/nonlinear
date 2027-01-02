@@ -1,0 +1,276 @@
+@layer screens {
+  .review-bar,
+  .review-author,
+  .review-thread > header,
+  .review-location {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    color: var(--mut);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+
+    strong {
+      color: var(--ink);
+    }
+  }
+
+  .review,
+  .review-files,
+  .review-send,
+  .review-bar > * {
+    min-width: 0;
+  }
+
+  .review-bar {
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--line);
+
+    .link {
+      margin-inline-start: auto;
+    }
+  }
+
+  .review-files {
+    flex: 0 0 clamp(244px, 25%, 300px);
+    box-sizing: border-box;
+    min-height: 0;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    border-right: 1px solid var(--line);
+    padding: 8px;
+    font-size: 14px;
+  }
+
+  .review .code-file:not(:has(.code-reading)) {
+    overflow: auto;
+  }
+
+  .review-progress {
+    padding: 4px 9px 8px;
+
+    small {
+      margin-top: 4px;
+    }
+  }
+
+  .review-choice {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    border-radius: 8px;
+    padding: 4px 7px;
+
+    &[data-current] {
+      background: var(--sel);
+      --ko: var(--sel);
+    }
+    .button {
+      min-width: 0;
+      flex: 1;
+      height: auto;
+      min-height: 32px;
+      padding: 0;
+      justify-content: start;
+      white-space: normal;
+    }
+    .folder-path {
+      min-width: 0;
+      font-family: var(--font-list);
+      font-size: 14px;
+    }
+    > span {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+      font-size: 13px;
+    }
+  }
+
+  .review-details {
+    border-top: 1px solid var(--line);
+    margin-top: 12px;
+    padding: 12px 8px;
+
+    .pull-panel,
+    h2 {
+      margin-block: 14px 6px;
+      font-size: 14px;
+    }
+    .review-post {
+      padding-inline: 0;
+    }
+    .review-thread {
+      margin-inline: 0;
+    }
+    .pull-checks li {
+      flex-wrap: wrap;
+    }
+    .link-words {
+      display: block;
+    }
+  }
+
+  .review-thread {
+    max-width: 640px;
+    margin: 7px 12px 9px clamp(12px, 5%, 54px);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    --ko: var(--panel);
+    box-shadow: var(--shadow-menu);
+    overflow-wrap: anywhere;
+
+    > header {
+      border-bottom: 1px solid var(--line);
+      border-radius: 10px 10px 0 0;
+      padding: 7px 12px;
+      background: var(--well);
+      --ko: var(--well);
+
+      strong:last-child {
+        margin-inline-start: auto;
+      }
+    }
+    > pre {
+      margin: 8px 0;
+      padding: 8px 12px;
+      max-height: 16em;
+      overflow: auto;
+      font-family: var(--font-code);
+      font-size: 13px;
+      line-height: 1.6;
+      background: var(--well);
+    }
+    > p {
+      margin: 8px 12px;
+    }
+  }
+
+  .review-location {
+    padding: 8px 12px 0;
+  }
+
+  .review-post {
+    padding: 9px 12px;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .review-author {
+    margin-bottom: 4px;
+  }
+
+  .review-actions,
+  .review-send-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+
+  .review-actions {
+    > .field,
+    > .review-post:has(.code-write, .review-author) {
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+    > .review-post {
+      padding: 0;
+      max-width: 100%;
+    }
+    .button {
+      min-height: 28px;
+      height: auto;
+      white-space: normal;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .review-send {
+    display: flex;
+    flex-direction: column;
+    max-height: 48%;
+    border-top: 1px solid var(--line);
+    min-height: 0;
+  }
+
+  .review-send-bar {
+    background: var(--soft);
+    --ko: var(--soft);
+    border: none;
+    padding-block: 11px;
+
+    > span {
+      flex: 1 1 200px;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .review-send-details {
+    overflow: auto;
+    font-size: 14px;
+
+    > div:not(:empty) {
+      display: grid;
+      gap: 10px;
+      padding: 10px 14px;
+    }
+  }
+
+  .review-pending {
+    display: flex;
+    align-items: start;
+    gap: 12px;
+    padding-block: 10px;
+    border-bottom: 1px solid var(--line);
+
+    > div {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    p {
+      white-space: pre-wrap;
+    }
+  }
+
+  .code-line[data-review] {
+    border-inline-start: 3px solid var(--check);
+  }
+
+  @container issue (width < 740px) {
+    .review .code-work {
+      flex-direction: column;
+    }
+    .review-thread {
+      margin-inline: 6px;
+    }
+    .review-send-bar {
+      gap: 6px;
+      padding: 7px 8px;
+
+      > span {
+        flex-basis: 100%;
+      }
+      .button {
+        max-width: 100%;
+        white-space: normal;
+        height: auto;
+        min-height: 30px;
+      }
+    }
+    .review-files {
+      flex: 0 1 auto;
+      max-height: 33%;
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+    }
+  }
+}
