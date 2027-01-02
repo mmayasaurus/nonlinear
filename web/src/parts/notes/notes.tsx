@@ -83,6 +83,8 @@ interface ThreadProps {
   filed?: ReactNode
   /** What has become of the spot, below what was said. */
   about?: ReactNode
+  /** Chooses an agent for a note that reaches nobody. */
+  give?: ReactNode
   /** What an answer changed, if it says so. */
   changed?: (ref: string) => ReactNode
   isSending: boolean
@@ -91,7 +93,7 @@ interface ThreadProps {
 }
 
 /** One note with its answers. Only the owner settles it: an agent can say that it is done. */
-export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onMove, onClose, filed, about, changed, isSending, problem, off }: ThreadProps) {
+export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onSettle, onTrash, onMove, onClose, filed, about, give, changed, isSending, problem, off }: ThreadProps) {
   const title = useId()
   const { says, color } = howFar(note)
   const said = [{ id: 0, author: note.author, body: note.body, at: note.at, change_ref: null as string | null }, ...note.replies]
@@ -99,7 +101,15 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
   const isEmpty = answer.trim() === ''
   const isDone = note.state === 'did'
   const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
-  const [isNotYet, setNotYet] = useState(false)
+  /** Somebody pressed “Not yet”, and says now what is missing. Until that is sent the note stays as it is: whoever
+      made it only hears of words. It is about what was said by then: a later “Done” begins anew. */
+  const [notYet, setNotYet] = useState<number | null>(null)
+  const isBack = notYet === note.replies.length && isDone
+  // The core says who hears the answer, and goes by it. On code it is also whoever has the issue, so there this can be nobody.
+  const hears = note.hears ?? null
+  const isThere = hears !== null && people.crew.some(({ name }) => name === hears)
+  /** Whoever it is for, if they left the crew. */
+  const left = [hears ?? note.for_who].find((who) => who !== null && who !== 'owner' && !people.crew.some(({ name }) => name === who))
   return (
     <section
       className="note-thread"
@@ -144,28 +154,33 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
       {about !== undefined && <AnyWords>{about}</AnyWords>}
       {filed !== undefined && <p className="note-filed">{filed}</p>}
       <div className="note-answer">
-        <Field label="Reply" hideLabel placeholder={isNotYet && !isDone ? 'What’s still missing?' : 'Reply'} inputRef={field} lines={1} look="medium" value={answer} onChange={onWrite} off={off} />
+        <Field label="Reply" hideLabel placeholder={isBack ? 'What’s still missing?' : 'Reply'} inputRef={field} lines={1} look="medium" value={answer} onChange={onWrite} off={off} />
       </div>
+      {isBack && isThere && !('lines' in note.pin) && <p className="note-far" role="status"><Words>{`${hears} gets this at the next step.`}</Words></p>}
+      {!isSettled && !isThere && give !== undefined && (
+        <div className="note-give">
+          <p className="note-far" role="status"><Words>{left === undefined ? 'Nobody will be notified.' : `Nobody will be notified. ${String(left)} isn’t in the crew anymore.`}</Words></p>
+          {give}
+        </div>
+      )}
       {problem}
       <footer>
-        {isSettled
+        {isBack ? <Button size="small" onPress={() => { setNotYet(null) }}>Cancel</Button> : isSettled
           ? <Button size="small" icon="undo" off={off} onPress={() => { onSettle(false) }}>Reopen</Button>
           : <Button size="small" look={isDone && isEmpty ? 'primary' : 'secondary'} icon="check" off={off} onPress={() => { onSettle(true) }}>{isDone ? 'Approve and resolve' : 'Resolve'}</Button>}
-        {isDone && isEmpty && (
+        {isDone && isEmpty && !isBack && (
           <Button
             size="small"
             off={off}
             onPress={() => {
-              // Whoever made it only hears of words, so the field for them is next.
               field.current?.focus()
-              setNotYet(true)
-              onSettle(false)
+              setNotYet(note.replies.length)
             }}
           >
             Not yet
           </Button>
         )}
-        {!isEmpty && <Button size="small" look="primary" keys="⌘ Enter" isPending={isSending} off={off} onPress={onAnswer}>Reply</Button>}
+        {(!isEmpty || isBack) && <Button size="small" look="primary" keys="⌘ Enter" isDisabled={isEmpty} isPending={isSending} off={off} onPress={onAnswer}>{isBack ? 'Send back' : 'Reply'}</Button>}
       </footer>
     </section>
   )

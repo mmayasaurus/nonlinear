@@ -169,10 +169,12 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
         text.push_str(&format!(
             "\nScreens reserved for {who}: {}. First read the styles and a short guide with \
              {non} canvas look {canvas}. Then fill the first screen with {non} canvas screen {canvas} \
-             '#{}' {}",
+             '#{}' {}. If you can’t make one, say why with {non} canvas release {canvas} '#{}' \"Why\" --note {}.",
             seeing::reserved(note),
             note.to_fill[0],
-            seeing::html(show)
+            seeing::html(show).trim_end_matches('.'),
+            note.to_fill[0],
+            note.id
         ));
     }
     if let Some((was, now)) = note.versions {
@@ -276,6 +278,7 @@ fn sketch(show: &Show, view: CanvasView, notes: Vec<NoteView>) -> String {
         let kind = match (&thing.screen, b["type"].as_str().unwrap_or("shape")) {
             (Some(screen), _) => match &screen.waits_for {
                 Some(who) => format!("empty screen waiting for {who}"),
+                None if screen.html.is_none() => "empty screen that nobody is making".into(),
                 None => format!("screen, version {}", screen.version),
             },
             (None, kind) => kind.to_owned(),
@@ -664,6 +667,21 @@ impl Ready {
                 command,
                 Op::CanvasLook(*canvas),
                 |show, its: Option<ProjectLook>| look(its.as_ref()) + &seeing::guide(show),
+            ),
+            Some(CanvasCommand::Release {
+                canvas,
+                name,
+                why,
+                note,
+            }) => self.change(
+                command,
+                Op::CanvasRelease {
+                    canvas: *canvas,
+                    thing: name.clone(),
+                    why: why.clone(),
+                    request: *note,
+                },
+                |show, done| drawn(show, *canvas, &done),
             ),
             Some(CanvasCommand::Undo { canvas }) => self.change(
                 command,
