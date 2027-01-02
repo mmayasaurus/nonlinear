@@ -109,13 +109,14 @@ export function useDestinations(canvas: CanvasRow, typed: string, choosing: bool
     const title = 'issue' in to ? [to.issue, (rows.find(({ id }) => id === to.issue) ?? linkedIssues.get(to.issue))?.title].filter(Boolean).join(' ') : nameOfChat(named?.find(({ id }) => id === to.chat)?.name)
     return thing === null ? title : `${title} (#${String(thing)})`
   }
+  const ofChats = hasChats && (chats.problem ?? (!matches ? 'Looking for chats…' : shown.buttons && <>Chats · {shown.buttons}</>))
   return {
     places,
     nothing: issues.nothing,
-    foot: choosing && [
-      issues.foot && <div key="issues">Issues · {issues.foot}</div>,
-      hasChats && <div key="chats">{chats.problem ?? (!matches ? 'Looking for chats…' : shown.buttons && <>Chats · {shown.buttons}</>)}</div>,
-    ].filter(Boolean),
+    foot: choosing && (issues.foot || ofChats) ? <>
+      {issues.foot && <div>Issues · {issues.foot}</div>}
+      {ofChats && <div>{ofChats}</div>}
+    </> : undefined,
     links: canvas.links.map((one): LinkRow => ({ link: one, name: nameOf(one), href: 'issue' in one.to ? addressOf('/issue/:issue', { issue: one.to.issue }) : undefined })),
     takeOff: (gone: CanvasLink) => setLinks({ remove: [gone] }),
   }

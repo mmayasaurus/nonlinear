@@ -1,5 +1,5 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { useNotNow, useStore, useUnsaved } from '../../store/hooks.tsx'
+import { useStore, useUnsaved } from '../../store/hooks.tsx'
 import { prefOf } from '../../store/ops.ts'
 import { useKeptPage, type KeptPage } from './keeping.ts'
 
@@ -28,5 +28,6 @@ export function useKeptChatsPage(off: string | undefined): KeptPage {
 }
 
 /** How the chats stand, for a screen that only brings one of them up. Nothing else may write it: a layout
-    that can't be read would be gone without its copy, and another window would take the change for its own. */
-export const useChatsPage = () => useKeptPage(useKeptChatsPage(useNotNow()))
+    that can't be read would be gone without its copy, and another window would take the change for its own.
+    While Nonlinear doesn't answer, the store keeps the change and sends it later. */
+export const useChatsPage = () => useKeptPage(useKeptChatsPage(undefined))

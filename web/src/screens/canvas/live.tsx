@@ -1,6 +1,6 @@
 import { useTrashCanvas } from '../../parts/actions/canvas.tsx'
 import { Around } from '../shell/around.ts'
-import { use, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
@@ -8,6 +8,7 @@ import { isOnCanvas } from '../../parts/notes/said.ts'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRows, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import { Refused } from '../../store/carrier.ts'
 import type { Beside, Store } from '../../store/store.ts'
+import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasOf } from '../../wire/CanvasOf.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
@@ -207,7 +208,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   }
   const [beginsWith, setBeginsWith] = useState('')
   // Its own issue comes first, and then those of its project.
-  const issues = useIssuesFound(beginsWith, (row) => (row.id === issue ? 0 : inProject !== null && row.project === inProject ? 1 : 2))
+  const near = useCallback((row: IssueRow) => (row.id === issue ? 0 : inProject !== null && row.project === inProject ? 1 : 2), [issue, inProject])
+  const issues = useIssuesFound(beginsWith, near)
   const edit = useNotedEdit()
   const [typed, setTyped] = useState<string>()
   const { places, nothing, foot, links, takeOff } = useDestinations(canvas, useSettled(typed ?? ''), typed !== undefined)

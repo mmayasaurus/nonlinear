@@ -1401,6 +1401,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       <div className="pane-lost">
         <YouWereWriting {...drafting} gone={(name) => {
           if (name.startsWith('hand ') && name === hand.key && (hand.unreadable || (hand.draft && !things.some((thing) => thing.n === hand.draft?.thing)))) return 'on a screen that couldn’t be opened'
+          // Before each picked design had a title of its own, this didn't say which one it was for.
+          if (name === 'issue pick') return 'in the title of an issue for a picked design'
           // Older drafts only have a path. Never put their words in a part by position.
           return name.startsWith('part ') ? 'in a label on an earlier screen' : null
         }} />
