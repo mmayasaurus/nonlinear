@@ -975,7 +975,7 @@ impl Store {
                 params![note, ctx.actor.author()?, text, change_ref, tx.now],
             )?;
             let id = tx.conn.last_insert_rowid();
-            if ctx.actor == Actor::Owner && matches!(place, Place::Canvas(_)) {
+            if ctx.actor == Actor::Owner && matches!(place, Place::Canvas(_) | Place::Page(_)) {
                 hears_back(tx, &place, note)?;
             }
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;

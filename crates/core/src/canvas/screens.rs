@@ -188,7 +188,7 @@ pub(super) fn mark(
         by: None,
         waits_for: who.map(|who| shown(conn, who.to_owned())).transpose()?,
         since: super::waits::since(conn, canvas, item)?,
-        request: super::waits::request(conn, canvas, item.n)?.map(|(note, _)| note),
+        request: super::waits::request(conn, canvas, item.n)?.and_then(|last| last.note),
         ended,
     }))
 }
@@ -241,7 +241,8 @@ pub(crate) fn to_fill(conn: &Connection, canvas: i64, note: i64) -> Result<Vec<E
         if let Some(item) = thing(conn, canvas, &format!("#{n}"))?
             && !item.gone
             && waits_for(&item).is_some()
-            && super::waits::request(conn, canvas, item.n)?.is_some_and(|(asked, _)| asked == note)
+            && super::waits::request(conn, canvas, item.n)?
+                .is_some_and(|last| last.note == Some(note))
         {
             // Whole pixels, as `PutScreen::size` takes them.
             let side = |key: &str| item.body[key].as_f64().unwrap_or_default().round() as u32;

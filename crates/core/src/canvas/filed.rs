@@ -1,6 +1,8 @@
 //! What an issue was made of: the design on a canvas with the version that it had then, and the way
 //! back to it. The version isn't written down a second time. It is the one of the pick that counted when
 //! the issue was made.
+use std::collections::BTreeSet;
+
 use nonlinear_wire::{CanvasPick, CanvasPiece, Change, Edit, Field, PickedAs, What};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -223,6 +225,27 @@ fn settle_one(tx: &Tx, about: &Value) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// Every design that a note was on since this issue first got it. Its link leads to one of them, wherever
+/// the note is by now. `None`: on none of them.
+fn places(conn: &Connection, issue: i64, note: i64) -> Result<BTreeSet<Option<u32>>, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT pin ->> '$.canvas.spot.on[0].thing' FROM notes WHERE id=?2
+         UNION SELECT before ->> '$.spot.on[0].thing' FROM events
+             WHERE id>(SELECT min(id) FROM events WHERE issue_id=?1
+                 AND kind IN ('canvas.filed','note.issue') AND after ->> 'note'=?2)
+             AND kind='note.pin' AND after ->> 'note'=?2",
+    )?;
+    let all = statement.query_map([issue, note], |r| r.get(0))?;
+    Ok(all.collect::<Result<_, _>>()?)
+}
+
+/// What was removed can’t be linked by itself, so then the link is to the whole canvas.
+fn is_gone(conn: &Connection, canvas: i64, place: Option<u32>) -> Result<bool, CoreError> {
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM canvas_things WHERE canvas_id=?1 AND n=?2 AND gone")?
+        .exists(params![canvas, place])?)
+}
+
 /// Whether anything else that is on the issue needs this link. `except`: the events that are being
 /// taken back.
 fn is_needed(
@@ -232,20 +255,33 @@ fn is_needed(
     on: Option<u32>,
     except: &str,
 ) -> Result<bool, CoreError> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM (
-                 SELECT n AS thing,NULL AS note FROM canvas_things WHERE canvas_id=?1 AND made_issue=?2
-                 UNION ALL SELECT pin ->> '$.canvas.spot.on[0].thing',id FROM notes
-                     WHERE pin_kind='canvas' AND pin_ref=?1 AND made_issue=?2) l
-             WHERE (l.thing IS ?3 OR (?3 IS NULL AND EXISTS(
-                     SELECT 1 FROM canvas_things WHERE canvas_id=?1 AND n=l.thing AND gone)))
-                 AND NOT EXISTS(SELECT 1 FROM json_each(?4) its JOIN events e ON e.id=its.value
-                     WHERE e.issue_id=?2 AND e.kind IN ('canvas.filed','canvas.issue','note.issue')
-                     AND e.after ->> 'note' IS l.note
-                     AND (l.note IS NOT NULL OR e.after ->> 'thing'=l.thing)))",
-        )?
-        .query_row(params![canvas, issue, on, except], |r| r.get(0))?)
+    let mut statement = conn.prepare_cached(
+        "SELECT l.thing,l.note FROM (
+             SELECT n AS thing,NULL AS note FROM canvas_things WHERE canvas_id=?1 AND made_issue=?2
+             UNION ALL SELECT NULL,id FROM notes
+                 WHERE pin_kind='canvas' AND pin_ref=?1 AND made_issue=?2) l
+         WHERE NOT EXISTS(SELECT 1 FROM json_each(?3) its JOIN events e ON e.id=its.value
+             WHERE e.issue_id=?2 AND e.kind IN ('canvas.filed','canvas.issue','note.issue')
+             AND e.after ->> 'note' IS l.note
+             AND (l.note IS NOT NULL OR e.after ->> 'thing'=l.thing))",
+    )?;
+    let filed: Vec<(Option<u32>, Option<i64>)> = statement
+        .query_map(params![canvas, issue, except], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    for (thing, note) in filed {
+        let all = match note {
+            Some(note) => places(conn, issue, note)?,
+            None => BTreeSet::from([thing]),
+        };
+        for place in all {
+            if place == on || (on.is_none() && is_gone(conn, canvas, place)?) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Leaves out of a change that is taken back what something else on the issue still needs. That one may
@@ -531,6 +567,7 @@ fn first_on(conn: &Connection, note: i64) -> Result<Option<u32>, CoreError> {
 
 /// Writes the issue into `notes` or `canvas_things`, and says whether it did. `from`: only if it still
 /// names that one.
+/// A note that was emptied from the trash gets none: its filing still has its number.
 fn set_issue(
     tx: &Tx,
     about: &Value,
@@ -539,7 +576,8 @@ fn set_issue(
 ) -> Result<bool, CoreError> {
     let changed = match about["note"].as_i64() {
         Some(note) => tx.conn.execute(
-            "UPDATE notes SET made_issue=?1 WHERE id=?2 AND (?3 IS NULL OR made_issue=?3)",
+            "UPDATE notes SET made_issue=?1 WHERE id=?2 AND (?3 IS NULL OR made_issue=?3)
+             AND emptied_at IS NULL",
             params![to, note, from],
         )?,
         None => tx.conn.execute(
@@ -621,14 +659,27 @@ pub(crate) fn take_back(
         settle_one(tx, &about)?;
     }
     if let Some(canvas) = about["canvas"].as_i64() {
-        let on = match about["note"].as_i64() {
-            Some(note) => first_on(tx.conn, note)?,
-            None => about["thing"].as_u64().and_then(|n| u32::try_from(n).ok()),
-        };
+        let note = about["note"].as_i64();
+        let design = about["thing"].as_u64().and_then(|n| u32::try_from(n).ok());
         if !there {
-            let_link_go(tx, canvas, on, issue, step)?;
+            let mut all = match note {
+                Some(note) => places(tx.conn, issue, note)?,
+                None => BTreeSet::from([design]),
+            };
+            for place in all.clone() {
+                if is_gone(tx.conn, canvas, place)? {
+                    all.insert(None);
+                }
+            }
+            for on in all {
+                let_link_go(tx, canvas, on, issue, step)?;
+            }
         } else if about["along"] != true && !has_link(tx.conn, step)? {
             // The step found the link already there, and that one can be gone since.
+            let on = match note {
+                Some(note) => first_on(tx.conn, note)?,
+                None => design,
+            };
             let name = crate::issues::issue_name(tx.conn, issue)?;
             link(
                 tx,

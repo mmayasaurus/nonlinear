@@ -3,6 +3,7 @@ import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Picker } from '../../parts/picker.tsx'
@@ -199,14 +200,19 @@ export function BuildThis({ canvas, design, now, since, notes, changes, notesPro
         <fieldset>
           <legend>Done means</legend>
           <Tick label={first} isSelected={looksPicked} onChange={setLooksPicked} />
-          {lines.map(({ note, line, isOn }) => (
-            <Tick
-              key={note.id}
-              label={line}
-              isSelected={isOn}
-              onChange={(to) => { setTurned((before) => new Map(before).set(note.id, to)) }}
-            />
-          ))}
+          {lines.length > 0 && (
+            <LongList label="Notes for “Done means”" rows={lines} keyOf={({ note }) => note.id} chosen={({ isOn }) => isOn}>
+              {(shown) => (
+                <ul className="canvas-build-notes">
+                  {shown.map(({ note, line, isOn }) => (
+                    <li key={note.id} data-key={note.id}>
+                      <Tick label={line} isSelected={isOn} onChange={(to) => { setTurned((before) => new Map(before).set(note.id, to)) }} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </LongList>
+          )}
           <Problem>{notesProblem}</Problem>
           {!notes && notesProblem === undefined && <p role="status">Loading notes…</p>}
         </fieldset>

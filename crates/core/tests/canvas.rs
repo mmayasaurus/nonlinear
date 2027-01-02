@@ -2027,8 +2027,16 @@ fn what_was_added_to_an_issue_goes_back_only_as_it_was() {
     assert!(card().is_some());
     undo(other);
     assert!(card().is_none());
+    let one = undo(one);
+    assert!(card().is_some());
+    // One that was moved since still needs the link that it found, and that goes with it.
+    let moved = note("Moved.");
+    let other = add(CanvasPiece::Note(moved), &[]);
+    move_note(&b, id, moved, None);
     undo(one);
     assert!(card().is_some());
+    undo(other);
+    assert!(card().is_none());
 
     // Somebody changed the comment since, so nothing of that step goes.
     let edited = note("Edited.");
@@ -2252,14 +2260,16 @@ fn each_request_for_a_screen_has_its_own_number() {
     move_note(&b, id, second, None);
     assert_eq!((mark().request, replies(second).0), (Some(second), vec![1]));
     assert!(instead(first, Some("agent-a")).is_err());
-    // Without its note the second one is still the newest, and only its words are missing.
+    // Without its note the second one is still the newest, and only its words are missing. Once it was
+    // emptied, nothing says its number anymore.
     for is_emptied in [false, true] {
         if is_emptied {
             common::bin::empty(&b, &[(nonlinear_wire::TrashKind::Note, &second)]);
         } else {
             common::bin::trash(&b, nonlinear_wire::TrashKind::Note, second);
         }
-        assert_eq!((mark().request, replies(first).0), (Some(second), vec![]));
+        let number = (!is_emptied).then_some(second);
+        assert_eq!((mark().request, replies(first).0), (number, vec![]));
         let late = instead(first, Some("agent-a")).unwrap_err().to_string();
         assert!(late.contains("newer request"), "{late}");
         let late = s.end_wait(&owner_ctx(), id, "#1", "No.", Some(first));
@@ -2267,6 +2277,10 @@ fn each_request_for_a_screen_has_its_own_number() {
         let why = instead(second, None).unwrap_err().to_string();
         assert!(why.contains("no longer available"), "{why}");
     }
+    // A window that was open all the while still names it, and can stop it.
+    let over = s.end_wait(&owner_ctx(), id, "#1", "No.", Some(second));
+    s.undo(&owner_ctx(), over.unwrap().event, None).unwrap();
+    assert_eq!(mark().waits_for.as_deref(), Some("agent-b"));
 
     // Each of several agents has a note for its own frames, wherever that is moved and whoever gets it.
     let ask = json!({"canvas":id,"text":"Three more.","who":["agent-b","agent-a","agent-b"],"size":[390,844]});
@@ -2285,8 +2299,9 @@ fn each_request_for_a_screen_has_its_own_number() {
     assert_eq!(requests(), [Some(for_b), Some(for_a), Some(for_b)]);
     assert_eq!((replies(for_a).0, replies(for_b).0), (vec![y], vec![x, z]));
     common::bin::trash(&b, nonlinear_wire::TrashKind::Note, for_a);
-    common::bin::empty(&b, &[(nonlinear_wire::TrashKind::Note, &for_a)]);
     assert_eq!(requests(), [Some(for_b), Some(for_a), Some(for_b)]);
+    common::bin::empty(&b, &[(nonlinear_wire::TrashKind::Note, &for_a)]);
+    assert_eq!(requests(), [Some(for_b), None, Some(for_b)]);
 
     // After a day anybody may fill it, also what an older version asked for.
     as_before();
@@ -2304,6 +2319,34 @@ fn what_the_owner_answers_reaches_whoever_the_window_names() {
     let (b, a, id) = picked();
     let other = b.agent("agent-b", "test");
     let s = &b.store;
+    // On a page, too. Whoever wrote the note hears it beside that.
+    let new = json!({"name":"Plan","text":"Here."});
+    let page = s
+        .new_page(&owner_ctx(), &serde_json::from_value(new).unwrap())
+        .unwrap();
+    let pin = nonlinear_wire::PinnedTo::Page {
+        page,
+        version: 1,
+        from: 1,
+        to: 1,
+        quote: Default::default(),
+        seen: None,
+    };
+    let new = json!({"pin":pin,"body":"Is this clear?"});
+    let asked = s
+        .add_note(&a.ctx(), serde_json::from_value(new).unwrap())
+        .unwrap();
+    s.answer_note(&other.ctx(), asked, "Made it clearer.", true, None)
+        .unwrap();
+    let its = s.notes(Actor::Owner, nonlinear_wire::NotesOf::Page(page));
+    assert_eq!(its.unwrap()[0].hears.as_deref(), Some("agent-b"));
+    s.answer_note(&owner_ctx(), asked, "Not yet.", false, None)
+        .unwrap();
+    for agent in [&a, &other] {
+        let news = s.canvas_news(agent.ctx().actor, None, None).unwrap();
+        assert_eq!((news.page, news.note), (Some(page), Some(asked)));
+    }
+
     let note = note_on_it(&b, &a.ctx(), id, "Is this too small?");
     s.answer_note(&other.ctx(), note, "Made it bigger.", true, None)
         .unwrap();

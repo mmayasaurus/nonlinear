@@ -98,6 +98,14 @@ test('the canvas of an issue says what the issue was made of, also once nothing 
   expect(compares()).toBe(false)
 })
 
+test('many notes show their first few, and whatever is chosen', () => {
+  actions.length = 0
+  const many = [...Array.from({ length: 8 }, (_, i) => note(i + 1, `Idea ${String(i + 1)}.`, 'agent-b')), note(9, 'Save both together.', 'owner')]
+  const all = renderToStaticMarkup(<BuildThis {...rest} notes={many} design={shown(1, 1)} now={shown(1, 1)} since={undefined} changes={[]} check={undefined} onDraw={vi.fn()} keep={vi.fn()} onMake={vi.fn()} onAdd={vi.fn()} onSeparate={vi.fn()} />)
+  expect(many.filter(({ body }) => all.includes(body)).map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 9])
+  expect(actions.some(({ children }) => children === 'Show 3 more')).toBe(true)
+})
+
 test('a line that an agent wrote says so', () => {
   expect(linesFor(notes, [], 1).map(({ line }) => line)).toEqual(['Save both together.', 'Bigger letters. (from a note by agent-b)'])
 })
