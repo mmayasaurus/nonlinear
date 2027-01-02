@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -15,7 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::tcp::{ReadHalf, WriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, watch};
-use tokio::task::{JoinSet, spawn_blocking};
+use tokio::task::{AbortHandle, JoinSet, spawn_blocking};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::address::{Host, Network, Place, is_loopback, place};
@@ -29,7 +30,8 @@ use super::socks::{self, Target};
 /// both at once. Without it, a program that only holds the door would keep a page out.
 const PATIENCE: Duration = Duration::from_secs(10);
 /// So many can stand at the door of one gate: who hasn't shown the word, and who waits for a place.
-/// Each holds an open file. The others stay outside, where the Mac itself keeps them waiting.
+/// Each holds an open file, and all doors share what the places leave over (`room`). The others stay
+/// outside, where the Mac itself keeps them waiting.
 const STRANGERS: usize = 64;
 /// So many connections one gate carries at once, and so many all of them together. Each holds open
 /// files. A page that wants more waits until one ends: nothing is refused or cut off.
@@ -38,14 +40,19 @@ const ALL_GATES: usize = 1536;
 /// The most files that one connection holds: the page's side, and two addresses that are being called.
 /// Later it is two.
 const FILES_EACH: u64 = 1 + AT_ONCE as u64;
-/// What this program may have open then, and what stays free for everything else. What is left over
-/// is for those at the doors.
+/// What this program may have open then, and what stays free for everything else.
 const FILES: u64 = 6144;
 const SPARE: u64 = 1024;
 /// Once one side has ended, the other one may say nothing for so long. Then the place is free: a
 /// website that never hangs up would hold it, and its files, for a page that left long ago. Whatever
-/// still moves begins the time anew, so a download that runs is never cut off.
+/// still moves begins the time anew, and while the page takes its time to read, it isn't the website
+/// that is silent. So no download is cut off.
 const SILENCE: Duration = Duration::from_secs(30);
+/// A website may leave what a page sends unread for so long, if nothing moves the other way either.
+/// As long as our hands are full we can't hear that the page has left, so without an end such an
+/// upload would hold its place for good. Two minutes are our own choice: a website that is busy with
+/// the first part of a big upload may pause for a while, and a place may be away for a while.
+const UNREAD: Duration = Duration::from_secs(120);
 /// So many names are looked up at once. Each look-up holds a thread until the Mac gives up, and the
 /// database works with threads from the same pool: a page full of dead names would keep everybody
 /// waiting. The others wait for their turn.
@@ -56,8 +63,8 @@ const ADDRESSES: usize = 8;
 const AT_ONCE: usize = 2;
 /// If one of several addresses doesn't answer, the next one is tried beside it after this long.
 const NEXT: Duration = Duration::from_millis(250);
-/// An address that stays silent for so long makes room for the next one. If none waits behind it, it
-/// has as long as the Mac gives it.
+/// An address that stays silent for so long makes room for the next one. While none waits for its
+/// turn, it has as long as the Mac gives it.
 const MAKES_ROOM: Duration = Duration::from_secs(5);
 /// How many reasons are kept in memory for the bar.
 const REASONS: usize = 64;
@@ -287,34 +294,50 @@ impl fmt::Debug for GateAt {
     }
 }
 
+/// How long a gate waits for somebody. Only tests, which can't wait that long, have others.
+#[derive(Clone, Copy)]
+pub struct Times {
+    pub patience: Duration,
+    pub silence: Duration,
+    pub unread: Duration,
+}
+
+impl Default for Times {
+    fn default() -> Times {
+        Times {
+            patience: PATIENCE,
+            silence: SILENCE,
+            unread: UNREAD,
+        }
+    }
+}
+
 /// All gates of this program, and what they share.
 pub struct Gates {
     ours: Arc<Ours>,
     outside: Arc<dyn Outside>,
-    room: Arc<Semaphore>,
-    patience: Duration,
-    silence: Duration,
+    places: Arc<Semaphore>,
+    doors: Arc<Semaphore>,
+    /// How many of those at all doors can stand at one of them.
+    one_door: usize,
+    times: Times,
 }
 
 impl Gates {
     pub fn new(ours: Arc<Ours>, outside: Arc<dyn Outside>) -> Arc<Gates> {
-        Gates::with_times(ours, outside, PATIENCE, SILENCE)
+        Gates::with_times(ours, outside, Times::default())
     }
 
-    /// For tests, which can't wait that long.
-    pub fn with_times(
-        ours: Arc<Ours>,
-        outside: Arc<dyn Outside>,
-        patience: Duration,
-        silence: Duration,
-    ) -> Arc<Gates> {
-        let room = Arc::new(Semaphore::new(room()));
+    pub fn with_times(ours: Arc<Ours>, outside: Arc<dyn Outside>, times: Times) -> Arc<Gates> {
+        let (places, doors) = room();
         Arc::new(Gates {
             ours,
             outside,
-            room,
-            patience,
-            silence,
+            places: Arc::new(Semaphore::new(places)),
+            doors: Arc::new(Semaphore::new(doors)),
+            // So one full door never shuts all the others, however few there are.
+            one_door: STRANGERS.min(doors / 2).max(1),
+            times,
         })
     }
 
@@ -348,11 +371,11 @@ impl Gates {
         let (again, signs) = watch::channel(());
         let door = Door {
             word: word.clone(),
-            patience: self.patience,
-            silence: self.silence,
-            strangers: Arc::new(Semaphore::new(STRANGERS)),
+            times: self.times,
+            strangers: Arc::new(Semaphore::new(self.one_door)),
+            all_doors: Arc::clone(&self.doors),
             here: Arc::new(Semaphore::new(ONE_GATE)),
-            all: Arc::clone(&self.room),
+            all: Arc::clone(&self.places),
             signs,
             inner: Arc::clone(&inner),
         };
@@ -366,9 +389,10 @@ impl Gates {
     }
 }
 
-/// How many connections all gates can carry. A Mac gives a program 256 open files at first, and a
-/// single page can need that many. So this asks for more, as a program may.
-fn room() -> usize {
+/// How many connections all gates can carry, and how many can stand at all doors. A Mac gives a
+/// program 256 open files at first, and a single page can need that many. So this asks for more, as a
+/// program may. If it gets none, both are fewer, and what is spare for the rest of Nonlinear stays.
+fn room() -> (usize, usize) {
     let now = getrlimit(Resource::Nofile);
     let most = now.maximum.unwrap_or(u64::MAX).min(FILES);
     let mut files = now.current.unwrap_or(u64::MAX);
@@ -381,9 +405,12 @@ fn room() -> usize {
             files = most;
         }
     }
-    let spare = SPARE.min(files / 2);
-    let places = usize::try_from((files - spare) / FILES_EACH).unwrap_or(ALL_GATES);
-    places.min(ALL_GATES)
+    let ours = files.min(FILES) - SPARE.min(files / 2);
+    // Nine parts of ten for the places. The doors get what is left.
+    let places = (ours / 10 * 9 / FILES_EACH).min(ALL_GATES as u64);
+    let doors = ours - places * FILES_EACH;
+    let many = |one| usize::try_from(one).unwrap_or(1).max(1);
+    (many(places), many(doors))
 }
 
 pub struct Gate {
@@ -424,9 +451,9 @@ impl Gate {
 #[derive(Clone)]
 struct Door {
     word: String,
-    patience: Duration,
-    silence: Duration,
+    times: Times,
     strangers: Arc<Semaphore>,
+    all_doors: Arc<Semaphore>,
     here: Arc<Semaphore>,
     all: Arc<Semaphore>,
     signs: watch::Receiver<()>,
@@ -447,7 +474,9 @@ async fn stand(listener: TcpListener, door: Door, held: Held) {
             };
             match listener.accept().await {
                 Ok((stream, _)) => {
-                    tokio::spawn(serve(stream, door.clone(), place));
+                    // Only once somebody is there: a door where nobody stands takes nothing from others.
+                    let of_all = place_in(&door.all_doors).await;
+                    tokio::spawn(serve(stream, door.clone(), (place, of_all)));
                 }
                 // Too many files are open, for one. It gets better when somebody leaves.
                 Err(_) => sleep(Duration::from_millis(50)).await,
@@ -474,12 +503,15 @@ async fn hung_up(client: &TcpStream) {
     }
 }
 
-async fn serve(mut client: TcpStream, door: Door, stranger: OwnedSemaphorePermit) {
+/// A place at this door, and one of those at all doors.
+type AtTheDoor = (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>);
+
+async fn serve(mut client: TcpStream, door: Door, stranger: AtTheDoor) {
     let mut signs = door.signs.clone();
     // Its own ear: a refusal that comes while the far computer is being called isn't missed.
     let mut again = door.signs.clone();
     let heard = tokio::select! {
-        heard = timeout(door.patience, socks::hear(&mut client, &door.word)) => heard,
+        heard = timeout(door.times.patience, socks::hear(&mut client, &door.word)) => heard,
         () = ended(&mut signs) => return,
     };
     let Ok(Ok((host, port))) = heard else {
@@ -519,31 +551,63 @@ async fn serve(mut client: TcpStream, door: Door, stranger: OwnedSemaphorePermit
     };
     // How either of them ends, both have heard it from the other one. There is nobody to tell.
     tokio::select! {
-        () = carry(&mut client, &mut far, door.silence) => {}
+        () = carry(&mut client, &mut far, door.times) => {}
         () = refused => {}
     }
 }
 
-/// Carries both ways until both sides have ended, one of them breaks off, or one has ended and
-/// nothing has moved for this long.
-async fn carry(client: &mut TcpStream, far: &mut TcpStream, silence: Duration) {
+/// What one connection is doing.
+struct Moves {
+    /// When something last moved, either way.
+    last: Mutex<Instant>,
+    /// The page has something to read, and hasn't yet.
+    page_reads: AtomicBool,
+    one_ended: Notify,
+}
+
+impl Moves {
+    fn now(&self) {
+        *lock(&self.last) = Instant::now();
+    }
+
+    fn have_stopped_for(&self, time: Duration) -> bool {
+        *lock(&self.last) + time <= Instant::now()
+    }
+
+    /// Waits until nothing has moved for this long.
+    async fn stop_for(&self, time: Duration) {
+        while !self.have_stopped_for(time) {
+            let until = *lock(&self.last) + time;
+            sleep_until(until).await;
+        }
+    }
+}
+
+/// Carries both ways until both sides have ended or one of them breaks off. It also ends if one side
+/// has ended and the other is silent, or if the website leaves unread what the page sends.
+async fn carry(client: &mut TcpStream, far: &mut TcpStream, times: Times) {
     let (from_client, to_client) = client.split();
     let (from_far, to_far) = far.split();
-    let (moved, one_ended) = (Mutex::new(Instant::now()), Notify::new());
+    let moves = &Moves {
+        last: Mutex::new(Instant::now()),
+        page_reads: AtomicBool::new(false),
+        one_ended: Notify::new(),
+    };
     let both = async {
         tokio::try_join!(
-            pour(from_client, to_far, &moved, &one_ended),
-            pour(from_far, to_client, &moved, &one_ended),
+            pour(from_client, to_far, moves, Some(times.unread)),
+            pour(from_far, to_client, moves, None),
         )
     };
     let silent = async {
-        one_ended.notified().await;
+        moves.one_ended.notified().await;
         loop {
-            let until = *lock(&moved) + silence;
-            if until <= Instant::now() {
+            moves.stop_for(times.silence).await;
+            // The time once more, and after that question: the page may have read on just now.
+            if !moves.page_reads.load(Ordering::Acquire) && moves.have_stopped_for(times.silence) {
                 return;
             }
-            sleep_until(until).await;
+            sleep(times.silence).await;
         }
     };
     tokio::select! {
@@ -552,24 +616,40 @@ async fn carry(client: &mut TcpStream, far: &mut TcpStream, silence: Duration) {
     }
 }
 
-/// One of the two ways. An error ends both: whoever is gone for good takes nothing more.
+/// One of the two ways. To the website, a write has an end, `unread`. The page has all the time it
+/// wants. An error ends both ways: whoever is gone for good takes nothing more.
 async fn pour(
     mut from: ReadHalf<'_>,
     mut to: WriteHalf<'_>,
-    moved: &Mutex<Instant>,
-    one_ended: &Notify,
+    moves: &Moves,
+    unread: Option<Duration>,
 ) -> io::Result<()> {
     let mut room = vec![0; 8 * 1024];
     loop {
         let many = from.read(&mut room).await?;
-        *lock(moved) = Instant::now();
+        moves.now();
         if many == 0 {
             break;
         }
-        to.write_all(&room[..many]).await?;
-        *lock(moved) = Instant::now();
+        let write = to.write_all(&room[..many]);
+        match unread {
+            Some(time) => {
+                tokio::select! {
+                    done = write => done?,
+                    () = moves.stop_for(time) => return Err(io::ErrorKind::TimedOut.into()),
+                }
+                moves.now();
+            }
+            None => {
+                moves.page_reads.store(true, Ordering::Relaxed);
+                write.await?;
+                // In this order, or the silence could seem to be older than it is.
+                moves.now();
+                moves.page_reads.store(false, Ordering::Release);
+            }
+        }
     }
-    one_ended.notify_one();
+    moves.one_ended.notify_one();
     to.shutdown().await
 }
 
@@ -777,25 +857,29 @@ impl Inner {
         all: Vec<SocketAddr>,
     ) -> Result<Reached, WhyNot> {
         let (mut waiting, mut calls) = (all.into_iter(), JoinSet::new());
+        // Those that are being called, the oldest one first.
+        let mut since: VecDeque<(AbortHandle, Instant)> = VecDeque::new();
         let mut why = WhyNot::NoAnswer;
         loop {
             if calls.len() < AT_ONCE
                 && let Some(at) = waiting.next()
             {
                 let (inner, host) = (Arc::clone(self), host.clone());
-                let is_last = waiting.len() == 0;
-                calls.spawn(async move {
+                let call = calls.spawn(async move {
                     inner.look_at(&host, port, at).await?;
-                    let call = inner.outside.connect(at);
-                    let called = if is_last {
-                        call.await.ok()
-                    } else {
-                        timeout(MAKES_ROOM, call).await.ok().and_then(Result::ok)
-                    };
-                    called.map(|far| (far, Some(at))).ok_or(WhyNot::NoAnswer)
+                    let called = inner.outside.connect(at).await;
+                    called
+                        .map(|far| (far, Some(at)))
+                        .map_err(|_| WhyNot::NoAnswer)
                 });
+                since.push_back((call, Instant::now()));
             }
-            let more = calls.len() < AT_ONCE && waiting.len() > 0;
+            since.retain(|(call, _)| !call.is_finished());
+            let is_full = calls.len() == AT_ONCE;
+            let next = match since.front() {
+                Some((_, begun)) if is_full => *begun + MAKES_ROOM,
+                _ => Instant::now() + NEXT,
+            };
             tokio::select! {
                 call = calls.join_next() => match call {
                     Some(Ok(Ok(reached))) => return Ok(reached),
@@ -803,7 +887,11 @@ impl Inner {
                     Some(Err(_)) => {}
                     None => return Err(why),
                 },
-                () = sleep(NEXT), if more => {}
+                () = sleep_until(next), if waiting.len() > 0 => {
+                    if is_full && let Some((oldest, _)) = since.pop_front() {
+                        oldest.abort();
+                    }
+                }
             }
         }
     }

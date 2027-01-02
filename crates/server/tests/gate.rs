@@ -14,7 +14,7 @@ use futures_util::future::BoxFuture;
 use futures_util::{SinkExt, StreamExt};
 use nonlinear_server::web::{
     Allows, Gate, GateAt, Gates, Host, Lists, Network, NoLists, Ours, Outside, StoreId, TheMac,
-    Through, USER, WhyNot,
+    Through, Times, USER, WhyNot,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -400,6 +400,19 @@ async fn gate(outside: &Arc<Elsewhere>, allows: Allows) -> Gate {
         .start(A, allows, Arc::new(NoLists))
         .await
         .unwrap()
+}
+
+/// With a second of silence, and of leaving something unread, instead of the real times.
+fn short(outside: &Arc<Elsewhere>) -> Arc<Gates> {
+    Gates::with_times(
+        Arc::new(Ours::default()),
+        Arc::clone(outside) as Arc<dyn Outside>,
+        Times {
+            silence: Duration::from_secs(1),
+            unread: Duration::from_secs(1),
+            ..Times::default()
+        },
+    )
 }
 
 const WEB: Allows = Allows::Web { near: false };
@@ -921,8 +934,10 @@ async fn whoever_holds_the_door_without_a_word_has_to_go() {
     let gates = Gates::with_times(
         Arc::new(Ours::default()),
         Arc::clone(&outside) as Arc<dyn Outside>,
-        Duration::from_millis(300),
-        Duration::from_secs(30),
+        Times {
+            patience: Duration::from_millis(300),
+            ..Times::default()
+        },
     );
     let gate = gates.start(A, WEB, Arc::new(NoLists)).await.unwrap();
     let mut silent = Vec::new();
@@ -1320,7 +1335,7 @@ async fn one_dot_at_the_end_changes_nothing_and_an_empty_part_is_refused() {
 }
 
 #[tokio::test]
-async fn a_name_of_home_goes_to_no_proxy_with_any_dots_at_its_end() {
+async fn a_name_of_home_or_an_odd_number_goes_to_no_proxy_with_any_dots_at_its_end() {
     let outside = Elsewhere::new();
     let site = Site::start("site").await;
     let proxy = Proxy::start(false, false, site.port).await;
@@ -1334,6 +1349,12 @@ async fn a_name_of_home_goes_to_no_proxy_with_any_dots_at_its_end() {
         "127.0.0.1",
         "127.1",
         "metadata.google.internal",
+        // Too big, too long or not in eights. One program reads it as an address, the next one doesn't.
+        "127.0.0.4294967297",
+        "127.0.0.0.1",
+        "127.0.0.08",
+        "0x17f000001",
+        "site.0x7f",
     ] {
         for dots in ["", ".", "..", "..."] {
             let name = format!("{home}{dots}");
@@ -1436,12 +1457,7 @@ async fn once_the_page_has_left_a_silent_website_gives_its_place_back() {
     outside.stands(OTHER, 80, &good);
     outside.name("keeps.example", &[&[SITE]]);
     outside.name("good.example", &[&[OTHER]]);
-    let gates = Gates::with_times(
-        Arc::new(Ours::default()),
-        Arc::clone(&outside) as Arc<dyn Outside>,
-        Duration::from_secs(10),
-        Duration::from_secs(1),
-    );
+    let gates = short(&outside);
     let gate = gates.start(A, WEB, Arc::new(NoLists)).await.unwrap();
     // This one has said all that it wants to say, and its download takes longer than the silence.
     let mut runs = ask(gate.at(), "keeps.example", 80).await.unwrap();
@@ -1480,10 +1496,11 @@ async fn once_the_page_has_left_a_silent_website_gives_its_place_back() {
     quiet.read_exact(&mut [0; 4]).await.unwrap();
 }
 
-/// Only who stands somewhere answers. The others are silent, as behind a wall, and it counts how many
+/// Only who stands somewhere answers, after a while. The others are silent, as behind a wall, and it counts how many
 /// are being called at the same time.
 struct FewAnswer {
     names: Arc<Elsewhere>,
+    after: Duration,
     calling: Arc<AtomicUsize>,
     most: AtomicUsize,
 }
@@ -1508,10 +1525,11 @@ impl Outside for FewAnswer {
         self.most.fetch_max(now, Ordering::SeqCst);
         let calls = Calls(Arc::clone(&self.calling));
         let stands = self.names.at.lock().unwrap().contains_key(&to);
-        let answer = self.names.connect(to);
+        let (answer, after) = (self.names.connect(to), self.after);
         Box::pin(async move {
             let _calls = calls;
             if stands {
+                tokio::time::sleep(after).await;
                 answer.await
             } else {
                 std::future::pending().await
@@ -1545,6 +1563,7 @@ async fn a_name_with_many_addresses_has_eight_tries_and_two_at_a_time() {
     names.stands(SITE, 80, &site);
     let outside = Arc::new(FewAnswer {
         names,
+        after: Duration::ZERO,
         calling: Arc::default(),
         most: AtomicUsize::new(0),
     });
@@ -1569,4 +1588,72 @@ async fn it_reads_how_wide_the_macs_networks_are() {
         all.iter().filter(is_linked).all(|one| one.bits == 64),
         "{all:?}"
     );
+}
+
+/// Longer than an address has whose place another one is waiting for.
+#[tokio::test]
+async fn a_slow_address_has_its_time_while_no_other_waits() {
+    let names = Elsewhere::new();
+    let site = Site::start("site").await;
+    names.stands(SITE, 80, &site);
+    names.name("slow.example", &[&[SITE, OTHER]]);
+    let outside = Arc::new(FewAnswer {
+        names,
+        after: Duration::from_secs(6),
+        calling: Arc::default(),
+        most: AtomicUsize::new(0),
+    });
+    let gates = Gates::new(Arc::new(Ours::default()), outside);
+    let gate = gates.start(A, WEB, Arc::new(NoLists)).await.unwrap();
+    let got = timeout(Duration::from_secs(12), get(gate.at(), "slow.example", 80)).await;
+    assert_eq!(got.unwrap().unwrap(), "site");
+}
+
+/// As long as the gate has its hands full, it can't hear that the page has left.
+#[tokio::test]
+async fn an_upload_that_the_website_leaves_unread_ends() {
+    let outside = Elsewhere::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let at = SocketAddr::new(ip(SITE), 80);
+    outside.at.lock().unwrap().insert(at, port);
+    outside.name("site.example", &[&[SITE]]);
+    let gate = short(&outside)
+        .start(A, WEB, Arc::new(NoLists))
+        .await
+        .unwrap();
+    let mut page = ask(gate.at(), "site.example", 80).await.unwrap();
+    let _never_reads = listener.accept().await.unwrap();
+    let body = vec![0; 64 * 1024];
+    let upload = async { while page.write(&body).await.is_ok() {} };
+    let ended = timeout(Duration::from_secs(10), upload).await;
+    assert!(ended.is_ok(), "it holds its place for good");
+}
+
+/// It has said all it wants to say, and then it takes its time. The website isn't silent: its next
+/// bytes wait for the page.
+#[tokio::test]
+async fn a_page_that_pauses_in_a_download_gets_all_of_it() {
+    const ALL: usize = 8 * 1024 * 1024;
+    let outside = Elsewhere::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let _ = stream.write_all(&vec![1; ALL]).await;
+        std::future::pending::<()>().await;
+    });
+    let at = SocketAddr::new(ip(SITE), 80);
+    outside.at.lock().unwrap().insert(at, port);
+    outside.name("site.example", &[&[SITE]]);
+    let gate = short(&outside)
+        .start(A, WEB, Arc::new(NoLists))
+        .await
+        .unwrap();
+    let mut page = ask(gate.at(), "site.example", 80).await.unwrap();
+    page.shutdown().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    let mut got = Vec::new();
+    let _ = timeout(Duration::from_secs(10), page.read_to_end(&mut got)).await;
+    assert_eq!(got.len(), ALL);
 }

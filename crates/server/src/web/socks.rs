@@ -69,7 +69,7 @@ pub(super) async fn hear(from: &mut TcpStream, word: &str) -> io::Result<(Host, 
             // A name that goes on to a proxy must bring no port and no words of its own along.
             let plain = |one: u8| one.is_ascii_alphanumeric() || matches!(one, b'-' | b'.' | b'_');
             let strange = matches!(&host, Host::Name(name) if !name.bytes().all(plain));
-            if strange || host.has_gap() {
+            if strange || host.is_no_host() {
                 answer(from, NOT_ALLOWED).await?;
                 return Err(wrong());
             }

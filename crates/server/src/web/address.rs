@@ -38,7 +38,7 @@ impl fmt::Debug for Host {
 impl Host {
     /// Also takes the old ways to write a number, such as `127.1` or `0x7f000001`. One dot at the end
     /// is an ordinary way to write any of them, and goes first. Whoever takes a name from a page asks
-    /// `has_gap` too.
+    /// `is_no_host` too.
     pub fn name(text: &str) -> Host {
         let text = text.strip_suffix('.').unwrap_or(text);
         let inner = text
@@ -57,10 +57,19 @@ impl Host {
         Host::Ip(plain(ip))
     }
 
-    /// Whether there is nothing between two dots, or nothing at all. Nobody has such a name, but one
-    /// program reads `localhost..` as `localhost` and the next one doesn't.
-    pub(super) fn has_gap(&self) -> bool {
-        matches!(self, Host::Name(name) if name.split('.').any(str::is_empty))
+    /// Whether nobody can have such a name, though one program may read it as an address and the next
+    /// one doesn't. That is so if there is nothing between two dots, as in `localhost..`. And if the
+    /// last part is a number: the URL standard (<https://url.spec.whatwg.org/#host-parsing>, "ends in
+    /// a number") takes that for an address or for a mistake, and never for a name.
+    pub(super) fn is_no_host(&self) -> bool {
+        let Host::Name(name) = self else {
+            return false;
+        };
+        let last = name.rsplit('.').next().unwrap_or_default();
+        let sixteens = last.strip_prefix("0x");
+        name.split('.').any(str::is_empty)
+            || last.bytes().all(|one| one.is_ascii_digit())
+            || sixteens.is_some_and(|rest| rest.bytes().all(|one| one.is_ascii_hexdigit()))
     }
 
     /// Names that always mean this Mac.
