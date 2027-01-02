@@ -11,7 +11,7 @@ Organize your team’s `word:label|labels` into groups, change their names or co
 
 ## Steps
 
-1. Open `screen:/team/:team/settings/labels` (press the team name at the top left, choose `button:Team settings`, then press the **Labels** tab).
+1. Open `screen:/team/:team/settings/issue-fields` (press the team name at the top left, choose `button:Team settings`, then **Issue fields**) and find **Labels**.
 2. To rename a label, click its name (or open its menu and choose `button:Rename`), edit it, and press Enter.
 3. To recolor or regroup a label, open its menu and pick `button:Change color` or `button:Move to group` (choose **Ungrouped** to take it out of a group).
 4. To merge two labels, open the first label’s menu and choose `button:Merge labels…`. Pick the label to keep, review the changes, and choose `button:Merge labels`.

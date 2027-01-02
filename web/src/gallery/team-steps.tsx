@@ -26,7 +26,6 @@ if (!first) throw new Error('The made-up things have no team.')
 const team: TeamView = first
 const web: TeamView = { ...team, id: 2, prefix: 'WEB', name: 'Website' }
 const known = { ...all, teams: [team, web] }
-const tabs = ['General', 'Statuses', 'Labels', 'Proof', 'GitHub'].map((name) => ({ id: name.toLowerCase(), name, href: `#${name.toLowerCase()}` }))
 const types = ['bug', 'chore', 'docs', 'feature']
 
 const goes = (to: string): Effect => ({ leave_triage: { to } })
@@ -122,7 +121,7 @@ function RulesNow({ from, begun }: { from: RuleView[]; begun?: RuleDraft }) {
   if (isElsewhere) return elsewhere
   return (
     <Rules
-      {...{ known, team, types, tabs, tried, handOns, off, write }}
+      {...{ known, team, types, tried, handOns, off, write }}
       useDrafts={store.useDrafts}
       areas={['core', 'web']}
       rules={now}
@@ -256,7 +255,7 @@ function TemplatesNow({ from, open: opened = null }: { from: TemplateView[]; ope
   if (isElsewhere) return elsewhere
   return (
     <Templates
-      {...{ team, tabs, types, known, off, open }}
+      {...{ team, types, known, off, open }}
       estimates={asked.has('noscale') ? [] : [1, 2, 3, 5, 8].map((value) => ({ value, name: String(value) }))}
       templates={now}
       onOpen={setOpen}

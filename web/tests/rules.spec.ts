@@ -82,7 +82,6 @@ test('each rule is said in a sentence, with how often it did something, and why 
   await expect(rule(page, website).getByRole('switch')).not.toBeChecked()
   await expect(rule(page, website)).toContainText('Turned off on Monday because it triggered a loop')
   await expect(rule(page, website)).toContainText('This rule moved TST-46 to Website. The other team’s rule “Not ours” moved it back. After the third time, Nonlinear turned off both rules. TST-46 stayed in Triage for your review.')
-  await expect(page.getByRole('link', { name: 'General' }).last()).toHaveAttribute('href', '#general')
 })
 
 test('one is turned off and on, a no is said at that one, and the focus stays', async ({ page }) => {

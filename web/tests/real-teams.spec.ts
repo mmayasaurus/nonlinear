@@ -53,17 +53,15 @@ test('an open issue stops showing a clean pull request when GitHub stops answeri
 })
 
 test('a cycle assignment and the projects in an initiative survive a reload', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/team/TST/settings', causes: [/^failed: \/v1\/(changes|call)$/] })
+  const page = await openWindow({ path: '/team/TST/issues', causes: [/^failed: \/v1\/(changes|call)$/, /ResizeObserver loop completed with undelivered notifications/] })
   const cycles = page.locator('#sidebar a[href="/team/TST/cycles"]')
+  await expect(page.locator('#sidebar')).toBeVisible()
   await expect(cycles).toHaveCount(0)
-  await page.getByRole('group', { name: 'Cycles', exact: true }).getByRole('switch', { name: 'Cycles', exact: true }).press('Space')
-  await expect(cycles).toBeVisible()
-  // The link is there before the answer is.
-  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
-  const [current, next, planned] = await nonlinear.call({ cycles: { team: 'TST' } })
-  if (!current) throw new Error('No current cycle.')
-  const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
-  if (!next || !planned) throw new Error('Expected two planned cycles.')
+  await page.getByRole('button', { name: 'Test, go to another team' }).click()
+  await away(page)
+  await page.getByRole('menuitem', { name: 'Team settings' }).click()
+  await page.locator('#sidebar').getByRole('link', { name: 'Planning', exact: true }).click()
+  await page.getByRole('switch', { name: 'Plan work in cycles' }).press('Space')
   // A mistyped number is seen before it is saved, and the field opens empty the next time.
   for (const i of [0, 1]) {
     await page.getByRole('button', { name: /Cycles to plan ahead$/ }).press('Enter')
@@ -78,6 +76,14 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
     if (i === 0) await page.getByRole('button', { name: 'Cancel' }).click()
     else await page.keyboard.press('Escape')
   }
+  await page.getByRole('button', { name: 'Back to app' }).click()
+  await expect(cycles).toBeVisible()
+  // The link is there before the answer is.
+  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
+  const [current, next, planned] = await nonlinear.call({ cycles: { team: 'TST' } })
+  if (!current) throw new Error('No current cycle.')
+  const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
+  if (!next || !planned) throw new Error('Expected two planned cycles.')
   await file(nonlinear.call, 'Later work', { cycle: planned.id })
   await cycles.click()
   await page.getByRole('link', { name: /Cycle \d+, next/ }).press('Enter')
@@ -167,9 +173,10 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
 test('Triage reviews a manual filing and Undo puts it back in the queue', async ({ nonlinear, openWindow }) => {
   const page = await openWindow({ path: '/triage' })
   await page.getByRole('link', { name: 'Open team settings' }).click()
-  const toggle = page.getByRole('group', { name: 'Triage', exact: true }).getByRole('switch', { name: 'Triage', exact: true })
+  const toggle = page.getByRole('switch', { name: 'Use Triage' })
   await toggle.press('Space')
   await expect(toggle).toBeChecked()
+  await page.getByRole('button', { name: 'Back to app' }).click()
   const queue = page.locator('#sidebar a[href="/triage"]')
   await expect(queue).toBeVisible()
   await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.find((one) => one.kind === 'triage')?.hidden).toBe(false)
@@ -386,7 +393,7 @@ const project = (nonlinear: Nonlinear, name: string) =>
   nonlinear.call({ owner: { add_project: { team: 'TST', name, goal: '', color: null, state: null, priority: 0, lead: null, starts_on: null, due_on: null } } })
 const projectNow = async (nonlinear: Nonlinear, id: number) => (await basics(nonlinear)).projects.find((one) => one.id === id)
 const field = (page: Page, name: string) => page.getByRole('textbox', { name })
-const ELSE = 'Exceptions by project or work type'
+const ELSE = 'Exceptions'
 /** "Who checks an agent's work" on the page "Proof": the team's own choice, and the lines below it. */
 const whoChecks = (page: Page) => page.getByRole('radiogroup', { name: 'Who checks an agent’s work' })
 const elseList = (page: Page) => page.getByRole('list', { name: ELSE })
@@ -573,6 +580,7 @@ test.describe('projects', () => {
     await button(page, 'Save').click()
     await expect.poll(async () => (await projectNow(nonlinear, id))?.goal).toBe('Half a sen')
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Paused' }).click())
+    await button(page, /^More options/).click()
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Plum' }).click())
     expect(await projectNow(nonlinear, id)).toMatchObject({ state: 'planned', color: null })
     // The server is gone for a moment: nothing can be changed, and it goes on by itself.
@@ -900,7 +908,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await toList(page)
     }],
     ['a label', 'A new label was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
-      await inSettings(page, 'Labels')
+      await inSettings(page, 'Issue fields')
       await button(page, 'Add a label').first().click()
       await page.locator('.dialog-frame').getByRole('textbox').first().fill('Wool')
       await page.keyboard.press('Enter')
@@ -908,7 +916,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await toList(page)
     }],
     ['a status', 'A new status was added last. You can’t undo creating it. Hide it instead.', async (page, nonlinear) => {
-      await inSettings(page, 'Statuses')
+      await inSettings(page, 'Issue fields')
       await button(page, 'Add a status').click()
       await field(page, 'Name').fill('Drying')
       await page.locator('.choice-line').filter({ hasText: 'In review' }).click()
@@ -1327,7 +1335,7 @@ test.describe('teams', () => {
     await button(page, 'Test garden, go to another team').click()
     await expect(page.getByRole('menu').getByText('1 open')).toBeVisible()
     await inMenu(page, 'Team settings').click()
-    await expect(heading(page, 'Test garden settings')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Test garden settings' })).toBeVisible()
   })
 
   test('its name is changed, and in the trash it takes all along until one press brings it back', async ({ nonlinear, openWindow }) => {
@@ -1336,7 +1344,7 @@ test.describe('teams', () => {
     const page = await openWindow({ path: '/team/TST/settings', mayComplain: true })
     await field(page, 'Name').fill('Wool')
     await page.keyboard.press('Enter')
-    await expect(heading(page, 'Wool settings')).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Wool settings' })).toBeVisible()
     await expect.poll(async () => (await team(nonlinear))?.name).toBe('Wool')
     await button(page, 'Move team to Trash…').click()
     const ask = page.getByRole('dialog', { name: 'Move Wool to Trash?' })
@@ -1368,14 +1376,13 @@ test.describe('teams', () => {
       id: 0, revision: 0, team: null, name: 'Size', kind: 'number', choices: [], position: 1, agents_may_set: false,
     } } })
     await nonlinear.call({ set_field: { id: two, field: 'Size', value: '12' } })
-    const page = await openWindow({ path: '/team/TST/settings/labels' })
+    const page = await openWindow({ path: '/team/TST/settings/issue-fields' })
     await button(page, '2 issues with Tools: show the issues').press('Enter')
     const list = page.getByRole('dialog', { name: 'Issues with Tools' })
     await expect(list.getByRole('link')).toHaveCount(2)
     await expect(list).toContainText(two)
     await page.keyboard.press('Escape')
     // The grid is one Tab stop. Enter it at the row, then Tab along its controls.
-    await page.getByRole('link', { name: 'Custom fields', exact: true }).press('Enter')
     const size = button(page, '1 issue with Size: show the issues')
     await expect(size).toBeVisible()
     await page.getByRole('row', { name: /Size/ }).focus()
@@ -1385,7 +1392,6 @@ test.describe('teams', () => {
     await page.keyboard.press('Space')
     await expect(page.getByRole('dialog', { name: 'Issues with Size' }).getByRole('link')).toContainText(two)
     await page.keyboard.press('Escape')
-    await page.getByRole('link', { name: 'Statuses', exact: true }).press('Enter')
     const count = button(page, '1 issue with To do: show the issues')
     await expect(count).toBeVisible()
     await line(page, 'To do').focus()
@@ -1401,7 +1407,7 @@ test.describe('teams', () => {
   test('statuses are renamed, hidden, ordered by mouse and by keys, and added', async ({ nonlinear, openWindow }) => {
     const names = async () => (await team(nonlinear))?.statuses.map(({ name }) => name)
     await file(nonlinear.call, 'Dye the wool')
-    const page = await openWindow({ path: '/team/TST/settings/statuses' })
+    const page = await openWindow({ path: '/team/TST/settings/issue-fields' })
     await expect(line(page, 'To do')).toContainText('Always shown')
     await expect(page.locator('.team-line').filter({ hasText: '1 issue' })).toHaveCount(1)
     await button(page, 'Backlog, change its name').click()
@@ -1459,7 +1465,7 @@ test.describe('teams', () => {
   })
 
   test('a new status that is refused stays with its words, and the no goes with the next letter', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/team/TST/settings/statuses', mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/settings/issue-fields', mayComplain: true })
     await button(page, 'Add a status').click()
     await field(page, 'Name').fill('to do')
     await page.locator('.choice-line').filter({ hasText: 'To do' }).click()
@@ -1478,7 +1484,7 @@ test.describe('teams', () => {
   test('labels get names, colors and groups, and an agent’s new one comes by itself', async ({ nonlinear, openWindow }) => {
     const [idea, small] = [await label(nonlinear, 'Old idea'), await label(nonlinear, 'Small', 'Size')]
     await label(nonlinear, 'Big', 'Size')
-    const page = await openWindow({ path: '/team/TST/settings/labels', mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/settings/issue-fields', mayComplain: true })
     await expect(line(page, 'Old idea')).toBeVisible()
     await button(page, 'More about Old idea').click()
     await inMenu(page, 'Change color').click()
@@ -1532,7 +1538,7 @@ test.describe('teams', () => {
     const [idea, start] = [await label(nonlinear, 'Old idea'), await label(nonlinear, 'Good to start with')]
     const one = await file(nonlinear.call, 'Dye the wool', { labels: ['Old idea'] })
     await file(nonlinear.call, 'Card the fleece', { labels: ['Old idea', 'Good to start with'] })
-    const page = await openWindow({ path: '/team/TST/settings/labels', mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/settings/issue-fields', mayComplain: true })
     await expect(line(page, 'Old idea')).toContainText('2 issues')
     await button(page, 'More about Old idea').click()
     await inMenu(page, 'Merge labels…').click()
@@ -1576,20 +1582,20 @@ test.describe('teams', () => {
     await field(page, 'Name').fill('Garden')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await team(nonlinear))?.name).toBe('Garden')
-    const tab = (name: string) => page.getByRole('main').getByRole('link', { name, exact: true })
-    await tab('Statuses').click()
+    const open = (name: string) => page.locator('#sidebar').getByRole('link', { name, exact: true })
+    await open('Issue fields').click()
     await line(page, 'In review').locator('.switch').click()
     await expect.poll(async () => (await status('In review'))?.hidden).toBe(true)
-    await tab('Labels').click()
     await button(page, 'Wool, change its name').click()
     await field(page, 'Name of Wool').press(selectAll)
     await page.keyboard.type('Fleece')
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await labelNow(nonlinear, wool))?.name).toBe('Fleece')
-    await tab('Proof').click()
+    await open('Reviews').click()
     await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
     await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
 
+    await button(page, 'Back to app').click()
     await page.getByRole('link', { name: 'All issues' }).first().click()
     await expect(heading(page, 'All issues')).toBeVisible()
     const undo = async () => {
@@ -1610,18 +1616,19 @@ test.describe('teams', () => {
   })
 
   test('how much proof each type needs, and who checks, follow in a second window', async ({ nonlinear, openWindow }) => {
-    const path = '/team/TST/settings/proof'
+    const path = '/team/TST/settings/reviews'
     const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path })]
-    const bugs = (of: Page) => line(of, 'Bugs')
-    await expect(line(page, 'Docs').getByRole('radio', { name: 'Checks' })).toBeChecked()
+    const kind = (of: Page, name: string) => of.getByRole('radiogroup', { name: `Review requirement for ${name}` })
+    const bugs = (of: Page) => kind(of, 'Bugs')
+    await expect(kind(page, 'Docs').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await bugs(page).getByRole('radio', { name: 'You' }).click()
-    await line(page, 'Features').getByRole('radio', { name: 'Checks' }).click()
+    await kind(page, 'Features').getByRole('radio', { name: 'Checks' }).click()
     await expect.poll(async () => (await team(nonlinear))?.proof_rules).toEqual({ '*': 'agent', chore: 'checks', docs: 'checks', bug: 'owner', feature: 'checks' })
     await expect(bugs(other).getByRole('radio', { name: 'You' })).toBeChecked()
     await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
     await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
     await expect(whoChecks(other).getByRole('radio', { name: 'Only me' })).toBeChecked()
-    const reviews = (of: Page) => of.getByRole('switch', { name: 'Review before pull requests' })
+    const reviews = (of: Page) => of.getByRole('switch', { name: 'Require a review before opening a pull request' })
     await expect(reviews(page)).not.toBeChecked()
     await reviews(page).press('Space')
     await expect(reviews(other)).toBeChecked()
@@ -1633,8 +1640,8 @@ test.describe('teams', () => {
     await expect(other.getByRole('grid', { name: 'Reviewers' })).toContainText('agent-b')
     await page.getByRole('radiogroup', { name: 'Number of reviews' }).getByRole('radio', { name: '2', exact: true }).click()
     await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules[0]?.count).toBe(2)
-    await expectRefusalIsSaid(page, () => line(page, 'Chores').getByRole('radio', { name: 'You' }).click())
-    await expect(line(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
+    await expectRefusalIsSaid(page, () => kind(page, 'Chores').getByRole('radio', { name: 'You' }).click())
+    await expect(kind(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await away(page)
     await expectRefusalIsSaid(page, () => whoChecks(page).getByRole('radio', { name: 'No review' }).click())
     await expect(whoChecks(page).getByRole('radio', { name: 'Only me' })).toBeChecked()
@@ -1654,7 +1661,7 @@ test.describe('teams', () => {
     const agent = await nonlinear.asAgent('agent-a')
     const reads = async () => (await agent.call({ view: { id: issue } })).who_checks
     expect(await reads()).toEqual({ who: 'other_kind', from: 'team', set_for: 'the team TST' })
-    const path = '/team/TST/settings/proof'
+    const path = '/team/TST/settings/reviews'
     // The reload near the end cuts what the first window has open.
     const [page, other] = [await openWindow({ path, mayComplain: true }), await openWindow({ path })]
     const lines = async () => (await team(nonlinear))?.who_checks
@@ -1662,7 +1669,7 @@ test.describe('teams', () => {
     await expect(elseList(page)).toContainText('No exceptions yet.')
 
     // A type that an issue of the team has is offered, and the page says what counts there now.
-    await button(page, `Add: ${ELSE}`).click()
+    await button(page, 'Add an exception').click()
     const dialog = page.getByRole('dialog', { name: ELSE })
     await pickIn(page, 'Project', 'Website')
     await expect(dialog.getByRole('status')).toHaveText('Now: Different model if available (set for all of Test).')
@@ -1674,7 +1681,7 @@ test.describe('teams', () => {
     expect(await reads()).toEqual({ who: 'owner', from: 'project', set_for: 'the project Website' })
 
     // The nearest counts: the type in this project, set in the second window.
-    await button(other, `Add: ${ELSE}`).click()
+    await button(other, 'Add an exception').click()
     await pickIn(other, 'Project', 'Website')
     await pickIn(other, 'Type of work', 'Docs')
     await expect(other.getByRole('dialog', { name: ELSE }).getByRole('status')).toHaveText('Now: Only me (set for the whole project).')
@@ -1700,6 +1707,18 @@ test.describe('teams', () => {
     const said = history.filter(({ what }) => what === 'team.who_checks').map(({ before, after }) => [before, after])
     expect(said).toEqual([[`docs in Website: No review`, null], ['Website: Only me', null], [null, 'docs in Website: No review'], [null, 'Website: Only me']])
 
+    // From the project one comes to its own reviews. A setting that is found on that page stays with the project.
+    await page.goto(`${nonlinear.address}${path}?project=${String(project)}&setting=team-review-first`)
+    const first = page.getByRole('region', { name: 'Review before pull requests' })
+    const requires = first.getByRole('switch', { name: 'Require a review before opening a pull request' })
+    await expect(first).toContainText('override the team default for this project')
+    const search = page.getByRole('searchbox', { name: 'Find a setting' })
+    await search.fill('What counts as done')
+    await search.press('Enter')
+    await expect.poll(() => new URL(page.url()).search).toBe(`?setting=team-done&project=${String(project)}`)
+    await requires.press('Space')
+    await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules.map((one) => [one.project, one.on])).toEqual([[project, true]])
+
     // An import took the team off the project. Its old line can still be found and removed.
     const from = { project, type: null, issues: null, pulls: null }
     await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'who_checks', from, to: { ...from, issues: 'owner' } }] }] })
@@ -1713,10 +1732,16 @@ test.describe('teams', () => {
     await expect(button(page, /Who checks: Website$/)).toBeDisabled()
     await button(page, 'Remove: Website').click()
     await expect.poll(lines).toEqual([own])
+    // Its link offers nothing that would be refused, or would count for the whole team.
+    await expect(requires).toHaveCount(0)
+    await button(page, 'Remove project settings').click()
+    await expect(first).toContainText('Website doesn’t belong to Test.')
+    await expect(requires).toHaveCount(0)
+    await expect(first.getByRole('link', { name: 'Open review settings for Second' })).toHaveAttribute('href', new RegExp(`^/team/TST2/settings/reviews\\?project=${String(project)}`))
   })
 
   test('who checks an agent’s work: a change that crosses one of another window is asked about, and nothing is written over', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/team/TST/settings/proof', mayComplain: true })
+    const page = await openWindow({ path: '/team/TST/settings/reviews', mayComplain: true })
     const now = async () => (await team(nonlinear))?.who_checks[0]?.issues
     // This window's change is on its way when another one changes the same line.
     const send = await holdRequest(page, '"who_checks"')
@@ -1864,7 +1889,7 @@ test.describe('how they look', () => {
 
     test(`the settings of a team: ${name}`, async ({ nonlinear, openWindow }) => {
       await file(nonlinear.call, 'Dye the wool', { labels: ['I want to see it', 'Size › Big'] })
-      for (const [path, sees] of [['', 'Issue ID prefix'], ['/statuses', 'Always shown'], ['/labels', '1 issue'], ['/proof', 'Another agent'], ['/github', 'GitHub isn’t asked here']] as const) {
+      for (const [path, sees] of [['', 'Issue ID prefix'], ['/planning', 'Use Triage'], ['/issue-fields', '1 issue'], ['/reviews', 'Another agent'], ['/github', 'GitHub is unavailable in this copy']] as const) {
         const page = await openWindow({ path: `/team/TST/settings${path}`, ...look })
         await expect(page.getByText(sees).first()).toBeVisible()
         await expectNoBarriers(page)
@@ -1955,12 +1980,13 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     const page = await openWindow({ path: '/team/TST/settings/github', size: 'least', mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/] })
     const settings = () => nonlinear.call({ window: { git_work: { team: 'TST' } } })
     await page.getByRole('link', { name: 'Merging' }).click()
-    await page.getByRole('radio', { name: /That agent, after my yes/ }).press('Space')
+    await page.getByRole('radio', { name: /That agent, after I approve/ }).press('Space')
     await expect.poll(async () => (await settings()).rules.who).toBe('after_yes')
-    await page.getByRole('button', { name: /More options.*When issues move/ }).click()
-    await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
-    await expect.poll(async () => (await settings()).rules.on_pull.draft).toBe('progress')
     // The choices rest while the one before is being saved.
+    await expect(async () => {
+      await page.getByRole('radiogroup', { name: 'In draft' }).getByRole('radio', { name: 'In progress' }).press('Space')
+      await expect.poll(async () => (await settings()).rules.on_pull.draft, { timeout: 2_000 }).toBe('progress')
+    }).toPass()
     await expect(async () => {
       await page.getByRole('radio', { name: 'Until they finish' }).press('Space')
       await expect.poll(async () => (await settings()).rules.wait_hours, { timeout: 1000 }).toBeNull()
@@ -1986,7 +2012,6 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await page.getByRole('link', { name: 'Settings for a/b' }).click()
     await page.getByRole('radio', { name: 'Also the title' }).press('Space')
     await expect.poll(async () => (await settings()).repos[0]?.public_title).toBe(true)
-    await page.getByRole('button', { name: /More options.*Names to ignore/ }).click()
     const names = page.getByRole('textbox', { name: 'Files to skip in overlap warnings' })
     await names.fill('one.lock')
     const was = (await settings()).repos[0]
@@ -1997,7 +2022,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
     await expect(names).toHaveValue('one.lock')
     await page.getByRole('button', { name: 'Replace saved names' }).press('Space')
     await expect.poll(async () => (await settings()).repos[0]?.lock_files).toEqual(['one.lock'])
-    await expect(page.getByRole('textbox', { name: 'Files and folders tools can make again' })).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Files and folders your tools can recreate' })).toBeFocused()
     // The test copy has no local checkout or live check results.
     const place = { branch: 'tst-1', folder: '/test/tst-1', private: false, started: false }
     await page.route('**/v1/call', async (route) => {
@@ -2072,7 +2097,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
 })
 
 test('Worktrees separates missing information from local work and shows every reason', { tag: '@clock' }, async ({ openWindow }) => {
-  const page = await openWindow({ path: '/crew/worktrees', size: 'least', colorScheme: 'dark', mayComplain: true })
+  const page = await openWindow({ path: '/worktrees', size: 'least', colorScheme: 'dark', mayComplain: true })
   await expect(page.getByRole('heading', { name: 'No worktrees to check' })).toBeVisible()
   await page.clock.install()
   const valid_until = await page.evaluate(() => Date.now() + 300_000)
@@ -2089,17 +2114,17 @@ test('Worktrees separates missing information from local work and shows every re
     await route.fulfill({ response, json: { ...await response.json() as object, ok } })
   })
   await page.reload()
-  await page.getByRole('button', { name: 'Check again' }).press('Space')
-  await expect(page.getByRole('list', { name: 'Can go' })).toContainText('1.2 MB')
-  const stays = page.getByRole('list', { name: 'Stays' })
+  await page.getByRole('button', { name: 'Refresh' }).press('Space')
+  await expect(page.getByRole('list', { name: 'Can be removed' })).toContainText('1.2 MB')
+  const stays = page.getByRole('list', { name: 'Keep' })
   await expect(stays).toContainText('first.txt')
   await expect(stays).toContainText('second.txt')
   await expect(stays).not.toContainText('file-10')
   await stays.getByRole('button', { name: 'Show 1 more' }).press('Space')
   await expect(stays).toContainText('file-10')
-  await expect(page.getByRole('list', { name: 'Can’t tell' })).toContainText('This folder didn’t answer.')
+  await expect(page.getByRole('list', { name: 'Couldn’t verify' })).toContainText('This folder didn’t answer.')
   await expectWellMade(page)
   await page.clock.fastForward(360_000)
-  await expect(page.getByRole('list', { name: 'Can go' })).toHaveCount(0)
-  await expect(page.getByRole('list', { name: 'Can’t tell' })).toContainText('over five minutes old')
+  await expect(page.getByRole('list', { name: 'Can be removed' })).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Couldn’t verify' })).toContainText('more than five minutes old')
 })

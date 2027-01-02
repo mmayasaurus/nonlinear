@@ -14,7 +14,8 @@ import type { CrewView } from '../../wire/CrewView.ts'
 import { isWritingAnAccount } from './account-add.tsx'
 import { accountDraft } from './account-draft.ts'
 import { companyOf, stateOf } from './account-state.tsx'
-import { Settings, SettingsLine } from '../../parts/settings.tsx'
+import { SettingsLine } from '../../parts/settings.tsx'
+import { Section } from '../settings/section.tsx'
 import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
@@ -51,12 +52,14 @@ export interface AccountsPageProps {
   onRemove?: ((account: AccountView) => void) | undefined
   /** Optional API keys section rendered below the plan accounts in the same scrollable column. */
   keys?: ReactNode
+  /** "Activity from each program", below that. */
+  activity?: ReactNode
   off?: string | undefined
 }
 
 /** The accounts that the agents run on. The owner signs in with each program itself. */
 export function AccountsPage({
-  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, onRename, onRemove, keys, off,
+  accounts, crew, signingIn = [], writing, askedAt, isLoading = false, isAsking = false, onAdd, onSignIn, onNeverMind, onAskAgain, onRename, onRemove, keys, activity, off,
 }: AccountsPageProps) {
   const plansEmpty = (
     <div className="crew-empty">
@@ -79,63 +82,36 @@ export function AccountsPage({
         ? <Button data-setting="add-account" icon="write" onPress={onAdd} off={offToWrite(off)} label="Resume account setup">Resume draft</Button>
         : <Button data-setting="add-account" icon="plus" onPress={onAdd} off={offToWrite(off)}>Add an account</Button>}
     >
-      {keys === undefined ? (
-        accounts.length === 0 ? plansEmpty : (
-          <Settings
-            label="AI accounts"
-            place="accounts"
-            intro="Your agents use these accounts. Sign in through each program. Nonlinear never sees your password."
-            foot={
-              <span className="settings-asked">
-                {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
-                <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
-              </span>
-            }
+      <div className="settings" data-place="accounts">
+        <div>
+          <Section
+            name="Your plans"
+            note="Your agents use these accounts. Sign in through each program. Nonlinear never sees your password."
+            bare
+            {...(accounts.length > 0 && { end: <span className="settings-asked">
+              {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
+              <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
+            </span> })}
           >
-            <AccountLines
-              accounts={accounts}
-              signingIn={signingIn}
-              off={off}
-              onSignIn={onSignIn}
-              onNeverMind={onNeverMind}
-              isAsking={isAsking}
-              onAskAgain={onAskAgain}
-              manage={{ crew, writing, onRename, onRemove }}
-            />
-          </Settings>
-        )
-      ) : (
-        <div className="settings" data-place="accounts">
-          <div>
             {accounts.length === 0 ? plansEmpty : (
-              <>
-                <p className="settings-intro">
-                  Your agents use these accounts. Sign in through each program. Nonlinear never sees your password.
-                </p>
-                <ul className="settings-list" aria-label="AI accounts">
-                  <AccountLines
-                    accounts={accounts}
-                    signingIn={signingIn}
-                    off={off}
-                    onSignIn={onSignIn}
-                    onNeverMind={onNeverMind}
-                    isAsking={isAsking}
-                    onAskAgain={onAskAgain}
-                    manage={{ crew, writing, onRename, onRemove }}
-                  />
-                </ul>
-                <div className="settings-foot">
-                  <span className="settings-asked">
-                    {askedAt === null ? 'Not checked yet.' : <span>Last checked <HeardAt at={askedAt} />.</span>}
-                    <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
-                  </span>
-                </div>
-              </>
+              <ul className="settings-list" aria-label="AI accounts">
+                <AccountLines
+                  accounts={accounts}
+                  signingIn={signingIn}
+                  off={off}
+                  onSignIn={onSignIn}
+                  onNeverMind={onNeverMind}
+                  isAsking={isAsking}
+                  onAskAgain={onAskAgain}
+                  manage={{ crew, writing, onRename, onRemove }}
+                />
+              </ul>
             )}
-            {keys}
-          </div>
+          </Section>
+          {keys}
+          {activity}
         </div>
-      )}
+      </div>
     </CrewScreen>
   )
 }

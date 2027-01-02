@@ -33,11 +33,47 @@
     }
   }
 
-  .crew-context {
-    margin-top: 18px;
-    border-top: 1px solid var(--line);
-    padding-top: 16px;
+  /* In Settings and on the page of a project it is a card: each kind of chat with its rows. */
+  :is(.crew-context, .team-page) .chat-context {
+    gap: 0;
+    max-width: none;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
 
-    summary { min-height: 24px; cursor: pointer; }
+    > h3 {
+      margin: 0;
+      padding: 9px 16px;
+      background: var(--well);
+      font-weight: 600;
+
+      &:first-child {
+        border-radius: 9px 9px 0 0;
+      }
+      &:not(:first-child) {
+        border-top: 1px solid var(--line);
+      }
+    }
+    > .context-setting {
+      min-height: 52px;
+      padding: 8px 16px;
+      border-top: 1px solid var(--line);
+
+      > span:first-child {
+        font-weight: 600;
+      }
+    }
+    > p {
+      padding: 0 16px 10px;
+    }
+  }
+
+  .crew-context summary {
+    min-height: 24px;
+    cursor: pointer;
+  }
+  .team-page .chat-context + .long-chat {
+    margin-top: 18px;
   }
 }

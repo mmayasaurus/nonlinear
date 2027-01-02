@@ -28,13 +28,14 @@ pub enum Entry {
     StopAll,
     BuiltInLook,
     Guide,
+    Settings,
     Licenses,
     LinkToNon,
 }
 
 impl Entry {
     #[cfg(test)]
-    const ALL: [Entry; 12] = [
+    const ALL: [Entry; 13] = [
         Entry::NewTab,
         Entry::CloseTab,
         Entry::CloseWindow,
@@ -45,6 +46,7 @@ impl Entry {
         Entry::StopAll,
         Entry::BuiltInLook,
         Entry::Guide,
+        Entry::Settings,
         Entry::Licenses,
         Entry::LinkToNon,
     ];
@@ -61,6 +63,7 @@ impl Entry {
             Entry::StopAll => "stop-all",
             Entry::BuiltInLook => "built-in-look",
             Entry::Guide => "guide",
+            Entry::Settings => "settings",
             Entry::Licenses => "licenses",
             Entry::LinkToNon => "link-to-non",
         }
@@ -78,6 +81,7 @@ impl Entry {
             "stop-all" => Entry::StopAll,
             "built-in-look" => Entry::BuiltInLook,
             "guide" => Entry::Guide,
+            "settings" => Entry::Settings,
             "licenses" => Entry::Licenses,
             "link-to-non" => Entry::LinkToNon,
             _ => return None,
@@ -127,6 +131,14 @@ pub fn of_the_app(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let first = SubmenuBuilder::new(app, "Nonlinear")
         .about_with_text("About Nonlinear", Some(about))
         .text(Entry::Licenses.id(), "Licenses")
+        .separator()
+        .item(&MenuItem::with_id(
+            app,
+            Entry::Settings.id(),
+            "Settings…",
+            true,
+            Some("CmdOrCtrl+,"),
+        )?)
         .separator()
         .text(Entry::LinkToNon.id(), "Link non…")
         .separator()

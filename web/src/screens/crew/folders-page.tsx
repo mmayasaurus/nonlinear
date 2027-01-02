@@ -1,26 +1,21 @@
 import type { ReactNode } from 'react'
-import { Icon } from '../../icons/icon.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Ago, When } from '../../parts/ago.tsx'
-import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import type { UnsavedOp } from '../../parts/on-its-way.ts'
 import { Refused } from '../../parts/refused.tsx'
-import { Scroller } from '../../parts/scroller.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { NameFolder } from '../../wire/NameFolder.ts'
 import type { NameFolders } from '../../wire/NameFolders.ts'
 import type { FromStore } from '../panes/store.ts'
-import { WhatIsSaved } from '../preferences/head.tsx'
 import { About } from '../said/about.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
-import { askingOnItsWay, asOneLine, folderOnItsWay, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, useFolderAnswer, useSaidElsewhere } from '../said/folders.ts'
-import { CrewScreen } from './head.tsx'
-import { crewPages } from './settings-search.ts'
+import { askingOnItsWay, asOneLine, folderOnItsWay, sayElsewhere, sayTurnedElsewhere, useFolderAnswer, useSaidElsewhere } from '../said/folders.ts'
+import { Section } from '../settings/section.tsx'
 import './folders.css'
 
 export interface FoldersPageProps extends Pick<FromStore, 'useSend'> {
@@ -35,19 +30,15 @@ export interface FoldersPageProps extends Pick<FromStore, 'useSend'> {
   isOpen: (folder: NameFolder) => boolean
   /** Where that question is, under "Waiting on you". */
   questionHref: (folder: NameFolder) => string | undefined
-  /** The page of the crew, which this one stands behind. */
-  crewHref: string
   off?: string | undefined
 }
 
-/** "Names in folders": whether the owner is asked about new folders, and what they said to each. */
-export function FoldersPage({ now, crew, isOpen, questionHref, crewHref, off, useSend, useUnsaved }: FoldersPageProps) {
+/** "Folders that name an agent", the last part of Permissions: whether the owner is asked about new
+    folders, and what they said to each. */
+export function FoldersPage({ now, crew, isOpen, questionHref, off, useSend, useUnsaved }: FoldersPageProps) {
   const lines = useNextLine()
   return (
-    <CrewScreen page="folders" behindHref={crewHref} action={<WhatIsSaved saving={savedFolders(useUnsaved())} />}>
-      <Scroller label={crewPages.folders} className="folders">
-        <div className="folders-inside">
-          <p className="folders-intro">A file can name one of your agents. You decide which folders can use that name.</p>
+    <Section name="Folders that name an agent" note="A folder can contain a file that names one of your agents. Choose whether to trust that name." bare>
           <Asking {...{ useSend, useUnsaved, off }} on={now.ask} />
           {now.folders.length === 0 ? (
             <div className="folders-none">
@@ -58,7 +49,7 @@ export function FoldersPage({ now, crew, isOpen, questionHref, crewHref, off, us
           ) : (
             <section data-setting="folders" aria-label="Folders">
               <div className="folders-head">
-                <h2>Folders</h2>
+                <h3>Folders</h3>
                 <span aria-hidden="true">Is this your agent?</span>
               </div>
               <ul className="folders-list" ref={lines}>
@@ -75,9 +66,7 @@ export function FoldersPage({ now, crew, isOpen, questionHref, crewHref, off, us
               </ul>
             </section>
           )}
-        </div>
-      </Scroller>
-    </CrewScreen>
+    </Section>
   )
 }
 
@@ -91,16 +80,16 @@ function Asking({ on, off, useSend, useUnsaved }: Sends & { on: boolean }) {
   const going = askingOnItsWay(useUnsaved())
   const elsewhere = sayTurnedElsewhere(useSaidElsewhere(on, going), on)
   const isBusy = isSaving || going !== undefined
-  const name = 'Ask once per new folder'
+  const name = 'Ask before trusting an agent name in a new folder'
   return (
     <section className="folders-ask" data-setting="ask-about-folders" aria-label={name}>
       <div className="folders-ask-line">
-        <h2>
+        <h3>
           {name}
           <About what="Why you are asked about a new folder">
             A project from someone else may include a file naming one of your agents. With this setting on, you confirm each name before it takes effect. Turn it off to accept names immediately. Previous “No” answers still apply.
           </About>
-        </h2>
+        </h3>
         <Switch
           label={name}
           isSelected={going ?? on}
@@ -170,27 +159,5 @@ function Folder({ folder, face, asks, isOpen, href, off, useSend, useUnsaved }: 
         off={off}
       />
     </li>
-  )
-}
-
-export interface FoldersCardProps {
-  /** Whether new folders are asked about. */
-  ask: boolean
-  /** How many were asked about. */
-  folders: number
-  /** How many of those questions are open. */
-  waiting: number
-  href: string
-}
-
-/** On the page of the crew: how it stands with the folders, and the way there. */
-export function FoldersCard({ ask, folders, waiting, href }: FoldersCardProps) {
-  return (
-    <section className="folders-card" aria-label={crewPages.folders}>
-      <Icon name="folder" size={19} color="acc" />
-      <h2>{crewPages.folders}</h2>
-      <p>{sayFolders({ ask, folders, waiting })}</p>
-      <Button href={href}>Manage folders…</Button>
-    </section>
   )
 }

@@ -209,7 +209,7 @@ export function AskFix({ request, onClose, askable, people, off, onNote, stale }
   </>}>
     <div className="canvas-form">
       {!problem && sent === 0 && <p><Words>{notes.length === 1 && notes[0] ? notes[0].body : `You’ll send ${String(notes.length)} notes, one at the location of each finding.`}</Words></p>}
-      {askable.length === 0 ? <p>Add an agent in Crew and accounts first.</p> : <AskWhom label="Send to" {...{ askable, people }} value={who} onChange={choose} />}
+      {askable.length === 0 ? <p>Add an agent in Crew first.</p> : <AskWhom label="Send to" {...{ askable, people }} value={who} onChange={choose} />}
       {(sent > 0 || problem) && <p role="status">{counted(sent, 'note')} sent.</p>}
       {stale && !isSending && <p role="status">The screen changed. Close this dialog and review the findings again.</p>}
       {problem && <>

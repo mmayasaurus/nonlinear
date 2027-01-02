@@ -214,8 +214,8 @@ fn the_history_says_why_a_model_change_cant_be_taken_back() {
         .unwrap();
     let expected = [
         ("mac_model.add", "adding a model"),
-        ("mac_model.away", "put away"),
-        ("mac_model.back", "brought back"),
+        ("mac_model.away", "was hidden"),
+        ("mac_model.back", "shown again"),
         ("mac_model.change", "change to a model"),
         ("mac_model.add", "new model"),
         ("mac_model.open", "open"),

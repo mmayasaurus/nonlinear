@@ -58,7 +58,7 @@ export function BeforeBigStart({ big, onStart, onUseOther, onUnload, onClose, sa
         <>
           {'warnings' in big && <Refused what="Couldn’t confirm the unload.">{unloading?.refused}</Refused>}
           <Refused what="Not started.">{saving.refused}</Refused>
-          {saving.refused === undefined && (stops !== undefined || ('warnings' in big && big.warnings.some((one) => typeof one === 'object' && 'stops' in one))) && 'Change this limit under Your own models.'}
+          {saving.refused === undefined && (stops !== undefined || ('warnings' in big && big.warnings.some((one) => typeof one === 'object' && 'stops' in one))) && 'Change this limit in Settings > Local models.'}
         </>
       }
       actions={

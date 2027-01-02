@@ -37,7 +37,7 @@ export function ByWords({ answer, settings }: { answer: Finds; settings: string 
           {({ percentage }) => <span style={{ width: `${String(percentage ?? 0)}%` }} />}
         </ProgressBar>
       )}
-      {settings && <TextLink href={settings}>Finding settings</TextLink>}
+      {settings && <TextLink href={settings}>Search settings</TextLink>}
     </div>
   )
 }

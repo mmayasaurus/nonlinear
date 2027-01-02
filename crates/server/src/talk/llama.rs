@@ -208,7 +208,7 @@ impl Started for Llama {
             .program(&model.engine)
             .ok_or("Choose llama-server on this Mac, then try again.")?;
         let ModelAt::File(file) = &model.model else {
-            return Err("Choose a local GGUF file.".into());
+            return Err("Choose a model file (.gguf) on this Mac.".into());
         };
         if std::iter::once(file)
             .chain(&model.helper)
@@ -268,7 +268,7 @@ impl Started for Llama {
         if text.contains("alloc") || text.contains("out of memory") {
             "There wasn’t enough memory. Close another model or choose a smaller one."
         } else if text.contains("gguf") || text.contains("load model") {
-            "llama.cpp couldn’t read the model. Choose a complete GGUF file."
+            "llama.cpp couldn’t read the model. Choose a complete model file (.gguf)."
         } else if text.contains("unknown argument") || text.contains("invalid argument") {
             "This llama-server doesn’t know a startup option. Check its version and settings."
         } else {
@@ -277,7 +277,7 @@ impl Started for Llama {
         .into()
     }
     fn read_script(&self, _: &str) -> Result<Script, String> {
-        Err("Choose a GGUF file for llama.cpp.".into())
+        Err("Choose a downloaded model file (.gguf) for llama.cpp.".into())
     }
 }
 

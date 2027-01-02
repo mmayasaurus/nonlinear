@@ -1330,7 +1330,7 @@ test('another plan is another question: nothing that was chosen for the last one
     await expect(page.getByRole('listbox')).toHaveCount(0)
   }
   await pick(/The internet/, 'crates.io', true)
-  await pick(/Without asking/, /^Everything Also/)
+  await pick(/Permissions/, /^Everything Also/)
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('npmjs.org')
   await page.evaluate(() => { window.lead.shown((now) => ({ ...now, seal: 'seal-2', covers: { ...now.covers, addresses: ['pypi.org'], free: 'asks_all' } })) })
   await expect(frame(page).getByRole('button', { name: /The internet/ })).toHaveText('pypi.org')
@@ -1916,7 +1916,7 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
   const yes = button(page, 'Yes, start')
 
   // On A: override Covers, unfold Done means, and send a yes (stays open because stays=1).
-  await frame(page).getByRole('button', { name: /Without asking/ }).focus()
+  await frame(page).getByRole('button', { name: /Permissions/ }).focus()
   await page.keyboard.press('Space')
   await page.getByRole('option', { name: /^Everything Also/ }).first().focus()
   await page.keyboard.press('Space')
@@ -1939,7 +1939,7 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
   await page.evaluate(() => {
     window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Claude, account 2' } : one)))
   })
-  await expect(frame(page).getByRole('button', { name: /Without asking/ })).toHaveText('Everything in its own copy')
+  await expect(frame(page).getByRole('button', { name: /Permissions/ })).toHaveText('Everything in its own copy')
   await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('Approve each merge')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(status).toHaveText('Open “Done means” first.')
@@ -1950,7 +1950,7 @@ test('reverting a displayed crew change does not bring back forgotten choices, D
   await page.evaluate(() => {
     window.lead.crew((all) => all.map((one) => (one.id === 3 ? { ...one, account: 'Codex' } : one)))
   })
-  await expect(frame(page).getByRole('button', { name: /Without asking/ })).toHaveText('Everything in its own copy')
+  await expect(frame(page).getByRole('button', { name: /Permissions/ })).toHaveText('Everything in its own copy')
   await expect(frame(page).getByRole('button', { name: /Merging/ })).toHaveText('Approve each merge')
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(status).toHaveText('Open “Done means” first.')

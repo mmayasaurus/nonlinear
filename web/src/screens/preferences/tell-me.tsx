@@ -11,7 +11,7 @@ import './preferences.css'
 export interface TellMeProps {
   isOpen: boolean
   /** What happened while nobody looked at the window. `null` if it was opened from
-      Preferences. */
+      Settings. */
   happened: Happened | null
   /** "Not now", Esc or a press beside it. The Mac isn't asked, and nothing is lost. */
   onClose: () => void
@@ -37,7 +37,7 @@ export function TellMe({ isOpen, happened, onClose, onAsk }: TellMeProps) {
       width={640}
       isOpen={isOpen}
       onClose={onClose}
-      note="Choose which notifications you get in Preferences."
+      note="Choose which notifications you get in Settings > Notifications."
       actions={
         <>
           <Button onPress={onClose}>Not now</Button>
@@ -78,7 +78,7 @@ export function TellMeOff({ isOpen, onClose, onOpenSettings }: TellMeOffProps) {
       width={640}
       isOpen={isOpen}
       onClose={onClose}
-      note="You find this in Preferences, too."
+      note="You can also change this in Settings > Notifications."
       actions={
         <>
           <Button onPress={onClose}>Leave it off</Button>

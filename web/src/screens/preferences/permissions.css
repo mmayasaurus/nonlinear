@@ -2,6 +2,8 @@
   .permission-example { padding: 10px 12px; border-radius: 8px; --ko: var(--card); background: var(--card); }
   .permissions [data-setting='by-ai'] { display: grid; gap: 12px; }
 
+  .permission-folders { margin-top: 26px; }
+
   .permission-time { display: flex; gap: 8px; align-items: start; }
   .permission-warning, .permissions .permission-warning { color: var(--prog); font-weight: 600; }
 
@@ -13,12 +15,10 @@
     > .segments { flex-wrap: wrap; }
     h2 { font-size: 17px; }
 
+    p { font-size: 13px; color: var(--mut); }
+
     .switch-field { flex: 0 1 auto; min-width: 0; }
     .switch { white-space: normal; }
-
-    p, summary span { font-size: 13px; color: var(--mut); }
-    summary { font-weight: 600; cursor: pointer; padding-block: 10px; }
-    summary span { margin-left: 8px; font-weight: 400; }
   }
 
   .permission-group {

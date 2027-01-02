@@ -371,7 +371,7 @@ fn what_was_prepared_and_never_used_can_be_taken_away() {
         .filter(|text| text.starts_with(NOT_GONE_BACK))
         .collect();
     assert_eq!(about.len(), 1, "{told:?}");
-    assert!(!about[0].contains("Preferences"), "{}", about[0]);
+    assert!(!about[0].contains("open Settings"), "{}", about[0]);
     assert!(about[0].contains("Nothing was changed"), "{}", about[0]);
 
     assert_eq!(

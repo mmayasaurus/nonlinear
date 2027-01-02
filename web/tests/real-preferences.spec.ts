@@ -127,7 +127,7 @@ test.describe('Preferences', () => {
   const saved = (page: Page) => page.locator('.prefs-saved')
 
   test('a name is a draft while it is typed, and Enter or leaving the field saves it', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     await expect(heading(page, 'General')).toBeVisible()
     await expect(saved(page)).toHaveText('Everything is saved')
     await name(page).fill('Skipper')
@@ -150,23 +150,22 @@ test.describe('Preferences', () => {
 
   test('the list at the left has only what is real, finds a setting on another page, and the way back saves a name', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/history' })
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     const list = page.getByRole('navigation', { name: 'Settings' })
-    await expect(list.getByRole('heading', { level: 2 })).toHaveText(['Preferences', 'Crew and accounts', /^On shift now/])
-    await expect(list.getByRole('group', { name: 'Preferences' }).getByRole('link')).toHaveText(['General', 'Appearance', 'Permissions', 'Chats', 'Backups', 'Finding', 'Docs'])
-    await expect(list.getByRole('group', { name: 'Crew and accounts' }).getByRole('link')).toHaveText(['Crew', 'Rules', 'AI accounts', 'Hooks', 'Tools and skills', 'Your own models', 'Chat history', 'Worktrees'])
+    await expect(list.getByRole('heading', { level: 2 })).toHaveText(['App', 'Agents', 'AI', /^On shift now/])
+    await expect(list.locator('a[data-setting-nav]')).toHaveText(['General', 'Appearance', 'Notifications', 'Search', 'Backups', 'Permissions', 'Chats and memory', 'Rules', 'Tools and skills', 'AI accounts', 'Local models'])
     const find = list.getByRole('searchbox', { name: 'Find a setting' })
     await find.fill('xyznothinghere')
     await expect(list.getByRole('status')).toHaveText('Nothing found')
-    await find.fill('command non')
-    await expect(list.getByRole('link', { name: /The non command/ })).toBeVisible()
+    await find.fill('the non command')
+    await expect(list.getByRole('link', { name: /Terminal tool/ })).toBeVisible()
     await find.press('Enter')
-    await expect(page.getByRole('group', { name: 'The non command' })).toBeFocused()
+    await expect(page.locator('[data-setting=the-command-non]')).toBeVisible()
     await find.fill('madder')
     await find.press('Enter')
     await expect(heading(page, 'Appearance')).toBeVisible()
     await expect(page.getByRole('radio', { name: 'Fleece' })).toBeFocused()
-    await expect(page).toHaveTitle('Preferences: Appearance')
+    await expect(page).toHaveTitle('Settings: Appearance')
     await list.getByRole('link', { name: 'General' }).click()
     await name(page).pressSequentially('Skipper')
     // Back to where one was before the settings, past every page of them.
@@ -177,13 +176,13 @@ test.describe('Preferences', () => {
   })
 
   test('a name that is half typed is still there after a reload, and saves from there', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ mayComplain: true, path: '/preferences' })
+    const page = await openWindow({ mayComplain: true, path: '/settings' })
     await name(page).pressSequentially('Skippe')
     await expect.poll(async () => (await nonlinear.call({ window: 'drafts' })).map(({ value }) => value)).toEqual([{ from: '', text: 'Skippe' }])
     await page.reload()
     await expect(name(page)).toHaveValue('Skippe')
     await expect(saved(page)).toHaveText('Your name isn’t saved yet')
-    // Another page of Preferences says it too. Nobody typed here since the reload, so going there
+    // Another page of Settings says it too. Nobody typed here since the reload, so going there
     // saves nothing.
     await page.getByRole('link', { name: 'Appearance' }).click()
     await expect(heading(page, 'Appearance')).toBeVisible()
@@ -200,7 +199,7 @@ test.describe('Preferences', () => {
 
   test('leaving the field and the page skips what another window wrote on, and Enter saves it', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/trash' })
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     // The new page takes the focus first. What is typed into a field before that goes nowhere.
     await expect(page.locator('main')).toBeFocused()
     await name(page).fill('Here')
@@ -214,14 +213,14 @@ test.describe('Preferences', () => {
     await aMoment(page)
     await owner(nonlinear).toBe(null)
     await aimAnew(page)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(name(page)).toHaveValue('Here and there')
     await name(page).press('Enter')
     await owner(nonlinear).toBe('Here and there')
   })
 
   test('two presses of Enter are one call, and what is typed on meanwhile stays', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     const answers = await hold(page, 'call_owner')
     await name(page).fill('Skipper')
     await name(page).press('Enter')
@@ -240,7 +239,7 @@ test.describe('Preferences', () => {
   })
 
   test('a second name goes after the first one, also if the page is left before the first answer', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     const first = await holdFirst(page, 'call_owner')
     const sent: (string | null)[] = []
     await page.route('**/v1/call', (route) => {
@@ -273,7 +272,7 @@ test.describe('Preferences', () => {
   })
 
   test('typed on after the second Enter: only what Enter was pressed for is sent', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     const first = await holdFirst(page, 'call_owner')
     await name(page).fill('Skipper')
     await name(page).press('Enter')
@@ -295,7 +294,7 @@ test.describe('Preferences', () => {
 
   test('a step back while a name is typed saves it, as leaving the field does', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/trash' })
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await name(page).pressSequentially('Skipper')
     await page.goBack()
     await expect(heading(page, 'Trash')).toBeVisible()
@@ -304,7 +303,7 @@ test.describe('Preferences', () => {
   })
 
   test('a name that was changed elsewhere meanwhile is asked about, and never written over unseen', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     const ask = page.getByRole('alertdialog', { name: 'Your name has changed' })
     await name(page).pressSequentially('Skipper')
     await nonlinear.call({ owner: { call_owner: { name: 'Captain' } } })
@@ -343,14 +342,14 @@ test.describe('Preferences', () => {
   })
 
   test('Undo shows the name put away without replacing a newer draft from another window', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     await name(page).fill('Earlier')
     await nonlinear.call({ owner: { call_owner: { name: 'Kept' } } })
     await name(page).press('Enter')
     await page.getByRole('button', { name: 'Keep Kept' }).click()
     await expect(name(page)).toHaveValue('Kept')
     await expect.poll(() => nonlinear.call({ window: 'drafts' })).toEqual([])
-    const other = await openWindow({ path: '/preferences' })
+    const other = await openWindow({ path: '/settings' })
     await name(other).fill('Later')
     await expect(name(page)).toHaveValue('Later')
     await page.locator('.toast').getByRole('button', { name: 'Undo' }).click()
@@ -362,7 +361,7 @@ test.describe('Preferences', () => {
 
   test('a step back while the name was changed elsewhere: the question comes on the page that is shown then', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/trash', mayComplain: true })
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await name(page).pressSequentially('Skipper')
     await nonlinear.call({ owner: { call_owner: { name: 'Captain' } } })
     await aMoment(page)
@@ -379,7 +378,7 @@ test.describe('Preferences', () => {
   })
 
   test('a name that is changed elsewhere in the moment in which this one is saved is asked about too', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     // It waits before it reaches the server, and the other one is there first.
     const first = await holdFirst(page, 'call_owner', { reaches: false })
     await name(page).pressSequentially('Skipper')
@@ -396,7 +395,7 @@ test.describe('Preferences', () => {
   })
 
   test('a name that an agent has is refused beside the field, and the no goes with the next letter', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     const no = page.getByText(/It wasn’t saved\. The name "agent-a" is already used/)
     await name(page).fill('agent-a')
     await name(page).press('Enter')
@@ -417,7 +416,7 @@ test.describe('Preferences', () => {
   })
 
   test('a no that comes after the page was left is said at the edge', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     const answers = await hold(page, 'call_owner')
     await name(page).fill('agent-a')
     await name(page).press('Enter')
@@ -436,17 +435,16 @@ test.describe('Preferences', () => {
   })
 
   test('two windows show the same name and the same look', async ({ nonlinear, openWindow }) => {
-    const [one, other] = [await openWindow({ path: '/preferences/look' }), await openWindow({ path: '/preferences', mayComplain: true })]
+    const [one, other] = [await openWindow({ path: '/settings/appearance' }), await openWindow({ path: '/settings', mayComplain: true })]
     await one.getByRole('radio', { name: 'Madder' }).press('Space')
     await expect(one.locator('html')).toHaveAttribute('data-theme', 'madder-light')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-light')
     await expect.poll(async () => (await lookOn(nonlinear.call)).theme).toBe('madder')
     await one.getByRole('radio', { name: 'Dark', exact: true }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-theme', 'madder-dark')
-    await one.getByRole('radio', { name: 'Fonts' }).press('Space')
-    await one.getByRole('option', { name: 'Lexend' }).click()
+    await one.getByRole('button', { name: /^Font for the whole app/ }).press('Enter')
+    await one.getByRole('option', { name: 'Lexend' }).press('Enter')
     await expect(other.locator('html')).toHaveAttribute('data-font', 'lexend')
-    await one.getByRole('radio', { name: 'Icons and rows' }).press('Space')
     await one.getByRole('radio', { name: 'Compact' }).press('Space')
     await expect(other.locator('html')).toHaveAttribute('data-rows', 'compact')
     await expect.poll(async () => (await lookOn(nonlinear.call)).rows).toBe('compact')
@@ -461,31 +459,22 @@ test.describe('Preferences', () => {
 
   test('which notices the Mac shows is kept, and a no of the Mac leads to its settings', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ window: { set_pref: { key: 'mac_notices.update_drafted', value: true } } })
-    const page = await openWindow({ mayComplain: true, path: '/preferences' })
+    const page = await openWindow({ mayComplain: true, path: '/settings/notifications' })
     let says = 'unasked'
     await macSays(page, 'mac_shows', () => says)
     await macSays(page, 'ask_for_notices', () => says)
     await page.reload()
-    const drafts = page.getByRole('switch', { name: 'Project update drafts and edits' })
-    await drafts.press('Space')
-    await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
-    await expect(drafts).toBeFocused()
-    await drafts.press('Tab')
-    await expect(page.getByRole('button', { name: 'About Project update drafts and edits' })).toBeFocused()
-    await page.keyboard.press('Tab')
+    const issues = page.getByRole('region', { name: 'Issues and projects' })
+    const drafts = issues.getByRole('switch', { name: 'Project update drafts and edits' })
     await expect(drafts).toHaveCount(0)
-    const options = page.getByRole('group', { name: 'Mac notifications' }).getByRole('switch')
-    await page.locator('.long-list').filter({ has: options }).getByRole('button', { name: /^Show [0-9]+ more$/ }).click()
-    await expect(drafts).toBeVisible()
-    await drafts.press('Space')
-    await pref(nonlinear, 'mac_notices.update_drafted').toBe(true)
-    await expect(options.nth(5)).toHaveAccessibleName('Project update drafts and edits')
+    await issues.getByRole('button', { name: /^More options/ }).press('Enter')
     await drafts.press('Space')
     await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
     await expect(drafts).toBeFocused()
-    await expect(options.nth(5)).toHaveAccessibleName('Project update drafts and edits')
-    await options.first().focus()
-    await expect(options.nth(5)).not.toHaveAccessibleName('Project update drafts and edits')
+    // What it means stands at the name, before the switch.
+    await drafts.press('Shift+Tab')
+    await expect(page.getByRole('button', { name: 'About Project update drafts and edits' })).toBeFocused()
+    await expect(issues.getByText('Off for this group')).toBeVisible()
     const finished = page.getByRole('switch', { name: 'Issue completed' })
     await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
     await expect(finished).not.toBeChecked()
@@ -495,7 +484,7 @@ test.describe('Preferences', () => {
     await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await pref(nonlinear, 'mac_notices.stuck').toBe(false)
 
-    await expect(page.getByText('Notifications aren’t enabled yet.')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Notifications aren’t enabled yet' })).toBeVisible()
     await page.getByRole('button', { name: 'Request permission…' }).click()
     const ask = page.getByRole('dialog', { name: 'Get a notification on this Mac when an agent needs you?' })
     says = 'off'
@@ -503,15 +492,15 @@ test.describe('Preferences', () => {
     const off = page.getByRole('dialog', { name: 'Notifications are off' })
     await expect(off).toBeVisible()
     await expect(ask).toHaveCount(0)
-    await expect(page.getByText('Notifications are off.', { exact: true })).toBeAttached()
+    await expect(page.getByRole('heading', { name: 'Notifications are off', level: 3, includeHidden: true })).toBeAttached()
     // Somebody turns the switch on in the Mac's settings. The app says so.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('nonlinear:notices', { detail: 'allowed' })))
     await expect(off).toHaveCount(0)
     await expect(page.locator('.toast')).toContainText('Notifications are on.')
-    await expect(page.getByText('Notifications are off.', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Notifications are off', level: 3 })).toHaveCount(0)
   })
 
-  test('a missed answer about notices is tried again without leaving Preferences', async ({ openWindow }) => {
+  test('a missed answer about notices is tried again without leaving Settings', async ({ openWindow }) => {
     const page = await openWindow({ path: '/trash', mayComplain: true })
     await macSays(page, 'mac_shows', () => 'off')
     let asked = 0
@@ -519,14 +508,15 @@ test.describe('Preferences', () => {
       if (inside(route).name !== 'mac_shows' || ++asked > 1) return route.fallback()
       return route.fulfill({ ...refusal('The Mac didn’t answer. Try again in a moment.'), status: 502 })
     })
-    await page.getByRole('link', { name: 'Preferences' }).click()
-    await expect(page.getByText('Notifications are off.', { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
+    await page.getByRole('link', { name: 'Notifications', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Notifications are off', level: 3 })).toBeVisible()
     expect(asked).toBe(2)
     await expect(page.locator('.toast')).toHaveCount(0)
   })
 
   test('two windows, a notice in each: neither choice takes the other one back', async ({ nonlinear, openWindow }) => {
-    const [one, other] = [await openWindow({ path: '/preferences' }), await openWindow({ path: '/preferences' })]
+    const [one, other] = [await openWindow({ path: '/settings/notifications' }), await openWindow({ path: '/settings/notifications' })]
     const first = await holdFirst(one, 'set_pref', { reaches: false })
     await one.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await expect.poll(first.asked).toBe(1)
@@ -549,7 +539,7 @@ test.describe('Preferences', () => {
     const first = await holdFirst(page, 'put_back')
     await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect.poll(first.asked).toBe(1)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(heading(page, 'General')).toBeVisible()
     await expect(saved(page)).toHaveText('')
     first.go('answer')
@@ -557,8 +547,8 @@ test.describe('Preferences', () => {
   })
 
   test('starting at login says when it is on its way, and the Mac is asked again after a no and when the window comes back', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true, causes: [/^failed: /, /blocked/] })
-    const login = page.getByRole('switch', { name: 'When you log in to this Mac' })
+    const page = await openWindow({ path: '/settings', mayComplain: true, causes: [/^failed: /, /blocked/] })
+    const login = page.getByRole('switch', { name: 'Open at login' })
     let on = false
     await macSays(page, 'at_login', () => on)
     let cut = () => {}
@@ -587,8 +577,8 @@ test.describe('Preferences', () => {
   })
 
   test('whether it starts at login is what the Mac says, and a no leaves the switch as it was', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
-    const login = page.getByRole('switch', { name: 'When you log in to this Mac' })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
+    const login = page.getByRole('switch', { name: 'Open at login' })
     let [on, isRefusing] = [false, false]
     await page.route('**/v1/call', async (route) => {
       const { op } = route.request().postDataJSON() as Call
@@ -611,7 +601,7 @@ test.describe('Preferences', () => {
   })
 
   test('while Nonlinear is away nothing can be changed, the name is kept, and it goes on by itself', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences/look', mayComplain: true })
+    const page = await openWindow({ path: '/settings/appearance', mayComplain: true })
     await expect(heading(page, 'Appearance')).toBeVisible()
     await nonlinear.stop()
     await expect(page.getByRole('status', { name: 'Nonlinear isn’t responding' })).toBeVisible()
@@ -624,7 +614,7 @@ test.describe('Preferences', () => {
   })
 
   test('“Saving…” is said only while something is being saved, and not while Nonlinear doesn’t answer', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true, causes: [/^failed: /, /blocked/] })
+    const page = await openWindow({ path: '/settings/notifications', mayComplain: true, causes: [/^failed: /, /blocked/] })
     const first = await holdFirst(page, 'set_pref', { reaches: false })
     await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
     await expect.poll(first.asked).toBe(1)
@@ -644,7 +634,7 @@ test.describe('Preferences', () => {
   })
 
   test('a name that gets no answer for long isn’t said to be on its way any more, and a second Enter asks nobody', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     const answers = await hold(page, 'call_owner')
     await name(page).fill('Skipper')
     await name(page).press('Enter')
@@ -661,7 +651,7 @@ test.describe('Preferences', () => {
   })
 
   test('the first name, typed once more while another one is on its way after it, stays', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     const answers = await hold(page, 'call_owner')
     for (const one of ['Skipper', 'Captain']) {
       await name(page).fill(one)
@@ -681,7 +671,7 @@ test.describe('Preferences', () => {
   })
 
   test('while Nonlinear is away no key and no way out of the page sends a name or throws it away', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     await name(page).pressSequentially('Skipper')
     await nonlinear.stop()
     await expect(away(page)).toBeVisible()
@@ -704,7 +694,7 @@ test.describe('Preferences', () => {
   })
 
   test('a server that goes in the middle of saving a name saves it when it is back', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     await name(page).fill('Skipper')
     await nonlinear.kill()
     await name(page).press('Enter')
@@ -718,11 +708,12 @@ test.describe('Preferences', () => {
   })
 
   test('what the server refuses is said', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/preferences/look', mayComplain: true })
+    const page = await openWindow({ path: '/settings/appearance', mayComplain: true })
     await expectRefusalIsSaid(page, () => page.getByRole('radio', { name: 'Madder' }).press('Space'))
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')
-    await page.getByRole('link', { name: 'General' }).click()
+    await page.getByRole('link', { name: 'Notifications', exact: true }).click()
     await expectRefusalIsSaid(page, () => page.getByRole('switch', { name: 'Issue completed' }).press('Space'))
+    await page.getByRole('link', { name: 'General' }).click()
     await expectRefusalIsSaid(page, async () => {
       await name(page).fill('Skipper')
       await name(page).press('Enter')
@@ -731,12 +722,12 @@ test.describe('Preferences', () => {
 
   for (const { name: called, ...look } of looks) {
     test(`it is well made: ${called}`, async ({ nonlinear, openWindow }, testInfo) => {
-      for (const [at, title] of [['/preferences/look', 'Appearance'], ['/preferences', 'General']] as const) {
+      for (const [at, title] of [['/settings/appearance', 'Appearance'], ['/settings', 'General']] as const) {
         const page = await openWindow({ path: at, mayComplain: true, ...look })
         await expect(heading(page, title)).toBeVisible()
         await expectWellMade(page)
         await picture(page, testInfo.outputPath(`${at.replaceAll('/', '-')}.png`))
-        if (at !== '/preferences') continue
+        if (at !== '/settings') continue
         await name(page).pressSequentially('Skipper')
         await nonlinear.call({ owner: { call_owner: { name: 'Captain' } } })
         await aMoment(page)
@@ -1273,7 +1264,7 @@ test.describe('the history', () => {
     await expect(lines(page)).toHaveCount(100)
     await page.getByRole('button', { name: 'Show earlier activity' }).click()
     await expect(lines(page)).toHaveCount(200)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(heading(page, 'General')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(heading(page, 'History')).toBeVisible()
@@ -1454,7 +1445,7 @@ test.describe('the trash', () => {
     const first = await holdFirst(page, 'put_back', { reaches: false })
     await page.getByRole('button', { name: `Restore ${one}, Dye the wool` }).press('Enter')
     await expect.poll(first.asked).toBe(1)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(heading(page, 'General')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(heading(page, 'Trash')).toBeVisible()
@@ -1498,7 +1489,7 @@ test.describe('the trash', () => {
     const clock = (what: 'goesOn' | 'stops' | 'goes', ms = 0) => page.evaluate(([name, by]) => { (window as unknown as Record<string, (ms: number) => void>)[name]?.(by) }, [what, ms] as const)
     // Long enough to read it.
     await clock('goesOn', 2_000)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(heading(page, 'General')).toBeVisible()
     await aMoment(page)
     await expect(page.locator('.toast, .not-saved-bar')).toHaveCount(0)
@@ -1513,7 +1504,7 @@ test.describe('the trash', () => {
     await clock('goes')
     await clock('stops')
     await aimAnew(page)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(page.locator('.toast')).toContainText('It is too late for that.')
     await clock('goes')
   })
@@ -1521,7 +1512,7 @@ test.describe('the trash', () => {
   test('one press on its entry leads there, the settings lead back to it, and by keyboard it is the one before Preferences', async ({ openWindow }) => {
     const page = await openWindow({ path: '/history' })
     const side = page.getByRole('navigation', { name: 'Main' })
-    const [entry, preferences] = [side.getByRole('link', { name: 'Trash', exact: true }), side.getByRole('link', { name: 'Preferences', exact: true })]
+    const [entry, preferences] = [side.getByRole('link', { name: 'Trash', exact: true }), side.getByRole('link', { name: 'Settings', exact: true })]
     await expect(heading(page, 'History')).toBeVisible()
     await expect(entry).not.toHaveAttribute('aria-current')
     await entry.click()
@@ -1534,7 +1525,7 @@ test.describe('the trash', () => {
     await page.getByRole('button', { name: 'Back to app' }).click()
     await expect(heading(page, 'Trash')).toBeVisible()
     await expect(entry).toHaveAttribute('aria-current', 'page')
-    await expect(side.getByRole('link').last()).toHaveText('Preferences')
+    await expect(side.getByRole('link').last()).toHaveText('Settings')
     await entry.focus()
     await page.keyboard.press('Tab')
     await expect(preferences).toBeFocused()
@@ -1905,7 +1896,7 @@ test.describe('the trash', () => {
   })
 
   test('why files may stay longer is said, in the server’s words', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     await expect(heading(page, 'General')).toBeVisible()
     const long = `${'w'.repeat(180)}.txt`
     await page.route('**/v1/call', async (route) => {
@@ -1928,7 +1919,7 @@ test.describe('the trash', () => {
     const back = await holdFirst(page, 'put_back', { reaches: false })
     await page.getByRole('button', { name: /^Restore/ }).press('Enter')
     await expect.poll(back.asked).toBe(1)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     await expect(heading(page, 'General')).toBeVisible()
     // What nobody looks at is forgotten once something else happens. So the page loads anew.
     const list = await slowFrom(page, 'trash')
@@ -2012,7 +2003,7 @@ test.describe('the trash', () => {
     })
     await back.press('Enter')
     await expect.poll(() => asked).toBe(1)
-    await page.getByRole('link', { name: 'Preferences' }).click()
+    await page.getByRole('link', { name: 'Settings', exact: true }).click()
     letGo()
     await expect(page.getByText('It is too late for that.')).toBeVisible()
   })
@@ -2027,7 +2018,7 @@ test.describe('the trash', () => {
       await box.evaluate((one) => { one.scrollTo(0, 400) })
       await expect.poll(() => box.evaluate((one) => one.scrollTop)).toBe(400)
       await page.waitForTimeout(200)
-      await page.getByRole('link', { name: 'Preferences' }).click()
+      await page.getByRole('link', { name: 'Settings', exact: true }).click()
       await expect(heading(page, 'General')).toBeVisible()
       await page.keyboard.press('Meta+[')
       await expect(heading(page, 'Trash')).toBeVisible()
@@ -2245,8 +2236,8 @@ test.describe('the first start', () => {
     const next = await openWindow()
     await expect(next.getByRole('navigation', { name: 'Main' })).toBeVisible()
     expect(path(next)).not.toBe('/welcome')
-    const general = await openWindow({ path: '/preferences' })
-    const left = general.getByRole('region', { name: 'Left for later' })
+    const general = await openWindow({ path: '/settings' })
+    const left = general.getByRole('region', { name: 'Finish setting up' })
     await expect(left.getByRole('link', { name: 'Set up your first team' })).toHaveAttribute('href', '/teams/new')
     await expect(left.getByText('Your AI accounts')).toBeVisible()
     await pref(nonlinear, 'welcome.later.accounts').toBe(true)
@@ -2257,9 +2248,9 @@ test.describe('the first start', () => {
     await pref(nonlinear, 'welcome.later.backup').toBe(false)
     await nonlinear.call({ owner: { put_back: [{ kind: 'team', id: 'TST' }] } })
     await expect(left.getByText('Your first team')).toHaveCount(0)
-    const again = await openWindow({ path: '/preferences' })
+    const again = await openWindow({ path: '/settings' })
     await expect(heading(again, 'General')).toBeVisible()
-    await expect(again.getByRole('region', { name: 'Left for later' }).getByText('Second backup folder')).toHaveCount(0)
+    await expect(again.getByRole('region', { name: 'Finish setting up' }).getByText('Second backup folder')).toHaveCount(0)
   })
 
   test('what was left for later says so, and has no green tick', async ({ nonlinear, openWindow }) => {
@@ -2431,7 +2422,7 @@ test.describe('the first start', () => {
   test('no program to choose from is said, and not that they are still looked for', async ({ nonlinear, openWindow }) => {
     await fresh(nonlinear)
     await at(nonlinear, 'agent')
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     await page.route('**/v1/call', async (route) => {
       if (inside(route).name !== 'accounts') return route.fallback()
       const response = await route.fetch()
@@ -2449,7 +2440,7 @@ test.describe('the first start', () => {
     await fresh(nonlinear)
     await at(nonlinear, 'agent')
     await nonlinear.call({ window: { set_pref: { key: 'welcome.later.accounts', value: true } } })
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     let count = 0
     const why = 'Nonlinear can’t check the key of your plan.'
     await page.route('**/v1/call', async (route) => {
@@ -2552,7 +2543,7 @@ test.describe('the first start', () => {
     nonlinear.program('claude', plan)
     await fresh(nonlinear)
     await at(nonlinear, 'agent')
-    const page = await openWindow({ path: '/preferences', mayComplain: true })
+    const page = await openWindow({ path: '/settings', mayComplain: true })
     const first = await holdFirst(page, 'accounts')
     const to = (address: string) => page.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), address)
     await expect(heading(page, 'General')).toBeVisible()
@@ -2562,7 +2553,7 @@ test.describe('the first start', () => {
     first.go('answer')
     await expect(program).toContainText('Claude')
     await expect(program).not.toContainText('Looking for')
-    const other = await openWindow({ path: '/preferences', mayComplain: true })
+    const other = await openWindow({ path: '/settings', mayComplain: true })
     await other.route('**/v1/call', (route) => (inside(route).name === 'accounts' ? route.fulfill(refusal('The programs can’t be read.')) : route.fallback()))
     await expect(heading(other, 'General')).toBeVisible()
     await other.evaluate((detail) => window.dispatchEvent(new CustomEvent('nonlinear:go', { cancelable: true, detail })), '/welcome')
@@ -2716,11 +2707,12 @@ test('in a backup that is looked into, everything can be read and nothing change
   await to('/trash')
   await says(page.getByRole('main').getByRole('button', { name: `Restore ${thrown}, Card the fleece`, exact: true }))
   await says(page.getByRole('button', { name: 'Empty Trash' }))
-  await to('/preferences')
+  await to('/settings')
   await expect(page.getByRole('textbox', { name: 'Your name' })).toHaveAttribute('aria-describedby', /.+/)
+  await to('/settings/notifications')
   await page.getByRole('switch', { name: 'Agent stuck' }).press('Space')
   await expect(page.getByRole('switch', { name: 'Agent stuck' })).toBeChecked()
-  await to('/preferences/look')
+  await to('/settings/appearance')
   await page.getByRole('radio', { name: 'Madder' }).press('Space')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'fleece-light')
   expect(changes.filter((name) => name !== 'at_login')).toEqual([])

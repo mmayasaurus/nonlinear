@@ -1,6 +1,7 @@
 import { flagKinds, flagName, type FlagKind } from '../icons/marks.tsx'
 import { capsFor, type Does } from '../keys.ts'
 import { screens } from '../screens/all.ts'
+import { settingById, settingHref } from '../screens/settings/table.ts'
 import { addressOf, isBuilt, nameOf, type At } from '../screens/shell/screen.ts'
 import { about } from '../words/about.ts'
 import { articleById } from './articles.ts'
@@ -16,8 +17,11 @@ export interface Named {
   flag?: FlagKind
 }
 
-// Stage 13 supplies the table of settings and the old names that lead to them.
-const setting: (id: string, at: Here) => Named | undefined = () => undefined
+/** A setting by its name for the window, see ../screens/settings/table.ts. A press goes to it. */
+function setting(id: string): Named | undefined {
+  const its = settingById(id)
+  return its && { words: its.name, href: settingHref(id) }
+}
 
 function screen(address: string, at: Here): Named | undefined {
   for (const line of screens) {
@@ -47,7 +51,7 @@ export function named(form: Form, at: Here): Named | undefined {
     const caps = capsFor(form.key as Does)
     return caps.length ? { words: caps.join(' '), caps } : undefined
   }
-  if ('setting' in form) return setting(form.setting, at)
+  if ('setting' in form) return setting(form.setting)
   if ('screen' in form) return screen(form.screen, at)
   if ('flag' in form) {
     const flag = flagKinds.find((kind) => kind === form.flag)

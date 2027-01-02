@@ -95,7 +95,7 @@ export function Finding() {
           foot={
             <>
               Whoever isn’t on shift can’t be given anything. New ones are made in{' '}
-              <TextLink href="#crew">Crew and accounts</TextLink>.
+              <TextLink href="#crew">Crew</TextLink>.
             </>
           }
         />

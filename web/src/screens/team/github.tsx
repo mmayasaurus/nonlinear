@@ -45,7 +45,7 @@ const isSame = (one: string, other: string) => one.toLowerCase() === other.toLow
 export function TeamGitHub(props: TeamGitHubProps) {
   const { team, now, isChoosing, onChoosing, onSignIn, isSigningIn = false, onLookAgain, onRepos, off, settingHref } = props
   const list = useNextLine()
-  if (!now) return <p className="team-looking" role="status">Checking GitHub…</p>
+  if (!now) return <p className="team-looking" role="status" aria-busy="true">Checking GitHub…</p>
   if (now.gh === 'not_there') {
     return (
       <div className="team-quiet">
@@ -88,12 +88,12 @@ export function TeamGitHub(props: TeamGitHubProps) {
         intro={gh !== 'off' && <>{team.repos.length > 0 && counted(team.repos.length, 'repository', 'repositories') + '. '}Nonlinear normally checks these repositories once a minute. A pull request that finishes an issue can move it to In review. Merging into the default branch can move it to Done or Needs a check.</>}
         foot={`An issue is found by its ID, such as ${team.prefix}-21: in the name of the branch, in the title, or after “Fixes” in the text.`}
       >
-        {gh === 'off' && <SettingsLine name="GitHub isn’t asked here" state="This copy of Nonlinear asks GitHub nothing." />}
+        {gh === 'off' && <SettingsLine name="GitHub is unavailable in this copy" state="This copy of Nonlinear doesn’t connect to GitHub." />}
         {typeof gh === 'object' && 'away' in gh && <SettingsLine name="GitHub isn’t responding" tone="prog" state={<>Not since <When at={gh.away.since} form="at" />. It is tried again by itself.</>} />}
         {typeof gh === 'object' && 'waits' in gh && <SettingsLine name="GitHub paused requests" tone="prog" state={<>It answers again <When at={gh.waits.until} form="at" />. Nothing is lost.</>} />}
         {now.allowance && <Allowance budget={now.allowance} />}
         {settingHref && (
-          <SettingsLine name="Merging" state="Who may merge, how, and what counts if there are no checks."
+          <SettingsLine name="Merging" setting="team-merging" state="Choose who can merge, how changes are merged, and what happens if there are no checks."
             action={<Button href={settingHref('merging')}>Merging</Button>} />
         )}
         <PageRows rows={team.repos} root=".settings">{(name) => (
@@ -107,8 +107,8 @@ export function TeamGitHub(props: TeamGitHubProps) {
             onUnlink={() => { onRepos(team.repos.filter((one) => one !== name)) }}
           />
         )}</PageRows>
-        <li className="team-list-more">
-          <Button look="quiet" size="medium" icon="plus" off={off ?? (gh === 'off' ? 'This copy of Nonlinear asks GitHub nothing' : undefined)} onPress={() => { onChoosing(true) }}>Add a repository</Button>
+        <li className="team-list-more" data-setting="team-repositories">
+          <Button look="quiet" size="medium" icon="plus" off={off ?? (gh === 'off' ? 'This copy of Nonlinear doesn’t connect to GitHub' : undefined)} onPress={() => { onChoosing(true) }}>Add a repository</Button>
         </li>
       </Settings>
       {isChoosing && <Choosing {...props} />}

@@ -1,3 +1,4 @@
+import { SETTINGS, settingsHref } from '../settings/table.ts'
 import { StoppedLink, useStopped } from '../crew/live-stop.tsx'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { ProjectMark } from '../../icons/marks.tsx'
@@ -111,7 +112,7 @@ export function WaitingOnYou() {
       actions: (
         <>
           {offersFolder(ask) && backups?.answer && <Button look="primary" off={off} isPending={second.isChoosing} onPress={second.choose}>Choose a folder…</Button>}
-          {isBuilt('/preferences/:page?', 'backups') && <Button href={addressOf('/preferences/:page?', { page: 'backups' })}>View backups</Button>}
+          {isBuilt(SETTINGS, 'backups') && <Button href={settingsHref('backups')}>View backups</Button>}
         </>
       ),
     }
@@ -149,7 +150,7 @@ export function WaitingOnYou() {
       open={open === '' ? null : open}
       onOpen={setOpen}
       pull={(issue) => pullOf(store.row(issue))}
-      foldersHref={isBuilt('/crew/:page?', 'folders') ? foldersHref : undefined}
+      foldersHref={isBuilt(SETTINGS, 'permissions') ? foldersHref : undefined}
       boardHref={team !== undefined && isBuilt('/team/:team/issues') ? `${addressOf('/team/:team/issues', { team })}?view=board` : undefined}
     />
   )

@@ -966,7 +966,7 @@ fn the_old_one_goes_when_the_new_one_is_there() {
     );
 }
 
-/// Preferences has a button for it. Whoever has pressed that has been asked.
+/// Settings has a button for it. Whoever has pressed that has been asked.
 #[test]
 fn a_yes_from_preferences_needs_no_offer_any_more() {
     let b = bench();

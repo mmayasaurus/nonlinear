@@ -4,7 +4,7 @@ import { StatusMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Keys } from '../../parts/keys.tsx'
-import { Setting } from '../preferences/head.tsx'
+import { Setting } from '../settings/section.tsx'
 import { About } from '../said/about.tsx'
 import { answerTo, heldKeys, readKeys, saidKeys, sameKeys, type KeysAnswer, type PressedKeys } from './may-be-keys.ts'
 import './quick.css'
@@ -24,11 +24,11 @@ interface QuickShortcutProps {
   off?: string | undefined
 }
 
-/** The line in Preferences, General. */
+/** The row in Settings, General. */
 export function QuickShortcut({ keys, onChange, onNone, off }: QuickShortcutProps) {
   const box = useRef<HTMLDivElement>(null)
   return (
-    <Setting name="Quick Add shortcut" hint="Open a small window over any app to create an issue.">
+    <Setting id="quick-add-shortcut" name="Quick Add shortcut" hint="Open a small window over any app to create an issue.">
       <div ref={box} className="quick-shortcut">
         {keys ? <Keys press={keys} /> : <span className="quick-none">None</span>}
         <Button onPress={onChange} off={off}>Change…</Button>

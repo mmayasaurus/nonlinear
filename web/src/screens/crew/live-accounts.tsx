@@ -19,6 +19,7 @@ import { AccountRemove } from './account-remove.tsx'
 import { AccountRename } from './account-rename.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
+import { LiveHooks } from './live-hooks.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useAskedEvery, useAskedOnReturn, useClosesWithItsData, useClosesWithYes, useForgets } from './live-asks.ts'
 import { useSignIns, type ToSignIn } from './sign-ins.ts'
 
@@ -86,6 +87,7 @@ export function LiveAccounts() {
           <div>
             <div className="crew-empty"><Empty icon="key" title="Your accounts can’t be shown now">{problem}</Empty></div>
             <LiveKeysSection />
+            <LiveHooks />
           </div>
         </div>
       </CrewScreen>
@@ -111,6 +113,7 @@ export function LiveAccounts() {
         onRename={(account) => { setOpen({ what: 'rename', which: { program: account.program, id: account.id } }) }}
         onRemove={(account) => { setOpen({ what: 'remove', which: { program: account.program, id: account.id } }) }}
         keys={<LiveKeysSection />}
+        activity={<LiveHooks />}
       />
       {open?.what === 'add' && <Adding found={answer?.found} accounts={accounts} usual={answer?.usual ?? []} writing={writing} off={off} onClose={close} onAdded={signIn} />}
       {open?.what === 'rename' && (

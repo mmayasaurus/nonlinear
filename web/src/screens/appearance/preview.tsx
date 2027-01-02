@@ -73,7 +73,7 @@ const entries: readonly { icon: IconName; name: string }[] = [
   { icon: 'board', name: 'Board' }, { icon: 'docs', name: 'Docs' }, { icon: 'rooms', name: 'Rooms' }, { icon: 'calendar', name: 'Calendar' },
 ]
 const foot: readonly { icon: IconName; name: string }[] = [
-  { icon: 'stats', name: 'Usage and stats' }, { icon: 'crew', name: 'Crew and accounts' }, { icon: 'trash', name: 'Trash' }, { icon: 'display', name: 'Preferences' },
+  { icon: 'stats', name: 'Usage and stats' }, { icon: 'crew', name: 'Crew' }, { icon: 'trash', name: 'Trash' }, { icon: 'display', name: 'Settings' },
 ]
 
 /** The sidebar, as a picture, with the icons of one set. */

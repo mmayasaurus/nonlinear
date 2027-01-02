@@ -2,7 +2,7 @@ import type { EffectCallback } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Preferences } from './general.tsx'
-import { PreferencesScreen } from './live.tsx'
+import { General, NotificationsPage } from './live.tsx'
 
 // Start the page's effects by hand, without asking the Mac or opening a window.
 const effects: EffectCallback[] = []
@@ -32,6 +32,7 @@ vi.mock('../../store/hooks.tsx', () => ({
 }))
 vi.mock('./owners-name.ts', () => ({ useOwnersName: () => ({ writing: {}, leave: () => undefined }) }))
 vi.mock('./general.tsx', () => ({ Preferences: vi.fn(() => null) }))
+vi.mock('./notifications.tsx', () => ({ Notifications: () => null }))
 vi.mock('./tell-me.tsx', () => ({ TellMe: () => null, TellMeOff: () => null }))
 
 afterEach(() => {
@@ -47,7 +48,7 @@ for (const after of ['answers', 'silent', 'away', 'heard']) {
     vi.stubGlobal('window', new EventTarget())
     look.mockRejectedValue(new Error('No answer.'))
     if (after === 'answers') look.mockRejectedValueOnce(new Error('No answer.')).mockResolvedValue('off')
-    renderToStaticMarkup(<PreferencesScreen words={{}} close={vi.fn()} />)
+    renderToStaticMarkup(<NotificationsPage />)
     const ends = effects.splice(0).map((start) => start())
     const leave = () => { for (const end of ends.splice(0)) end?.() }
     try {
@@ -66,7 +67,7 @@ for (const after of ['answers', 'silent', 'away', 'heard']) {
 test('General looks again on focus and after a lost answer about making the link', async () => {
   vi.stubGlobal('window', new EventTarget())
   look.mockResolvedValue('allowed')
-  renderToStaticMarkup(<PreferencesScreen words={{}} close={vi.fn()} />)
+  renderToStaticMarkup(<General />)
   const ends = effects.splice(0).map((start) => start())
   try {
     expect(link).toHaveBeenCalledTimes(1)

@@ -1,3 +1,4 @@
+import { SETTINGS, settingsHref } from '../settings/table.ts'
 import { useAskOpinions } from '../opinions/asking.ts'
 import { use, useEffect, useMemo, useState } from 'react'
 import { focusedOffer } from '../../parts/actions/keys.ts'
@@ -222,10 +223,10 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
       })
     }
   }
-  if (reach.length > 0 && isBuilt('/preferences/:page?', 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
+  if (reach.length > 0 && isBuilt(SETTINGS, 'practice') && (typeof basics.copy !== 'object' || 'practice' in basics.copy)) {
     places.push({
       name: typeof basics.copy === 'object' ? 'Compare 20 in Practice' : 'Practice from Linear',
-      address: addressOf('/preferences/:page?', { page: 'practice' }),
+      address: settingsHref('practice'),
       icon: 'cloud', key: undefined, makes: false, isSearch: false,
     })
   }
@@ -351,7 +352,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
         found={{
           words: results ? settled : '', issues, matches,
           total: results && (results.more > 0 || results.more_from.length > 0) ? results.total : undefined, byWordsOnly: results?.by_words_only,
-          settings: isOpen && !isSettingUp && reach.length > 0 && offered && chooseSetting ? settingCommands(offered, typed, chooseSetting) : [],
+          settings: isOpen && !isSettingUp && reach.length > 0 && offered && chooseSetting ? settingCommands(offered, typed, chooseSetting, basics.teams.find(({ prefix }) => prefix === team)) : [],
         }}
         crew={crew}
         onOpenIssue={(issue) => { go.to(addressOf('/issue/:issue', { issue })) }}

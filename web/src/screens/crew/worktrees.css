@@ -1,5 +1,7 @@
 @layer screens {
   .worktrees {
+    /* As in `.settings`: for what only VoiceOver reads. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -15,14 +17,6 @@
       > p {
         margin-bottom: 8px;
       }
-    }
-
-    .worktree-quiet {
-      display: grid;
-      justify-items: start;
-      gap: 8px;
-      padding-block: 12px;
-      border-top: 1px solid var(--line);
     }
 
     section > h2 {

@@ -93,9 +93,9 @@ function SetupHelp({ name, accounts, add, off, returnTo }: {
   const [help, setHelp] = useState(false)
   return (
     <div ref={useGoesAway<HTMLDivElement>(returnTo)}>
-      <Button size="small" look="text" label={`Use it everywhere: ${name}`} aria-expanded={help} onPress={() => { setHelp(!help) }}>Use it everywhere</Button>
+      <Button size="small" look="text" label={`Show setup instructions for ${name} on other accounts`} aria-expanded={help} onPress={() => { setHelp(!help) }}>Show setup instructions</Button>
       {help && <>
-        <p>Set up each account separately, then choose Check now here.</p>
+        <p>Set up each account separately, then choose Refresh here.</p>
         {accounts.map((account, id) => (add.has(id) || off.has(id)) && (
           <SetUp key={JSON.stringify([account.label, account.program, off.has(id)])} account={account} off={off.has(id)} returnTo={returnTo} />
         ))}
@@ -248,7 +248,7 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
   const action = accounts.length > 0 && (
     <AccountActions>
       <Segments label="Show" choices={tabs} value={tab} onChange={onTab} />
-      <Button look="text" data-setting="check-tools" off={off} isPending={checking} onPress={onCheck}>Check now</Button>
+      <Button look="text" data-setting="check-tools" off={off} isPending={checking} onPress={onCheck}>Refresh</Button>
     </AccountActions>
   )
   return (
@@ -257,8 +257,8 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
         label={skills ? 'Skills' : 'Tools and plug-ins'} place={tab} lines={lines}
         intro={accounts.length > 0 && <>
           {shown.length > 0 && <>{skills ? counted(shown.length, 'skill') : counted(shown.length, 'tool or plug-in', 'tools and plug-ins')} in {counted(have, 'account')}. </>}
-          {skills ? 'Skills stay in their accounts. They’re grouped here by folder name, so the guides may differ.' : 'Tools are also called MCP servers. A plug-in can include tools and skills.'}
-          {' '}Check now reads local settings again. It starts nothing and doesn’t check sign-ins.
+          {skills ? 'Each account keeps its own skills. Skills with the same folder name are grouped together, even if their instructions differ.' : 'Tools let agents use other programs and services through MCP servers. Plug-ins can include tools and skills.'}
+          {' '}Refresh rereads local settings without starting any programs or checking sign-ins.
         </>}
         foot={accounts.length > 0 && <>Checked <Ago at={at} />. These lists show what’s configured. Online connectors and project settings may be missing.</>}
       >
@@ -270,7 +270,7 @@ export function ToolsPage({ inventory, accountsHref, tab, onTab, checking, onChe
           />
         )}
         {accounts.length > 0 && shown.length === 0 && (
-          <SettingsLine name={skills ? 'No skills found' : 'No tools or plug-ins found'} state={unknown.length ? 'Some lists couldn’t be read.' : 'Check your AI program’s settings, then choose Check now.'} />
+          <SettingsLine name={skills ? 'No skills found' : 'No tools or plug-ins found'} state={unknown.length ? 'Some lists couldn’t be read.' : 'Check your AI program’s settings, then choose Refresh.'} />
         )}
         {unknown.map((account) => (
           <SettingsLine key={account.label} name={account.label} state={`Some ${skills ? 'skills' : account.unknown.flatMap((k) => k === 'tool' ? 'tools' : k === 'plug_in' ? 'plug-ins' : []).join(' or ')} may be missing`}>

@@ -17,6 +17,9 @@ use crate::{CoreError, Ms, Store};
 pub(crate) const LISTED: usize = 300;
 /// A bigger file is listed without its lines.
 const READ: u64 = 2 * 1024 * 1024;
+/// Linux gives a file the time of the last tick, which can be this much behind the clock that says when
+/// a command began.
+const TICK: Ms = 10;
 
 /// What the program reported of one turn. Paths are relative to the folder.
 #[derive(Debug, Default, Clone)]
@@ -85,7 +88,7 @@ fn changed(
                     steps
                         .commands
                         .iter()
-                        .any(|(from, to)| at >= *from && to.is_none_or(|to| at <= to))
+                        .any(|(from, to)| at + TICK >= *from && to.is_none_or(|to| at <= to))
                 })
             {
                 record(path, at, false);

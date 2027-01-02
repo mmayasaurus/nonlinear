@@ -10,7 +10,7 @@ export function Gone({ pair }: { pair: string }) {
         <AppIcon />
         <h1>This phone was disconnected on your Mac</h1>
         <p>Nonlinear cleared its data from this phone. Your Mac still has everything it received. Unsent changes are lost.</p>
-        <Small>To pair this phone again, open Preferences on your Mac, choose Phones, then Add a phone.</Small>
+        <Small>To pair this phone again, choose Add a phone on your Mac.</Small>
       </div>
     </Screen>
   )

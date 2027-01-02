@@ -456,7 +456,11 @@ fn an_empty_answer_says_what_to_do_next() {
     ] {
         let said = a.does(words);
         assert!(said.contains(next), "{words:?}: {said}");
-        assert_eq!(said.matches("> ").count(), 0, "{words:?}: {said}");
+        // "Settings > Search" is a way through the app, not somebody else's words.
+        assert!(
+            !said.lines().any(|line| line.starts_with("> ")),
+            "{words:?}: {said}"
+        );
     }
     a.does(&["unclaim", &id]);
     assert!(a.does(&["mine"]).contains("non next"));

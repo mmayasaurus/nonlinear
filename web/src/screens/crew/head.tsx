@@ -1,11 +1,11 @@
 import type { ReactElement, ReactNode } from 'react'
 import { PageHead } from '../../parts/page-head.tsx'
-import { crewPages, crewSearch, type CrewPageId } from './settings-search.ts'
+import { settingsPages, type SettingsPageId } from '../settings/table.ts'
 import './crew.css'
 
 interface CrewScreenProps {
   /** Which of the pages this is. */
-  page: CrewPageId
+  page: SettingsPageId | 'crew' | 'worktrees'
   /** What stands in the head, if that isn't the usual name of the page. */
   title?: string | ReactElement
   /** True while the page is still waiting for the server (e.g. `isLoading={problem === undefined}`
@@ -15,17 +15,16 @@ interface CrewScreenProps {
   /** At the right of the head. */
   action?: ReactNode
   menu?: ReactNode
-  /** Where the page is that this one stands behind, if it does. */
-  behindHref?: string
   children?: ReactNode
 }
 
-/** One page of "Crew and accounts": its head and what fills the rest. */
-export function CrewScreen({ page, title = crewPages[page], isLoading = false, action, menu, behindHref, children }: CrewScreenProps) {
-  const { behindPage } = crewSearch[page]
+const nameOf = (page: CrewScreenProps['page']) => page === 'crew' ? 'Crew' : page === 'worktrees' ? 'Worktrees' : settingsPages[page].name
+
+/** A page about agents, in Settings or in the app: its head and what fills the rest. */
+export function CrewScreen({ page, title = nameOf(page), isLoading = false, action, menu, children }: CrewScreenProps) {
   return (
     <div className="crew-screen" aria-busy={isLoading || undefined}>
-      <PageHead title={title} menu={menu} {...(behindPage !== undefined && behindHref !== undefined && { behind: { name: crewPages[behindPage], href: behindHref } })}>
+      <PageHead title={title} menu={menu}>
         {action}
       </PageHead>
       {children}

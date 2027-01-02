@@ -1,6 +1,6 @@
 ---
 title: Preview a backup
-chapter: Preferences and backups
+chapter: Settings and backups
 words: [inspect backup, open backup, read-only, preview snapshot, copy from backup, look inside]
 files: [web/src/screens/backups/live.tsx, web/src/screens/backups/backups.tsx, web/src/screens/backups/live-copy.tsx, web/src/screens/backups/kept-copies.tsx, web/src/screens/shell/bars.tsx]
 gallery: [prefs?show=Backups, prefs?show=LookInside, prefs?show=KeptCopies]
@@ -11,7 +11,7 @@ Before restoring an older backup—or when you want to read or copy something th
 
 ## Steps
 
-1. Open `screen:/preferences/backups` (press **Preferences** in the sidebar, then **Backups**).
+1. Open `screen:/settings/backups` (press **Settings** in the sidebar, then **Backups**).
 2. Scroll to **Restore from a backup**, where backups are grouped under **Every hour**, **Every day**, and **Every month**.
 3. If the backup you want is folded away, press the **more** button below that group to reveal older times (press `button:Show fewer` to fold them again).
 4. Press `button:Preview backup` on the backup you want to inspect.

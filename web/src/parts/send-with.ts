@@ -6,7 +6,7 @@ import type { SendKey } from '../keys.ts'
     or outside of `Shell` (such as in the gallery). */
 export const SendWithContext = createContext<SendKey | undefined>(undefined)
 
-/** Which key sends here. Inside `Shell` this follows Preferences, General (`"usual"` gives
+/** Which key sends here. Inside `Shell` this follows Settings, General (`"usual"` gives
     `undefined` so `fallback` applies); outside it uses `fallback`. */
 export const useSendWith = (fallback: SendKey = 'command'): SendKey => use(SendWithContext) ?? fallback
 
