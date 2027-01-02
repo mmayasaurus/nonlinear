@@ -1,12 +1,14 @@
 import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
+import { undoNewest } from '../../parts/toast.tsx'
 import { answerDraft } from '../../parts/question.tsx'
 import { draftAfter, type Draft, type Drafting } from '../../parts/drafts.ts'
 import type { ChatDoes } from '../chats/props.ts'
 import { accounts, models, more } from '../../gallery/chats-samples.ts'
 import { goal, leadSamples, live, mainFails, mainPieces, notes as sampleNotes, plan as samplePlan, question as sampleQuestion, running, shown as sampleShown } from '../../gallery/lead-samples.ts'
 import { known } from '../../gallery/made-up.ts'
+import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import { AskAbout } from './beside.tsx'
 import { PlanFrame, Tell } from './frame.tsx'
@@ -76,7 +78,7 @@ function makeDrafts(first: Readonly<Record<string, string>> = {}): Drafting & { 
   let drafts: Record<string, Draft> = Object.fromEntries(Object.entries(first).map(([name, text]) => [name, { from: '', text }]))
   const writing = {
     get drafts() { return drafts },
-    write(name: string, text: string) { drafts = { ...drafts, [name]: { from: drafts[name]?.from ?? '', text } } },
+    write(name: string, text: string, from = '') { drafts = { ...drafts, [name]: { from: drafts[name]?.from ?? from, text } } },
     putAway(name: string, sent: string) {
       const left = draftAfter(drafts[name], sent)
       if (left) drafts = { ...drafts, [name]: left }
@@ -572,4 +574,56 @@ test('MainFails binds mend to the mender ID and treats a changed mender as lost'
   confirm()
   expect(writing.drafts[mainDraft(otherMender, 'way')]).toBeUndefined()
   expect(writing.drafts[mainDraft(otherMender, 'to')]).toBeUndefined()
+})
+
+test('the project conversation shows the reading, review and linked handoff in place', () => {
+  const onRefresh = vi.fn()
+  const writing = makeDrafts()
+  const show = (page: ChatPage) => renderToStaticMarkup(
+    <Talk lead={lead} face={null} project="TST"
+      chat={{ page, models, accounts, more, writing, does: { ...dummyDoes, onRefresh }, off: undefined }}
+      below={{}} foot="Footer" onChats={nothing} place={{ is: 'beside', onClose: nothing, returnTo: () => null }}
+      issueOf={() => undefined} hrefOf={(id) => '#' + id} known={known} />,
+  )
+  const page = leadSamples.board.page
+  const line = { source: 1, text: 'Keep both.' }
+  const handoff = { aim: line, requests: [line], decisions: line, done: line, open: line, failed: line, next: line, corrections: [], added: [] }
+  const note: ChatPage['said'][number] = { id: 102, by: 'note', words: 'Internal note', state: 'whole', at: 1, model: null, files: [] }
+  const said = [...page.said, note]
+  const preview = show({ ...page, said, fill: { used: 80, of: 100, cutoff: null, shortened: 0, parts: [] },
+    refresh: { note: note.id, stage: 'review', automatic: true, preview: true, handoff } })
+  expect(preview).toContain('80% context used')
+  expect(preview).toContain('Review handoff')
+  expect(preview).toContain('Refresh context now')
+  expect(preview).toContain('Show message')
+  expect(preview).not.toContain(note.words)
+  pressed['Refresh context now']?.()
+  expect(onRefresh).toHaveBeenCalledWith(note.id, { accept: '' }, expect.any(Function))
+  const after = show({ ...page, said: [...page.said, { ...note, handoff }], boundary: note.id, can_go_back: true })
+  expect(after).toContain('You stay in the same chat.')
+  expect(after).toContain('Restore previous context')
+  expect(after).not.toContain(note.words)
+
+  const rows = Array.from({ length: 12 }, (_, i) => String(i + 1))
+  const long = { ...handoff, requests: rows.map((n) => ({ ...line, text: 'Request ' + n })),
+    added: rows.map((n) => ({ ...line, text: 'File ' + n })), corrections: rows.map((n) => 'Correction ' + n) }
+  const review: ChatPage = { ...page, said, refresh: { note: note.id, stage: 'review', automatic: true, preview: true, handoff: long } }
+  const html = show(review)
+  expect(html.match(/Show 2 more/g) ?? []).toHaveLength(3)
+  expect(html).toContain('Correction 12')
+  expect(html).toContain('Request 12')
+  expect(html).not.toContain('Correction 2')
+
+  const name = 'handoff correction'
+  for (const view of [review, page]) {
+    writing.write(name, 'Keep both files.', String(note.id))
+    pressed['Discard'] = nothing
+    show(view)
+    pressed['Discard']()
+    expect(writing.drafts[name]).toBeUndefined()
+    writing.write(name, 'Keep the tests too.', String(note.id))
+    expect(undoNewest()).toBe(true)
+    expect(writing.drafts[name]?.text).toBe('Keep both files.\n\nKeep the tests too.')
+    writing.throwAway(name)
+  }
 })

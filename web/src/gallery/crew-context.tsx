@@ -1,5 +1,9 @@
 import { useState } from 'react'
 import { ContextControl, CrewContext, type Choice, type SettingProps } from '../screens/chats/context.tsx'
+import { Reminder } from '../screens/chats/fill.tsx'
+import { ChatPreferences } from '../screens/preferences/chat-preferences.tsx'
+import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
+import { useMadeUpDrafts } from './lead-server.ts'
 
 function SampleSetting(props: SettingProps) {
   const [current, change] = useState<Choice>(props.field === 'ask' ? 'follow' : props.works ? 'app' : 'off')
@@ -8,4 +12,10 @@ function SampleSetting(props: SettingProps) {
 
 export function SampleCrewContext() {
   return <CrewContext control={SampleSetting} />
+}
+
+export function useSampleChatPreferences() {
+  const [reminder, setReminder] = useState<JsonValue>(null)
+  const writing = useMadeUpDrafts()
+  return <ChatPreferences><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} /></ChatPreferences>
 }

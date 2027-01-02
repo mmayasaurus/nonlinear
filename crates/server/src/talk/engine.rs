@@ -157,8 +157,8 @@ pub trait Engine: Send + Sync + Debug {
     fn look(&self, engine: &MacEngine, stop: &AtomicBool) -> EngineLook;
     /// What it holds itself. An engine that Nonlinear starts has none: the owner adds them.
     fn models(&self, engine: &MacEngine) -> Result<Vec<EngineModel>, EngineError>;
-    /// How to reach one that runs already. For one that Nonlinear starts, its start says it.
-    fn reach(&self, model: &MacModel) -> Result<Reach, EngineError>;
+    /// How to reach it and the context size in the same catalog, if given. For one that Nonlinear starts, its start says both.
+    fn reach(&self, model: &MacModel) -> Result<(Reach, Option<u64>), EngineError>;
     /// Only by a separate request in the owner's window.
     fn unload(&self, _: &MacModel) -> Result<(), EngineError> {
         Err(EngineError::NotRunning)

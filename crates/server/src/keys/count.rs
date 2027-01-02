@@ -77,6 +77,8 @@ impl Rates {
 
 #[derive(Default)]
 pub(crate) struct Count {
+    pub(crate) answered_as: Option<String>,
+    total: Option<u64>,
     input: Option<u64>,
     output: Option<u64>,
     read: u64,
@@ -108,6 +110,7 @@ impl Count {
                 n(&usage["cache_read_input_tokens"]),
             ),
         };
+        self.total = n(&usage["total_tokens"]).or(self.total);
         self.input = n(&usage[input]).or(self.input);
         self.output = n(&usage[output]).or(self.output);
         self.read = read.unwrap_or(self.read);
@@ -124,6 +127,19 @@ impl Count {
             });
         self.reported = reported.or(self.reported);
         reported.is_some() || n(&usage[output]).is_some()
+    }
+
+    pub(crate) fn tokens(&self, form: Form) -> Option<nonlinear_wire::TurnTokens> {
+        let total = self
+            .total
+            .or_else(|| Some(self.input? + self.cached(form) + self.output?))?;
+        let output = self.output.filter(|n| *n <= total);
+        Some(nonlinear_wire::TurnTokens {
+            total,
+            output,
+            reread: (self.read > 0 && self.read <= total - output.unwrap_or(0))
+                .then_some(self.read),
+        })
     }
 
     fn cached(&self, form: Form) -> u64 {
