@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Ago, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
+import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -10,8 +11,9 @@ import { Popup } from '../../parts/popup.tsx'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ScreenMark } from '../../wire/ScreenMark.ts'
 import { copyLater } from '../copying.ts'
-import { Problem, useSending } from '../panes/sending.tsx'
+import { Problem, useSendingTold } from '../panes/sending.tsx'
 import { addressOf } from '../shell/screen.ts'
+import { stopDraft } from './lost.ts'
 import { AskWhom, type Askable } from './talk.tsx'
 
 // A screen that somebody was asked for: who, when, whether they know, and how it goes on if nothing comes.
@@ -36,13 +38,14 @@ export function WaitSays({ mark, people }: { mark: ScreenMark; people: People })
   return <Words>{useStanding(mark, people.crew).says}</Words>
 }
 
-export function Waits({ thing, name, mark, notes, people, askable, onInstead, onStop, off }: {
+export function Waits({ thing, name, mark, notes, people, askable, drafting, onInstead, onStop, off }: {
   thing: CanvasThing
   name: string
   mark: ScreenMark
   notes: readonly CanvasNote[]
   people: People
   askable: readonly Askable[]
+  drafting: Drafting
   /** Each names the request that stands here. If there is a newer one by now, nothing happens. `who`: `null` reminds
       the one who was asked. */
   onInstead: (thing: number, request: number, who: string | null) => Promise<unknown>
@@ -52,9 +55,10 @@ export function Waits({ thing, name, mark, notes, people, askable, onInstead, on
   const { says, why, isOver } = useStanding(mark, people.crew)
   const note = notes.find(({ id }) => id === mark.request)
   const answer = note?.replies.findLast(({ author }) => author !== 'owner')
-  const [reason, setReason] = useState('')
+  const draft = stopDraft(thing.n, mark.request)
+  const reason = drafting.drafts[draft]?.text ?? ''
   const [who, setWho] = useState<string | null>(null)
-  const { send, stateOf } = useSending()
+  const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf('wait')
   const others = askable.filter((one) => isOver || one.name !== mark.waits_for)
   return (
@@ -77,18 +81,18 @@ export function Waits({ thing, name, mark, notes, people, askable, onInstead, on
             ? (
               <div className="canvas-small-row">
                 <AskWhom label="Ask another agent" askable={others} value={who} onChange={setWho} people={people} />
-                <Button size="small" isDisabled={who === null} off={off} onPress={() => { if (who !== null) send('wait', async () => { await onInstead(thing.n, note.id, who) }, close) }}>Ask</Button>
+                <Button size="small" isDisabled={who === null} off={off} onPress={() => { if (who !== null) send('wait', { no: 'The request wasn’t sent.' }, () => onInstead(thing.n, note.id, who), close) }}>Ask</Button>
               </div>
             )
             : <p>There’s no other agent to ask. <TextLink href={addressOf('/crew/:page?', {})}>Crew and accounts</TextLink></p>}
           <div className="canvas-small-row">
-            {!isOver && note && <Button size="small" off={off} onPress={() => { send('wait', async () => { await onInstead(thing.n, note.id, null) }, close) }}>Remind {mark.waits_for}</Button>}
+            {!isOver && note && <Button size="small" off={off} onPress={() => { send('wait', { no: 'The reminder wasn’t sent.' }, () => onInstead(thing.n, note.id, null), close) }}>Remind {mark.waits_for}</Button>}
             {note && <Button size="small" icon="docs" onPress={() => { copyLater('the request', Promise.resolve(note.body)) }}>Copy request</Button>}
           </div>
           {mark.waits_for !== null && (
             <div className="canvas-wait-stop">
-              <Field label="Reason for stopping" look="medium" value={reason} onChange={setReason} />
-              <Button size="small" isDisabled={reason.trim() === ''} off={off} onPress={() => { send('wait', async () => { await onStop(thing.n, mark.request, reason.trim()) }, close) }}>Stop waiting</Button>
+              <Field label="Reason for stopping" look="medium" value={reason} onChange={(to) => { drafting.write(draft, to) }} />
+              <Button size="small" isDisabled={reason.trim() === ''} off={off} onPress={() => { send('wait', { no: 'You’re still waiting for this screen.' }, () => onStop(thing.n, mark.request, reason.trim()), () => { drafting.putAway(draft, reason); close() }) }}>Stop waiting</Button>
             </div>
           )}
           <Problem>{problem}</Problem>

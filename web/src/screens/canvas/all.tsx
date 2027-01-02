@@ -19,10 +19,10 @@ import type { IssueDesign } from '../../wire/IssueDesign.ts'
 import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
-import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { addressOf } from '../shell/screen.ts'
+import { asPicked } from './picked.ts'
 import { onlyThis } from './said.ts'
 import { Sketch, usePicture } from './sketch.tsx'
 import './all.css'
@@ -91,12 +91,6 @@ export function NewCanvas({ onAdd, off, button }: Pick<CanvasesProps, 'onAdd' | 
 type Fills = Pick<CanvasesProps, 'useThings' | 'getPicture' | 'getScreen' | 'look'>
 type CardProps = Pick<CanvasesProps, 'people'> & Fills & { canvas: CanvasRow; notes: number; href: string }
 
-/** As big and in the mode in which it was picked. */
-const asPicked = (thing: CanvasThing, { size: [width, height], dark }: PickedAs): CanvasThing => {
-  const body = thing.body as { customData?: Record<string, JsonValue> }
-  return { ...thing, body: { ...body, width, height, customData: { ...body.customData, dark } } }
-}
-
 /** The small picture. Nothing is asked of the server before it is in sight. */
 function Preview({ canvas, only = null, kept, ...fills }: Pick<CardProps, 'canvas'> & Fills & { only?: number | null; kept?: PickedAs | undefined }) {
   const place = useRef<HTMLSpanElement>(null)
@@ -123,7 +117,7 @@ function Seen({ only, kept, id, change, picked, useThings, getScreen, ...fills }
   const [things, setThings] = useState(now)
   if (now && now !== things) setThings(now)
   if (!things) return null
-  const shown = only === null ? things : onlyThis(things, only).map((thing) => (kept ? asPicked(thing, kept) : thing))
+  const shown = only === null ? things : asPicked(onlyThis(things, only), only, kept)
   return shown.length === 0 ? <span>This part was deleted</span> : <Sketch things={shown} picked={only === null ? picked : undefined} getScreen={(thing) => getScreen(id, thing, kept?.version)} {...fills} />
 }
 

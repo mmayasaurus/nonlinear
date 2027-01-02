@@ -4,11 +4,13 @@ import { expect, test, vi } from 'vitest'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
+import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { IssueDesign } from '../../wire/IssueDesign.ts'
 import { CanvasesOfIssue } from './all.tsx'
 import { BuildThis, linesFor } from './build-this.tsx'
 import { CHANGED, IntoIssues, type Wanted } from './into-issues.tsx'
-import { sinceSaid } from './picked.ts'
+import { lostPlace, stopDraft } from './lost.ts'
+import { asPicked, sinceSaid } from './picked.ts'
 
 interface Action { children: string; label?: string; off?: string; onPress: () => void }
 const actions: Action[] = []
@@ -104,6 +106,36 @@ test('many notes show their first few, and whatever is chosen', () => {
   const all = renderToStaticMarkup(<BuildThis {...rest} notes={many} design={shown(1, 1)} now={shown(1, 1)} since={undefined} changes={[]} check={undefined} onDraw={vi.fn()} keep={vi.fn()} onMake={vi.fn()} onAdd={vi.fn()} onSeparate={vi.fn()} />)
   expect(many.filter(({ body }) => all.includes(body)).map(({ id }) => id)).toEqual([1, 2, 3, 4, 5, 9])
   expect(actions.some(({ children }) => children === 'Show 3 more')).toBe(true)
+})
+
+const on = (n: number, width: number, more: Partial<CanvasThing> = {}): CanvasThing => ({ id: String(n), n, name: `Thing ${String(n)}`, body: { type: 'frame', width, height: 10 }, whole: true, by: 'agent-a', change: 1, gone: false, ...more })
+
+test('only the picked screen gets the size that was picked, and a drawing stays as it was', () => {
+  const widths = (version?: number) => asPicked([on(1, 300), on(2, 50)], 1, { change: 1, ...(version !== undefined && { version }), size: [390, 844], dark: true })
+    .map(({ body }) => (body as { width: number }).width)
+  expect(widths(2)).toEqual([390, 50])
+  expect(widths()).toEqual([300, 50])
+})
+
+test('words whose place has gone say where they were written', () => {
+  const waits = (of: object) => on(1, 300, { screen: { html: null, version: 0, by: null, waits_for: 'agent-a', request: 12, ...of } })
+  const canvas = { picked: shown(1, 2), picked_issue: null }
+  const said = (name: string, things: CanvasThing[], of = {}) => lostPlace(name, 'Two are enough. ', { things, canvas, isOpen: false, ...of })
+  const reason = stopDraft(1, 12)
+  const gone = 'as the reason to stop waiting for “Thing 1”'
+  expect(said(reason, [waits({})])).toBeNull()
+  // The screen came, somebody else was asked, or all of it was removed.
+  expect(said(reason, [waits({ html: 3, version: 1, waits_for: null })])).toBe(gone)
+  expect(said(reason, [waits({ request: 13 })])).toBe(gone)
+  expect(said(reason, [])).toBe('as the reason to stop waiting for a screen')
+  // They were the reason, and the answer is on its way. Another window’s reason is another one.
+  expect(said(reason, [waits({ waits_for: null, ended: { who: 'agent-a', by: 'owner', why: 'Two are enough.' } })])).toBeNull()
+  expect(said(reason, [waits({ waits_for: null, ended: { who: 'agent-a', by: 'owner', why: 'No.' } })])).toBe(gone)
+  // A title goes with the picked design, and a description with its version.
+  expect(['build title 1', 'issue pick 1', 'build text 1 2', 'note'].map((name) => said(name, []))).toEqual([null, null, null, null])
+  expect(said('build text 1 1', [])).toBe('in the description of an issue for a picked design')
+  expect(said('build title 1', [], { canvas: { ...canvas, picked_issue: 'TST-9' } })).toBe('in the title of an issue for a picked design')
+  expect(said('build title 1', [], { canvas: { ...canvas, picked_issue: 'TST-9' }, isOpen: true })).toBeNull()
 })
 
 test('a line that an agent wrote says so', () => {

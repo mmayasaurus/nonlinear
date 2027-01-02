@@ -5,6 +5,7 @@ import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 
 // What is picked is what somebody sees, and whoever gets it later gets exactly that: never what the canvas shows by now.
 
@@ -27,6 +28,15 @@ export function whyNoPick({ screen }: CanvasThing, shown: { html: number } | und
   if (isEdited) return 'Save or undo your edits to this screen first.'
   return shown?.html === screen.html ? undefined : 'This version is still loading.'
 }
+
+/** What was picked, out of the canvas of that change: the screen as big and in the mode in which it was picked, because
+    an older version of it can have been. What lies on it stays as it was, and so does all of a drawing. */
+export const asPicked = (things: readonly CanvasThing[], picked: number, kept: PickedAs | undefined): readonly CanvasThing[] => things.map((thing) => {
+  if (thing.n !== picked || kept?.version === undefined) return thing
+  const { size: [width, height], dark } = kept
+  const body = thing.body as { customData?: Record<string, JsonValue> }
+  return { ...thing, body: { ...body, width, height, customData: { ...body.customData, dark } } }
+})
 
 interface Draws {
   getScreen: (thing: number, options: { version: number }) => Promise<ScreenView>

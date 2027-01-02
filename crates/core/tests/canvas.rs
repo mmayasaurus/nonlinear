@@ -2037,6 +2037,20 @@ fn what_was_added_to_an_issue_goes_back_only_as_it_was() {
     assert!(card().is_some());
     undo(other);
     assert!(card().is_none());
+    // The owner took the link off and made it again by hand. That one is theirs, and goes only by itself.
+    let step = add(CanvasPiece::Note(note("By hand.")), &[]);
+    let by_hand = |how: &str| {
+        let to = json!({how:[{"to":{"issue":there},"thing":1}]});
+        common::edits::change_it(&b, What::Canvas(id), Field::Links, json!(null), to).unwrap()[0]
+    };
+    by_hand("remove");
+    let link = by_hand("add");
+    // Taken off once more, and that undone, it is still the same link.
+    undo(by_hand("remove"));
+    undo(step);
+    assert!(card().is_some());
+    undo(link);
+    assert!(card().is_none());
 
     // Somebody changed the comment since, so nothing of that step goes.
     let edited = note("Edited.");

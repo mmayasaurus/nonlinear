@@ -81,6 +81,7 @@ import type { Board, Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { AskWhom, goesOnIn, Talk, type Askable } from './talk.tsx'
 import { shownChange, standsAs, withMark } from './versions.ts'
+import { isWords, lostPlace } from './lost.ts'
 import { pictureOfPick, sameDesign, sinceSaid, whyNoPick, type ToPick } from './picked.ts'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
@@ -124,8 +125,8 @@ export interface CanvasProps {
   issues: BeginsWith
   onFindIssue: (typed: string) => void
   issueHref: (id: string) => string
-  /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why`, `build title 3`, `build text 3 2` (the thing and its version) and
-      `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
+  /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why`, `stop 3 12` (the thing and the request), `build title 3`, `build text 3 2`
+      (the thing and its version) and `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
   useDrafts: (about: string) => Drafting
   getPicture: (sha: string) => Promise<Blob>
   /** Keeps all of a picture, and gives its hash back. */
@@ -250,7 +251,7 @@ export function Canvas(props: CanvasProps) {
   }
   return (
     <div className={isGone ? 'screen docs-gone' : 'screen'}>
-      <YouWereWriting {...drafting} gone={(name) => (isGone && (name === 'note' || name === 'talk' || name.startsWith('part ') || name.startsWith('hand ')) ? 'on this canvas' : null)} />
+      <YouWereWriting {...drafting} gone={(name) => (isGone && isWords(name) ? 'on this canvas' : null)} />
       {isGone ? (
         <Quiet>
           <h1 className="unseen">Canvas</h1>
@@ -296,6 +297,16 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [awaited, setAwaited] = useState<readonly number[] | null>(null)
   /** What was picked when “Build this” opened. */
   const [building, setBuilding] = useState<CanvasPick | null>(null)
+  /** How many issues are on their way. Their window can close before the answer puts its words away. */
+  const [filing, setFiling] = useState(0)
+  const file = async (act: () => Promise<unknown>) => {
+    setFiling((many) => many + 1)
+    try {
+      await act()
+    } finally {
+      setFiling((many) => many - 1)
+    }
+  }
   /** What is being saved, sent or linked, and of which part it began. */
   const start = readOnly && props.panel !== 'look' ? undefined : props.panel
   const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(start === 'save' || start === 'send' || start === 'links' ? { what: start } : null)
@@ -1535,12 +1546,12 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       <span className="unseen" role="status"><Words>{selectedParts.length > 1 ? `${String(selectedParts.length)} parts selected, ${selectedParts.map((p) => p.part.name ?? p.name).join(', ')}` : chosenPart?.name ?? ''}</Words></span>
       <span className="unseen" role="status"><Words>{said}</Words></span>
       <div className="pane-lost">
-        <YouWereWriting {...drafting} gone={(name) => {
+        <YouWereWriting {...drafting} gone={(name, { text }) => {
           if (name.startsWith('hand ') && name === hand.key && (hand.unreadable || (hand.draft && !things.some((thing) => thing.n === hand.draft?.thing)))) return 'on a screen that couldn’t be opened'
           // Before each picked design had a title of its own, this didn't say which one it was for.
           if (name === 'issue pick') return 'in the title of an issue for a picked design'
           // Older drafts only have a path. Never put their words in a part by position.
-          return name.startsWith('part ') ? 'in a label on an earlier screen' : null
+          return name.startsWith('part ') ? 'in a label on an earlier screen' : lostPlace(name, text, { things, canvas, isOpen: building !== null || isMaking || filing > 0 })
         }} />
       </div>
       <PageHead actions title={<CanvasTitle title={props.title} isOpen={isNaming} onOpen={setIsNaming} off={readOnly} />} {...(!compact && props.parent && { behind: props.parent })}>
@@ -1738,6 +1749,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 built={canvas.picked_issue === null ? null : { issue: canvas.picked_issue, href: props.issueHref(canvas.picked_issue) }}
                 onBuild={() => { setBuilding(canvas.picked) }}
                 askable={props.askable}
+                drafting={drafting}
                 onInstead={props.onAskInstead}
                 onStop={props.onStopWaiting}
                 acknowledged={acknowledged}
@@ -2175,9 +2187,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             if ('why' in made) throw new Error(made.why)
             return keepPicture(made.picture, 'design.png')
           }}
-          onMake={props.onIssue}
+          onMake={(wanted) => file(() => props.onIssue(wanted))}
           choices={props.choices}
-          onAdd={props.onAddToIssue}
+          onAdd={(wanted, issue) => file(() => props.onAddToIssue(wanted, issue))}
           onClose={() => { setIsMaking(false) }}
           returnTo={() => (maker.current ?? more.current)?.querySelector('button')}
           off={readOnly ?? off}
@@ -2195,8 +2207,8 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           check={handoff(things, reports, checkStatus, things.filter(({ n }) => n === building.thing).map(({ id }) => id))}
           onDraw={drawBuild}
           keep={keepPicture}
-          onMake={props.onIssue}
-          onAdd={props.onAddToIssue}
+          onMake={(wanted) => file(() => props.onIssue(wanted))}
+          onAdd={(wanted, issue) => file(() => props.onAddToIssue(wanted, issue))}
           onSeparate={() => { setBuilding(null); setIsMaking(true) }}
           onClose={() => { setBuilding(null) }}
           returnTo={() => maker.current?.querySelector('button')}

@@ -172,7 +172,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, acknowledged, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, built, onBuild, askable, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'onInstead' | 'onStop'> & {
+export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, acknowledged, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, built, onBuild, askable, drafting, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'drafting' | 'onInstead' | 'onStop'> & {
   places: readonly Place[]
   checkOf: (thing: CanvasThing) => string
   notes: readonly CanvasNote[]
@@ -254,7 +254,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
           )}
         </div>
         {!isMarking && (!compact || broken.has(thing.id)) && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
-          {mark?.html === null && <Waits {...{ thing, name, mark, notes, people, askable, onInstead, onStop }} off={readOnly ?? off} />}
+          {mark?.html === null && <Waits {...{ thing, name, mark, notes, people, askable, drafting, onInstead, onStop }} off={readOnly ?? off} />}
           {broken.has(thing.id) && <Button size="small" icon="undo" label={`Try again: ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
           {typeof mark?.html === 'number' && <Button size="small" look="quiet" onPress={() => { onCheck(thing) }}>{checkOf(thing)}</Button>}
           {isChanged && !acknowledged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}

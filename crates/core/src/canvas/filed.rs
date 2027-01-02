@@ -3,7 +3,9 @@
 //! the issue was made.
 use std::collections::BTreeSet;
 
-use nonlinear_wire::{CanvasPick, CanvasPiece, Change, Edit, Field, PickedAs, What};
+use nonlinear_wire::{
+    CanvasLink, CanvasPick, CanvasPiece, Change, Edit, Field, LinkedTo, PickedAs, What,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -285,7 +287,8 @@ fn is_needed(
 }
 
 /// Leaves out of a change that is taken back what something else on the issue still needs. That one may
-/// have found the link already there, so nothing in its own step says so.
+/// have found the link already there, so nothing in its own step says so. The same for a link that the
+/// owner took off and made again by hand since: that one is theirs.
 pub(crate) fn keep_needed(
     conn: &Connection,
     back: &mut Edit,
@@ -294,7 +297,7 @@ pub(crate) fn keep_needed(
     let What::Canvas(canvas) = back.what else {
         return Ok(());
     };
-    let except = json!(except).to_string();
+    let taken = json!(except).to_string();
     for change in &mut back.changes {
         if change.field != Field::Links {
             continue;
@@ -304,12 +307,15 @@ pub(crate) fn keep_needed(
         };
         let mut go = Vec::new();
         for link in links.drain(..) {
-            let its: nonlinear_wire::CanvasLink = serde_json::from_value(link.clone())?;
-            if let nonlinear_wire::LinkedTo::Issue(name) = &its.to {
+            let its: CanvasLink = serde_json::from_value(link.clone())?;
+            if let LinkedTo::Issue(name) = &its.to {
                 let issue = crate::issues::known_issue(conn, name)?.0.id;
-                if is_needed(conn, canvas, issue, its.thing, &except)? {
+                if is_needed(conn, canvas, issue, its.thing, &taken)? {
                     continue;
                 }
+            }
+            if is_by_hand(conn, canvas, &its, except)? {
+                continue;
             }
             go.push(link);
         }
@@ -318,33 +324,53 @@ pub(crate) fn keep_needed(
     Ok(())
 }
 
-/// Whether the owner made this link by hand, and it still counts.
+/// Whether the owner made this link by hand, and it still counts. `taken`: the events that are being taken
+/// back. A link that was made with one of them goes with it.
 fn is_by_hand(
     conn: &Connection,
     canvas: i64,
-    issue: i64,
-    on: Option<u32>,
+    link: &CanvasLink,
+    taken: &[i64],
 ) -> Result<bool, CoreError> {
+    let issue_of = |to: &LinkedTo| -> Result<Option<i64>, CoreError> {
+        Ok(match to {
+            LinkedTo::Issue(name) => Some(crate::issues::known_issue(conn, name)?.0.id),
+            LinkedTo::Chat(_) => None,
+        })
+    };
+    let issue = issue_of(&link.to)?;
     let mut statement = conn.prepare_cached(
-        "SELECT e.id,added.value ->> '$.to.issue' FROM events e, json_each(e.after,'$.fields.links.add') added
+        "SELECT e.id,added.value -> '$.to' FROM events e, json_each(e.after,'$.fields.links.add') added
          WHERE e.kind='canvas.link' AND e.after ->> 'canvas'=?1 AND added.value ->> 'thing' IS ?2
-             AND added.value ->> '$.to.issue' IS NOT NULL ORDER BY e.id DESC",
+         ORDER BY e.id DESC",
     )?;
-    let mut rows = statement.query(params![canvas, on])?;
+    let mut rows = statement.query(params![canvas, link.thing])?;
     while let Some(row) = rows.next()? {
-        let (event, name): (i64, String) = (row.get(0)?, row.get(1)?);
-        if crate::issues::known_issue(conn, &name)?.0.id != issue {
+        let (event, to): (i64, String) = (row.get(0)?, row.get(1)?);
+        let to: LinkedTo = serde_json::from_str(&to)?;
+        // An issue can have another ID since.
+        if to != link.to && (issue.is_none() || issue_of(&to)? != issue) {
             continue;
         }
         let Some(first) = crate::undo_rules::original_step(conn, event)? else {
             return Ok(false);
         };
+        for one in taken {
+            if crate::undo_rules::original_step(conn, *one)? == Some(first) {
+                return Ok(false);
+            }
+        }
         let op: Option<String> =
             conn.query_row("SELECT op FROM events WHERE id=?1", [first], |r| r.get(0))?;
-        let by_itself = matches!(op.as_deref(), Some("add_to_issue" | "create_issue"));
-        return Ok(!by_itself
-            && crate::undo_rules::last_about(conn, first, i64::MAX, None)?
-                .is_some_and(|(_, holds)| holds));
+        if matches!(op.as_deref(), Some("add_to_issue" | "create_issue")) {
+            return Ok(false);
+        }
+        if crate::undo_rules::last_about(conn, first, i64::MAX, None)?
+            .is_some_and(|(_, holds)| holds)
+        {
+            return Ok(true);
+        }
+        // Somebody took it off, and that was taken back. So it is the link from before.
     }
     Ok(false)
 }
@@ -363,13 +389,17 @@ fn let_link_go(
             "SELECT 1 FROM canvas_links WHERE canvas_id=?1 AND to_kind='issue' AND to_ref=?2 AND thing=?3",
         )?
         .exists(params![canvas, issue, on.unwrap_or(0)])?;
-    if !is_linked
-        || is_needed(tx.conn, canvas, issue, on, &json!(except).to_string())?
-        || is_by_hand(tx.conn, canvas, issue, on)?
-    {
+    if !is_linked || is_needed(tx.conn, canvas, issue, on, &json!(except).to_string())? {
         return Ok(());
     }
     let name = crate::issues::issue_name(tx.conn, issue)?;
+    let link = CanvasLink {
+        to: LinkedTo::Issue(name.clone()),
+        thing: on,
+    };
+    if is_by_hand(tx.conn, canvas, &link, except)? {
+        return Ok(());
+    }
     change_link(tx, canvas, "remove", &name, on)
 }
 

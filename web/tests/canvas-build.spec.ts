@@ -137,6 +137,11 @@ test('a screen that nobody makes says why, and somebody else can be asked', asyn
   const details = page.getByRole('dialog', { name: /^Alternative A:/ })
   await expect(details.getByText('Something calmer')).toBeVisible()
   await page.getByRole('textbox', { name: 'Reason for stopping' }).fill('Two are enough.')
+  // It is still there after somebody looked at something else.
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
+  await page.getByRole('button', { name: /^Waiting for agent-a\./ }).click()
+  await expect(page.getByRole('textbox', { name: 'Reason for stopping' })).toHaveValue('Two are enough.')
   await page.getByRole('button', { name: 'Stop waiting' }).click()
   await page.getByRole('button', { name: /^You stopped waiting\./ }).click()
   await expect(details.getByText('Two are enough.')).toBeVisible()
@@ -144,6 +149,12 @@ test('a screen that nobody makes says why, and somebody else can be asked', asyn
   await page.getByRole('option', { name: /agent-b/ }).click()
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
   await expect(page.getByText('Waiting for agent-b')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toHaveCount(0)
+  // The screen comes while somebody writes why it needn’t.
+  await page.getByRole('button', { name: /^Waiting for agent-b\./ }).click()
+  await page.getByRole('textbox', { name: 'Reason for stopping' }).fill('We have one.')
+  await page.evaluate(() => window.canvased.server.putScreen('agent-b', 'Alternative A', '<p>Here</p>', []))
+  await expect(page.getByRole('region', { name: 'Unsent draft' })).toContainText('We have one.')
 })
 
 test('“Add to existing issue” waits for the title that stands there', async ({ page }) => {
