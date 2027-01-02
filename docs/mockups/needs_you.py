@@ -36,14 +36,14 @@ def news(p, kind, what, n, when, new=True, on=False, said="", to="Inbox.dc.html"
     dot = '<span role="img" aria-label="New" style="flex: none; width: 8px; height: 8px; border-radius: 4px; background: var(--acc)"></span>' if new else ""
     return f"""<a href="{to}" {'aria-current="true"' if on else ""} style="display: flex; gap: 11px; padding: 6px 12px; border-radius: 9px; {"background: var(--sel); --ko: var(--sel)" if on else ""}"><span style="display: flex; padding-top: 1px">{newsmark(p, kind)}</span><span style="flex: 1; min-width: 0; line-height: 1.4"><span style="display: flex; justify-content: space-between; gap: 10px"><span style="font-weight: {600 if new else 500}">{what}</span><span style="flex: none; font-size: 13px; {MUT}">{when}</span></span><span style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; {MUT}"><span>{said}</span>{dot}</span></span></a>"""
 
-def Inbox(small=False, other=None):
-    """`other(p)`: something else than Weld is opened. Gives its line, the newest of what went well, and what stands beside the list."""
+def Inbox(small=False, other=None, attention=False):
+    """`other(p)`: something else than Weld is opened. Gives its line, what stands beside the list. Use attention for a line worth a look."""
     p = Page()
     head = lambda t, when: f'<h2 style="margin: 0; padding: 0 12px 2px; display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 700">{t}<span style="font-size: 13px; font-weight: 400; {MUT}">{when}</span></h2>'
     first, beside_ = other(p) if other else ("", "")
     part = lambda t, rows, first="": f'<h3 style="margin: 0; padding: 8px 12px 3px; font-size: 13px; font-weight: 500; {MUT}">{t} <span style="font-weight: 400">{len(rows) + bool(first)}</span></h3>' + first + "".join(news(p, *a, on=a[2] == 21 and not other) for a in rows)
     left = f"""<section aria-label="What happened" style="flex: 0 0 {312 if small else 404}px; box-sizing: border-box; padding: 14px 10px 0; border-right: 1px solid var(--line); overflow: hidden; display: flex; flex-direction: column; gap: 15px">
-<div>{head("While you were away", "Since 11:20 AM")}{part("May need a look", LOOK)}{part("Went well", WELL[:-1] if other else WELL, first)}</div>
+<div>{head("While you were away", "Since 11:20 AM")}{part("Worth a look" if attention else "May need a look", LOOK, first if attention else "")}{part("Went well", WELL[:-1] if other else WELL, "" if attention else first)}</div>
 <div>{head("Before that", "")}{"".join(news(p, *a, new=False) for a in BEFORE)}</div></section>"""
     pad = "24px 26px" if small else "34px 44px"
     right = f"""<article style="flex: 1; min-width: 0; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: column; gap: 20px">
@@ -67,10 +67,13 @@ def desktop(p, menu=""):
     blank = "".join('<span style="width: 46px; height: 46px; border-radius: 11px; background: var(--line)"></span>' for _ in range(3))
     dock = f'<div aria-label="Dock" style="position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 8px; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); display: flex; gap: 9px">{blank}<span style="position: relative">{face(46)}<span style="position: absolute; top: -7px; right: -7px; min-width: 22px; box-sizing: border-box; padding: 0 6px; border-radius: 11px; background: var(--stuck); color: var(--panel); font-size: 13px; line-height: 22px; font-weight: 700; text-align: center">4</span></span>{blank}</div>'
     return menubar, app, dock, face
+def mac_notice(face, title, detail):
+    return f'<div role="alert" style="position: absolute; right: 16px; top: 44px; width: 356px; box-sizing: border-box; padding: 13px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); box-shadow: 0 14px 40px rgba(10, 14, 20, .26); display: flex; align-items: center; gap: 12px">{face(40)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="display: flex; justify-content: space-between; gap: 10px"><strong>{title}</strong><span style="font-size: 13px; {MUT}">now</span></span><span>{detail}</span></span></div>'
+
 def Notice():
     p = Page()
     menubar, app, dock, face = desktop(p)
-    note = f'<div role="alert" style="position: absolute; right: 16px; top: 44px; width: 356px; box-sizing: border-box; padding: 13px 14px; border: 1px solid var(--line); border-radius: 18px; background: var(--card); box-shadow: 0 14px 40px rgba(10, 14, 20, .26); display: flex; align-items: center; gap: 12px">{face(40)}<span style="flex: 1; min-width: 0; line-height: 1.35"><span style="display: flex; justify-content: space-between; gap: 10px"><strong>Weld is stuck</strong><span style="font-size: 13px; {MUT}">now</span></span><span>NON-21, Bring issues over from Linear</span></span></div>'
+    note = mac_notice(face, "Weld is stuck", "NON-21, Bring issues over from Linear")
     return wrap("A notice on the Mac", menubar + app + note + dock, p, 960, 640, WINDOW + "; background: var(--sel)")
 
 # ------------------------------------------------ My issues

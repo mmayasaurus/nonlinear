@@ -193,12 +193,15 @@ def _group_list_html(p, groups, active, cross=None, small=False, dimmed=False):
     dim = "opacity: .42; " if dimmed else ""
     return f'<div style="{dim}display: flex; flex-direction: column; gap: {grp_gap}px">{"".join(parts)}{cross_h}</div>'
 
-def settings_side(p, area, active, small=False, query="", hits_html="", scroll_up=0, show_thumb=None):
+def settings_side(p, area, active, small=False, query="", hits_html="", scroll_up=0, show_thumb=None, sections=None):
     """Settings left list taking the place of the main sidebar.
-    `area`: 'prefs', 'crew', or 'today'. `show_thumb`: optional (top_px, height_px) scrollbar inside the list area."""
+    `area`: 'prefs', 'crew', 'today', or the title when sections are supplied.
+    `show_thumb`: optional (top_px, height_px) scrollbar inside the list area."""
     w = 224 if small else 236
     pad = "10px 9px 8px" if small else "12px 10px 10px"
-    if area == "prefs":
+    if sections is not None:
+        area_title, groups, cross = area, sections, None
+    elif area == "prefs":
         area_title = "Preferences"
         groups = PREF_GROUPS
         cross = ("crew", "Crew and accounts", "CrewWays.dc.html")

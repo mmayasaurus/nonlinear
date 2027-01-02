@@ -154,6 +154,7 @@ struct Here {
     mode: Option<WorkChoice>,
     commands: BTreeSet<String>,
     session: Option<(nonlinear_core::ChatContext, String)>,
+    earlier: BTreeMap<i64, (ChatContext, String)>,
     memories: BTreeMap<i64, String>,
     question: Option<Arc<Question>>,
 }
@@ -588,6 +589,32 @@ impl Work {
         }
     }
 
+    pub(super) fn handoff(&self, app: &App) -> Result<Vec<String>, TalkError> {
+        self.check(app)?;
+        let view = self.view(&app.talks.book().rights);
+        let mut facts = vec![
+            format!("Work folder · {}", view.folder),
+            format!(
+                "Project access · {}. Access ends when you choose Just talk or quit Nonlinear.",
+                view.mode
+            ),
+        ];
+        if let Some(branch) = nonlinear_wire::branch_at(self.path()) {
+            facts.push(format!("Branch · {}", visible(&branch)));
+        }
+        match crate::code::uncommitted(app, &self.root) {
+            Ok(names) => facts.extend(
+                names
+                    .iter()
+                    .map(|n| format!("Uncommitted · {}", visible(n))),
+            ),
+            Err(_) => facts
+                .push("Couldn’t compare the folder with the last commit. Check Changes.".into()),
+        }
+        self.check(app)?;
+        Ok(facts)
+    }
+
     pub(super) fn project(&self) -> i64 {
         self.folder.project
     }
@@ -638,6 +665,22 @@ impl Work {
 
     pub(super) fn end_question(&self) {
         lock(&self.here).question = None;
+    }
+
+    // A working session is only resumable inside the original folder grant.
+    pub(super) fn crossed(&self, note: i64) {
+        let mut here = lock(&self.here);
+        if let Some(old) = here.session.take() {
+            here.earlier.insert(note, old);
+        }
+    }
+
+    pub(super) fn earlier(&self, note: i64, context: ChatContext) -> Option<String> {
+        lock(&self.here)
+            .earlier
+            .get(&note)
+            .filter(|(was, _)| *was == context)
+            .map(|(_, id)| id.clone())
     }
 
     pub(super) fn forget_session(&self) {
@@ -789,7 +832,7 @@ fn note(app: &App, chat: i64, words: &str) -> Result<(), TalkError> {
     Ok(())
 }
 
-fn current(book: &Book, chat: i64, work: Option<&Work>) -> bool {
+pub(super) fn current(book: &Book, chat: i64, work: Option<&Work>) -> bool {
     !book.paused
         && match (work, book.work.get(&chat)) {
             (None, None) => true,
@@ -798,7 +841,7 @@ fn current(book: &Book, chat: i64, work: Option<&Work>) -> bool {
         }
 }
 
-fn idle(book: &Book, chat: i64) -> bool {
+pub(super) fn idle(book: &Book, chat: i64) -> bool {
     !book.answers.contains_key(&chat)
         && !book.starting.contains_key(&chat)
         && !book.waiting.iter().any(|(n, _)| *n == chat)

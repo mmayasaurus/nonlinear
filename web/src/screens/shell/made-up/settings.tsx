@@ -14,7 +14,7 @@ import { toast } from '../../../parts/toast.tsx'
 import type { Snapshot } from '../../../wire/Snapshot.ts'
 import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
-import { SampleCrewContext } from '../../../gallery/crew-context.tsx'
+import { SampleCrewContext, useSampleChatPreferences } from '../../../gallery/crew-context.tsx'
 import { WhoIsThere } from '../../crew/who-is-there.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
@@ -94,7 +94,8 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const pageId = page === 'look' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
+  const chatPreferences = useSampleChatPreferences()
+  const pageId = page === 'look' || page === 'chats' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -112,6 +113,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
+  if (page === 'chats') return chatPreferences
   if (page === 'finding') return <LiveFinding />
   if (page === 'docs') return <DocsPreferences saving="saved" />
   if (page === 'practice') return <PracticeExample page="Key" off={undefined} />

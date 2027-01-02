@@ -174,7 +174,7 @@ Read in the code on 2026-12-28. All in `web/src/screens/`, unless it says otherw
 | Slot | Where today | A list today? | Smallest change |
 |---|---|---|---|
 | `pages` | `all.ts`, `shell/{screen.ts,sidebar.tsx,shell.tsx}` | Yes | Two addresses, `/addons` and `/addons/:addon/:view?` (`:page` is taken for fixed pages). `Sidebar` takes `addonEntries` for a group "Add-ons" above the foot, last in band 4 of [One page, several plans](2026-12-28-one-page-several-plans.md), only if there is one |
-| `settings` | `shell/{settings-find.ts,settings-side.tsx}` | Yes (`buildSettingsGroups`) | A page "Add-ons" in Preferences, This Mac, between "Finding" and "New versions". `SettingsSide` takes `addonSettingsGroups`, so "Find a setting" and `⌘K` find them |
+| `settings` | `shell/{settings-find.ts,settings-side.tsx}` | Yes (`buildSettingsGroups`) | Settings > Tools and skills > Add-ons. `SettingsSide` takes `addonSettingsGroups`, so "Find a setting" and `⌘K` find them |
 | `commands` | `command/{commands.tsx,command-menu.tsx}`, `web/src/keys.ts` | Half | One more `CommandGroup`, at the end of group 2 there. What changes something has `changes: true`. `Situation` gets `extra?: readonly AddonBinding[]` and `KeyRead` gets `addon?: string`. Ours and `taken` are asked first, so no add-on can take a key of ours |
 | `issue.badges` | `issues/row.tsx` (`Facts`, `cardLook`) and `issue-top` in `issue/issue-page.tsx` | No | Off at first. Each stands under "Display" with the add-on's name, for each view, and is turned on there. On a card and a row it counts as one of the four quiet marks ([One page, several plans](2026-12-28-one-page-several-plans.md), 14); what has no room stands behind "+2". On the issue's page all show. Their words go into `cardLook`, so the arrows between columns stay right |
 | `issue.actions` | `issue/menu.tsx` (`IssueMenu`) | No | At the end of the menu |
@@ -307,7 +307,7 @@ Each line has its test in Task 11.
 
 ## What can be set
 
-Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever" are `None` in the code. "Add-ons" is the page in Preferences. Trust ("No" at first) and calls a minute (600, 60 of them changes) are 9e's own settings and stand on each add-on's page.
+Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever" are `None` in the code. Add-ons stands in Settings > Tools and skills. Trust ("No" at first) and calls a minute (600, 60 of them changes) are 9e's own settings and stand on each add-on's page.
 
 | Setting | First choice, and why | The others | What can go wrong | Where, and task |
 |---|---|---|---|---|
@@ -320,7 +320,7 @@ Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever
 | From your organization (`addons.org_policy`) | **Shown to me, with what it wants** | Off for one / Don't show me any | "What the others use is missing in your window." | Add-ons, in sight. 8 |
 | Memory of a worker, room for its data, time for one call (`addons.worker_memory_mb`, `addons.storage_mb`, `addons.worker_cpu_seconds`) | **128 MB, 10 MB, 5 seconds.** Enough for a small helper | Any number / No limit, for the time "Never stop it" | "One mistake can fill your disk or keep this Mac busy until you stop it." | Add-ons, folded. 5, 6 |
 | Very big add-ons (`addons.biggest_mb`) | **Ask first,** over 20 MB, or 100 MB unpacked | Any number / Never ask | "It can fill your disk." | Add-ons, folded. 3 |
-| What was in the trash (`addons.trash_keep`) | **For ever** | As the trash does | "Its settings and data are gone then." | Add-ons, folded. 3 |
+| What was in the trash (`addons.trash_keep`) | **For ever** | As the trash does | "Its settings and data are gone then." | Settings > Tools and skills > Add-ons, in sight. 3 |
 
 **What has no setting:** the 2 seconds of a guard (decision 6).
 
@@ -328,7 +328,7 @@ Rows of `SETTINGS` (stage 13). Rights are always in sight. "Never" and "For ever
 
 | | Recommendation | If you say nothing |
 |---|---|---|
-| 1. Where does "Add-ons" stand in the settings? | **Preferences, This Mac,** between "Finding" and "New versions", with a quiet link from "Appearance" and "Tools and skills" | There |
+| 1. Where does "Add-ons" stand in the settings? | **Settings > Tools and skills > Add-ons**, with a quiet link from "Appearance" | There |
 | 2. **May the license "Apache-2.0 WITH LLVM-exception" go on our list?** Without it there is no WebAssembly. It is Apache-2.0, which is on the list, but asks for less | **Yes** | It isn't added. Workers get the Mac's older fence, `sandbox-exec` |
 | 3. When does the list open to everybody? It stands in your name, and something bad has to come out quickly | **Not at first:** only your own add-ons. After Task 11, when you want to look after it | Only your own |
 | 4. Do add-ons with Full access go in by themselves, too? | **No.** You look at each | They wait for you |
