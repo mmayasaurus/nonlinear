@@ -8,11 +8,13 @@ import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
+import type { TurnFile } from '../../wire/TurnFile.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { Writing } from '../issue/props.ts'
 import type { KeyModelPrices } from '../keys/chat-keys.ts'
 import type { MoreOfChat, MoreOfModels } from './not-in-wire.ts'
 import type { ChatAccount } from './words.ts'
+import type { Around } from './around-field.tsx'
 
 /** The names of the drafts of one chat: what is written to the model, its new name, what is told
     the model about the whole chat, and what is typed into a free line of its settings. The
@@ -51,6 +53,7 @@ export interface GoingAlong {
 export type ChatPlaceOfNo =
   | 'refresh' | 'say' | 'stop' | 'go_on' | 'ask_again' | 'older' | 'rename' | 'trash'
   | 'tune' | 'usual' | 'money' | 'model' | 'ask_too' | 'start_model' | 'work_pane'
+  | 'branch' | 'chapter' | 'page'
 export type ChatSaving = Partial<Record<ChatPlaceOfNo, Sending>>
 
 /** What somebody does in a chat. `then` is called once the server has it, and not before: it
@@ -70,6 +73,8 @@ export interface ChatDoes {
   onAskAgain: () => void
   /** Older messages are asked for. */
   onOlder: () => void
+  /** A link led to a message that isn't in this chat. */
+  onMissing?: (said: number) => void
   onAddFiles: (files: File[]) => void
   onLeaveOut: (key: string) => void
   onRename: (name: string, then: () => void) => void
@@ -100,12 +105,20 @@ export interface ChatDoes {
   /** Starts a model on this Mac after it waited for confirmation, then resumes the chat. */
   onStartModel?: (model: number) => void
   onContinue?: () => void
+  /** A new chat with everything up to this message. It opens once it is there. */
+  onBranch?: (said: number) => void
+  onMoreFiles?: (said: number, from: number) => Promise<TurnFile[]>
+  /** An empty name takes the chapter away. */
+  onChapter?: (said: number, was: string, name: string, then: () => void) => void
+  onMakePage?: (page: { name: string; text: string }) => void
 }
 
 export interface ChatProps {
   /** A message to bring into view when arriving from Search. */
   found?: { id: number; words: string } | undefined
   contextSettings?: ReactNode
+  /** What stands around the line to write in. Without it only what costs money and where it runs. */
+  around?: Around | undefined
   projectName?: string | undefined
   /** Project conversations use the same controls, with the live issues and suggestions below each answer. */
   afterMessage?: (id: number, returnTo: () => HTMLElement | null | undefined) => ReactNode

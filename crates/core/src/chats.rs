@@ -40,6 +40,8 @@ pub struct ChatToRun {
     pub tuning: Tuning,
     pub instructions: String,
     pub their_id: Option<String>,
+    /// `their_id` is the conversation of another chat: the program goes on in a copy of it.
+    pub fork: bool,
     pub context: ChatContext,
 }
 
@@ -438,6 +440,21 @@ impl Store {
                 } else {
                     crate::fill::latest(conn, id)?
                 },
+                from: if for_model {
+                    None
+                } else {
+                    crate::chat_points::from(conn, id)?
+                },
+                branches: if for_model {
+                    Vec::new()
+                } else {
+                    crate::chat_points::branches(conn, id)?
+                },
+                chapters: if for_model {
+                    Vec::new()
+                } else {
+                    crate::chat_points::chapters(conn, id)?
+                },
                 limit: None,
                 limit_at: None,
                 chat: chat.row,
@@ -460,6 +477,7 @@ impl Store {
             check_lead(conn, &chat.row)?;
             let context = ChatContext::read(conn, &chat.row, project)?;
             Ok(ChatToRun {
+                fork: false,
                 context,
                 agent: crate::chat_context::agent(conn, &chat.row)?,
                 project_chat: chat.row.lead_project,

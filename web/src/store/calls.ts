@@ -40,6 +40,7 @@ import type { ScreenView } from '../wire/ScreenView.ts'
 import type { ScreensAsked } from '../wire/ScreensAsked.ts'
 import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { ChatFrom } from '../wire/ChatFrom.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOffer } from '../wire/ChatOffer.ts'
 import type { OfferTaken } from '../wire/OfferTaken.ts'
@@ -47,6 +48,7 @@ import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { TurnFile } from '../wire/TurnFile.ts'
 import type { CodeFile } from '../wire/CodeFile.ts'
 import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
@@ -385,6 +387,12 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   offers: ChatOffer[]
   take_offer: OfferTaken
   leave_offer: number
+  branch: number
+  turn_file: CodeFile
+  turn_files: TurnFile[]
+  suggestion: null
+  said_at: ChatFrom | null
+  chapter: null
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
@@ -846,6 +854,12 @@ const windowKinds = {
     offers: 'looks',
     take_offer: 'changes',
     leave_offer: 'changes',
+    branch: 'changes',
+    turn_file: 'looks',
+    turn_files: 'looks',
+    suggestion: 'changes',
+    said_at: 'looks',
+    chapter: 'changes',
   },
   decide_from: 'changes',
   find_in_rooms: 'looks',

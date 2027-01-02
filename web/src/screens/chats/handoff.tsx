@@ -13,7 +13,7 @@ import type { ChatHandoff } from '../../wire/ChatHandoff.ts'
 import type { HandoffLine } from '../../wire/HandoffLine.ts'
 import { About } from '../said/about.tsx'
 import type { ChatProps } from './props.ts'
-import { isBusy } from './words.ts'
+import { canLoadEarlier, isBusy } from './words.ts'
 import './handoff.css'
 
 export function StaysHere() {
@@ -75,17 +75,19 @@ export function useHandoff({ page, does, saving, writing, drop, off, box, reveal
     isBusy(page.chat) || page.chat.has_open_ask || page.chat.work?.asking ? 'Wait for the reply to finish or answer the pending question.' :
       !latest ? 'Send a message first.' : undefined)
   const locate = useEffectEvent(() => {
+    if (target === undefined) return
     const one = box.current?.querySelector<HTMLElement>(`[data-said="${String(target)}"]`)
     if (one) {
       reveal(one)
       one.tabIndex = -1
       one.focus({ preventScroll: true })
       queueMicrotask(() => { follow(undefined) })
-    } else if (!page.more || saving?.older?.refused) {
+    } else if (!canLoadEarlier(page, target, saving?.older?.refused)) {
+      does.onMissing?.(target)
       queueMicrotask(() => { follow(undefined) })
-    } else if (!saving?.older?.isSaving && !off) does.onOlder()
+    } else if (!saving?.older?.isSaving) does.onOlder()
   })
-  useEffect(() => { if (target !== undefined) locate() }, [target, page.said, page.more, saving?.older?.isSaving, saving?.older?.refused, off])
+  useEffect(() => { if (target !== undefined) locate() }, [target, page.said, page.more, saving?.older?.isSaving, saving?.older?.refused])
   const close = () => { open(undefined); hide(preview?.note) }
   const press = does.onRefresh
   const boundary = page.boundary
@@ -93,7 +95,7 @@ export function useHandoff({ page, does, saving, writing, drop, off, box, reveal
     ? () => { press(latest, { go_back: { boundary } }, close) } : undefined
   const showing = !!selected && !!document
   return {
-    restore, open, off: why, now: () => { if (latest) press?.(latest, 'now') },
+    restore, open, goTo: follow, off: why, now: () => { if (latest) press?.(latest, 'now') },
     notice: <>
       {job && <Goes returnTo={returnTo}><div className="chat-refresh" role="status">
         {job.stage === 'review'
@@ -145,9 +147,9 @@ function Panel({ note, handoff: h, preview, editable, close, follow, writing, dr
   const show = ({ text, source }: HandoffLine, i: number) => {
     const at = page.said.find((s) => s.id === source)?.at
     return <p key={i} data-key={i}><Words>{text}</Words>{' '}
-      <Button size="tiny" look="text" onPress={(event) => { const pane = event.target.closest('aside'); if (pane && getComputedStyle(pane).position === 'absolute') close(); follow(source) }}>
+      {source > 0 && <Button size="tiny" look="text" onPress={(event) => { const pane = event.target.closest('aside'); if (pane && getComputedStyle(pane).position === 'absolute') close(); follow(source) }}>
         {at === undefined ? 'Show message' : <><span className="unseen">Show message at </span><When at={at} form="time" /></>}
-      </Button>
+      </Button>}
     </p>
   }
   const lines = (label: string, rows: HandoffLine[], latestFirst = false) => (

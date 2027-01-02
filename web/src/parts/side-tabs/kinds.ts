@@ -25,6 +25,10 @@ export type SideTab =
       version?: number | undefined
     }
   | { id: string; kind: 'tasks'; selected?: string | undefined }
+  /** Only beside a chat with a model. */
+  | { id: string; kind: 'chapters' }
+  /** One file as a reply changed it. It stays like that, whatever happens in the folder later. */
+  | { id: string; kind: 'turn'; said: number; path: string }
 
 export type SideTabKind = SideTab['kind']
 
@@ -106,6 +110,26 @@ export const sideTabKinds: readonly AnySideTabKindDef[] = [
     shortName: () => 'Tasks',
     fullName: () => 'Background tasks',
     same: () => true,
+  },
+  {
+    kind: 'chapters',
+    label: 'Chapters',
+    description: 'Named places in this chat',
+    icon: 'flag',
+    addable: false,
+    shortName: () => 'Chapters',
+    fullName: () => 'Chapters',
+    same: () => true,
+  },
+  {
+    kind: 'turn',
+    label: 'File in a reply',
+    description: 'What one reply changed in a file',
+    icon: 'file',
+    addable: false,
+    shortName: (tab) => fileBaseName(tab.path),
+    fullName: (tab) => `${tab.path} (one reply)`,
+    same: (a, b) => a.said === b.said && a.path === b.path,
   },
 ]
 

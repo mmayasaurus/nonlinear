@@ -381,6 +381,7 @@ export function moreOf(op: Op): 'basics' | Part | undefined {
   if ('owner' in op && typeof op.owner === 'object' && 'change_page' in op.owner) return 'pages'
   if ('window' in op && typeof op.window === 'object') {
     if ('add_docs_folder' in op.window || 'change_docs_folder' in op.window || 'write_docs_text' in op.window) return 'pages'
+    if ('chats' in op.window && typeof op.window.chats === 'object' && 'suggestion' in op.window.chats) return 'prefs'
     if ('chats' in op.window && kindOf(op) !== 'looks') return 'chats'
     if ('change_hooks' in op.window || 'set_crew_talk' in op.window) return 'crew'
     if ('count_tokens' in op.window) return 'usage'

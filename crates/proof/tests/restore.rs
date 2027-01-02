@@ -16,6 +16,7 @@ mod common;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use nonlinear_core::code::CodeSave;
+use nonlinear_core::fill::Report;
 use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{
     Actor, AiProgram, ChatFind, ChatPlace, Ctx, Home, Limit, NewChat, NewChatFile, OwnUse,
@@ -23,8 +24,8 @@ use nonlinear_core::{
 };
 use nonlinear_server::{Source, read_session_files, states};
 use nonlinear_wire::{
-    BroughtFrom, ChatPurpose, CodeDraft, KeyLimit, KeyLimits, KeySettings, NoteTaken, OldLine,
-    OldTalk, PauseWhat,
+    BroughtFrom, ChatPurpose, CodeDraft, CodeHow, KeyLimit, KeyLimits, KeySettings, NoteTaken,
+    OldLine, OldTalk, PauseWhat, TurnChanged, TurnFile, TurnUse,
 };
 use rusqlite::types::Value as Cell;
 use rusqlite::{Connection, Row};
@@ -53,6 +54,56 @@ fn open(place: &Place) -> Store {
     let store = Store::open(Home::open(&place.data).unwrap(), Arc::new(SystemClock)).unwrap();
     store.start_worked().unwrap();
     store
+}
+
+/// The answer is whole, and it changed one file more than travel with a reply.
+fn changes_many_files(store: &Store, answer: i64) {
+    let files = (0..301).map(|number| TurnFile {
+        path: format!("file-{number}"),
+        how: CodeHow::New,
+        lines: Some((1, 0)),
+        about: None,
+    });
+    let report = Report {
+        session: None,
+        resumed: false,
+        skip_refresh: false,
+        thread_total: None,
+        readings: vec![],
+        answered_as: None,
+        usage: TurnUse {
+            place: ChatPlace::Account {
+                program: AiProgram::Claude,
+                account: Some(1),
+            },
+            project: None,
+            agent: None,
+            requested: "model-a".into(),
+            instructions: 0,
+            project_text: 0,
+            earlier: 0,
+            files: 0,
+            file_text: 0,
+            changed: Some(TurnChanged {
+                before: 1,
+                after: 2,
+                count: 301,
+                added: 301,
+                removed: 0,
+                by_command: false,
+                at_least: false,
+                about: None,
+                files: files.collect(),
+            }),
+            tokens: None,
+        },
+    };
+    let whole = SaidState::Whole;
+    assert!(
+        store
+            .chat_said_with_report(answer, whole, String::new(), None, Some(&report))
+            .unwrap()
+    );
 }
 
 fn some_chats(place: &Place) {
@@ -93,7 +144,7 @@ fn some_chats(place: &Place) {
         .chat_add(&[(answer, "Café and 漢字.".into())])
         .unwrap();
     assert!(refused.is_empty());
-    assert!(store.chat_said(answer, SaidState::Whole).unwrap());
+    changes_many_files(&store, answer);
 
     let copy = OldTalk {
         source: BroughtFrom::File,

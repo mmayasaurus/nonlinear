@@ -1024,10 +1024,15 @@ pub(crate) fn said_before(
             turn_use: if for_model {
                 None
             } else {
-                row.get::<_, Option<String>>(16)?
+                let mut usage = row
+                    .get::<_, Option<String>>(16)?
                     .as_deref()
-                    .map(serde_json::from_str)
-                    .transpose()?
+                    .map(serde_json::from_str::<nonlinear_wire::TurnUse>)
+                    .transpose()?;
+                if let Some(changed) = usage.as_mut().and_then(|all| all.changed.as_mut()) {
+                    changed.files.truncate(crate::turn_changes::LISTED);
+                }
+                usage
             },
             memory: None,
             ask,

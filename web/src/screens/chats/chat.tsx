@@ -2,6 +2,7 @@ import { use, useEffect, useEffectEvent, useId, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
+import { useSendGuard } from '../../parts/send-with.ts'
 import { textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
@@ -35,13 +36,21 @@ import { ChatLeaving } from './keeps-focus.tsx'
 import type { MoreOfChat, RunsAt } from './not-in-wire.ts'
 import { OtherModel, WorkProject } from './pick.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
+import { copyText } from '../../parts/copy-button.tsx'
+import { appendQuote } from '../issue/quote.ts'
+import { QuoteInComment } from '../issue/quote-button.tsx'
+import { BeganAt, ChapterName, messageHref, useStableActs, WentOn } from './at-message.tsx'
+import { Chapters } from './chapters.tsx'
+import { suggestWords } from './around.ts'
+import { Above, useHeld } from './around-field.tsx'
+import { suggestionsFor, type Suggestion } from './suggestions.ts'
 import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { chatName, FREE, whereItRuns, isBusy, issueFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
+import { accountOf, chatName, FREE, whereItRuns, isBusy, isGoneFrom, issueFrom, madeFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
 import { useHandoff } from './handoff.tsx'
 import { ContextUsed } from './fill.tsx'
@@ -64,14 +73,14 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, found, contextSettings, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, found, contextSettings, around, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const copy = 'brought' in chat.place
   const modelOff = off ?? sendOff
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
-  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | 'work' | null>(null)
+  const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | 'work' | 'around' | null>(null)
   const [project, setProject] = useState<number | null>(null)
   const [isNaming, setNaming] = useState(false)
   const [pendingSecret, setPendingSecret] = useState<SidebarQuotePayload | null>(null)
@@ -80,7 +89,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
   // A saved turn has no record of where its model ran. Only label replies we saw finish here.
   const free = 'mac' in chat.place && whereItRuns(chat.place, about?.runs).costs === FREE
-  const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff, projectName }, setOpens, free)
+  const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff, around, projectName }, setOpens, free)
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -96,13 +105,74 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
   const field = () => section.current?.querySelector<HTMLElement>('.chat-write textarea')
   const drop = useThrowAway(writing)
   const handoff = useHandoff({ page, does, saving, writing, drop, off: modelOff, box, reveal: tools.reveal, returnTo: field })
+  const line = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { line.current = section.current?.querySelector('.chat-write textarea') ?? null })
+  const [chaptering, setNamingOf] = useState<number>()
+  const chapterOf = (id: number) => page.chapters?.find((one) => one.said === id)?.name
+  const unchapter = (id: number) => { does.onChapter?.(id, chapterOf(id) ?? '', '', () => undefined) }
+  const quote = (text: string) => {
+    const next = appendQuote(textOf(writing, WORDS), text)
+    if (!next) return
+    writing.write(WORDS, next.text)
+    const at = line.current
+    at?.focus()
+    // The field gets the words first, and then the cursor goes below the quote.
+    requestAnimationFrame(() => { at?.setSelectionRange(at.value.length, at.value.length) })
+  }
+  const made = (one: ChatSaid) => madeFrom(page, one, messageHref(chat.id, one.id))
+  const acts = useStableActs({
+    copy: (one) => { copyText(one.words) },
+    quote: (one) => { quote(one.words) },
+    branch: (one) => { does.onBranch?.(one.id) },
+    chapter: (one) => { setNamingOf(one.id) },
+    noChapter: (one) => { unchapter(one.id) },
+    issue: (one) => { const { title, text } = made(one); does.onMakeIssue({ title, description: text }) },
+    page: (one) => { const { title, text } = made(one); does.onMakePage?.({ name: title, text }) },
+  })
+  const openTab = sidebar?.controller.open
+  const onTurnFile = openTab && ((id: number, ...paths: readonly string[]) => { openTab(...paths.map((path) => ({ kind: 'turn' as const, said: id, path }))) })
+  const noBranch = copy ? 'This is a copy. Use the button below the conversation to continue' :
+    chat.lead_project != null ? 'You can’t start a new chat from a project conversation' :
+      saving.branch?.isSaving ? 'Creating the new chat…' : does.onBranch ? undefined : 'It isn’t available here'
+  const noQuote = copy ? 'You can’t write in a copy' : modelOff
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
+  // Everything that a suggestion goes by is here already. They change with the next answer, and
+  // not while somebody writes.
+  const answered = said.findLast(({ by }) => by === 'model')
+  const isTyping = words !== ''
+  const limits = [page.limit, ...(accountOf(chat.place, accounts)?.limits?.limits ?? [])].flatMap((one) => one ? [100 - one.used] : [])
+  const suggested = useHeld(`${String(answered?.id)} ${chat.state === 'quiet' ? 'over' : 'busy'} ${JSON.stringify(chat.work?.facts)}`, isTyping, chat.state !== 'quiet' || !around ? [] : suggestionsFor({
+    page, left: limits.length ? Math.min(...limits) : undefined, own: around.own, hidden: around.hidden,
+    cannot: [...(!does.onRefresh || handoff.off !== undefined ? ['refresh' as const] : []), ...(chat.work ? ['other_model' as const] : [])],
+  }))
+  const isSending = saving.say?.isSaving ?? false
+  const sendGuard = useSendGuard(isSending)
+  const notNow = sendOff ?? whyNoSending(page, about, companyKeys)
+  const suggest = ({ does: what }: Suggestion) => {
+    if (what === 'refresh') handoff.now()
+    else if (what === 'other_model') setOpens('goes_on')
+    else {
+      suggestWords(what.words, {
+        sends: (around?.sendsAtOnce ?? false) && !isTyping && files.length === 0 && readQuotesDraft(writing).length === 0 && notNow === undefined,
+        guard: sendGuard,
+        say: (text) => does.onSay(text, () => undefined),
+        write: (text) => {
+          writing.write(WORDS, words.trim() === '' ? text : `${words.trimEnd()}\n${text}`)
+          const at = line.current
+          at?.focus()
+          requestAnimationFrame(() => { at?.setSelectionRange(at.value.length, at.value.length) })
+        },
+      })
+    }
+  }
   /** Another model that the server doesn't have yet. */
   const chosen = other.open
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
   /** Answers to closed questions and settings this model no longer has. */
   const gone = (draft: string) => {
+    const chapter = /^chapter (\d+)$/.exec(draft)
+    if (chapter && isGoneFrom(page, Number(chapter[1]))) return 'in a chapter name for a message no longer in this chat'
     const asked = askOfDraft(draft)
     if (asked !== null) return goneAnswer(said.find((one) => one.ask?.id === asked)?.ask, page.more)
     const setting = settingOfDraft(draft)
@@ -120,6 +190,9 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
     ['Not asked.', saving.ask_too?.refused],
     ['Not in Trash.', saving.trash?.refused],
     ['Access unchanged.', saving.work_pane?.refused],
+    ['No new chat was made.', saving.branch?.refused],
+    ['Chapter unchanged.', chaptering === undefined ? saving.chapter?.refused : undefined],
+    ['No page was made.', saving.page?.refused],
   ]
   /** Each of these begins a chat of its own, so none may take the place of another. */
   const whyNotNow = opens === 'goes_on' ? undefined : saving.ask_too?.isSaving ? 'Not before the last one has begun' : opens === 'sees' ? whyHeld(files) : undefined
@@ -228,6 +301,8 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
               {writing.drafts[NAME] ? 'Go on renaming' : 'Rename'}
             </MenuItem>}
             {tools.menu}
+            {!copy && around && <MenuItem icon="display" onAction={() => { setOpens('around') }}>Around the message box…</MenuItem>}
+            {sidebar && <MenuItem icon="flag" right={page.chapters?.length ? String(page.chapters.length) : undefined} onAction={() => { sidebar.controller.open({ kind: 'chapters' }) }}>Chapters</MenuItem>}
             {!copy && does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context…</MenuItem>}
             {!copy && does.onAskToo && <MenuItem icon="comment" off={modelOff} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
             {!copy && <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Make an issue from this</MenuItem>}
@@ -260,6 +335,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
           <ol>
             {said.flatMap((one, i) => page.refresh?.note === one.id && one.by === 'note' ? [] : [
               tools.day(i, one.at),
+              chapterOf(one.id) !== undefined && <li key={`chapter ${String(one.id)}`} className="chat-day chat-chapter"><Words>{chapterOf(one.id) ?? ''}</Words></li>,
               <Said
                 key={one.id}
                 chat={chat.id} project={chat.work?.project ?? chat.lead_project}
@@ -270,7 +346,12 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
                 isLast={one === tools.last}
                 pictureOf={pictureOf}
                 onOpenQuote={handleOpenQuote}
+                onTurnFile={onTurnFile}
+                chapter={chapterOf(one.id)}
+                {...{ acts, noBranch, noQuote, off }}
               />,
+              page.from?.here === one.id && <BeganAt key="from" from={page.from} />,
+              page.branches?.some(({ said }) => said === one.id) && <WentOn key={`went ${String(one.id)}`} chats={page.branches.filter(({ said }) => said === one.id)} />,
               afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={field} />,
             ])}
           </ol>
@@ -289,6 +370,7 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
         </div>
       </div>
       {tools.end}
+      {!copy && <QuoteInComment container={box} field={line} disabled={modelOff !== undefined} onQuote={quote} label="Quote" quotable=".said-parts, .said-written" inCommands={false} />}
       {!copy && <>
       <Heard said={said} model={chat.model} />
 
@@ -301,12 +383,16 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
 
+      {around && <Above {...{ around, page, isTyping }} suggestions={suggested} off={modelOff ?? (isSending && around.sendsAtOnce ? 'Sending your last message…' : undefined)} onSuggest={suggest}
+        onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} />}
+
       <AllOff value={modelOff}>
         <Write said={said}
           to={chat.model}
           {...{ writing, files, saving, does }}
           isBusy={isBusy(chat)}
-          notNow={sendOff ?? whyNoSending(page, about, companyKeys)}
+          notNow={notNow}
+          guard={sendGuard}
           noPictures={about?.pictures === false}
           textOnly={textOnly}
           onAskOther={does.onAskToo ? () => { setOpens('sees') } : undefined}
@@ -324,9 +410,9 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
           }
           foot={
             <>
-              <ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />
+              {tools.foot(<ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />)}
               {projectFoot}
-              {tools.workFoot ?? ('key' in chat.place ? (
+              {!chat.work && ('key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
               ) : (
                 <Where talks={!projectFoot} place={chat.place} runs={about?.runs} does={isAway ? 'Nothing goes anywhere else while it’s away.' : textOnly ? model?.note ?? 'Text only.' : undefined} />
@@ -372,14 +458,16 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
       }}
     >
       <div className="handoff-layout">
-      {!copy && sidebar ? (
+      {sidebar ? (
         <SideLayout
           controller={sidebar.controller}
           defaultWidth={sidebar.defaultWidth}
           isActiveSurface={sidebar.isActiveSurface ?? isNow}
           supportsTasks={sidebar.supportsTasks}
           availableFiles={sidebar.availableFiles}
-          renderTab={(tab) => sidebar.renderTab(tab, {
+          renderTab={(tab) => tab.kind === 'chapters' ? (
+            <Chapters chapters={page.chapters ?? []} off={off} onOpen={handoff.goTo} onRename={setNamingOf} onRemove={unchapter} />
+          ) : sidebar.renderTab(tab, {
             onQuote: handleQuote,
             onOpenOwnTab: (issue, folder, change) => {
               sidebar.controller.open({ kind: 'diff', issue, folder, path: change.path, was: change.was })
@@ -412,6 +500,25 @@ function One({ page, found, contextSettings, projectName, afterMessage, projectF
           }
         >
           <WorkProject value={project} onChange={setProject} />
+        </Dialog>
+      )}
+
+      {chaptering !== undefined && does.onChapter && (
+        <ChapterName
+          key={chaptering}
+          said={chaptering}
+          now={chapterOf(chaptering) ?? ''}
+          saving={saving.chapter}
+          {...{ writing, off }}
+          onSave={(was, to, then) => { does.onChapter?.(chaptering, was, to, then) }}
+          onClose={() => { setNamingOf(undefined) }}
+          returnTo={() => box.current?.querySelector<HTMLElement>(`[data-said="${String(chaptering)}"] [data-action-button]`) ?? field()}
+        />
+      )}
+
+      {opens === 'around' && around && (
+        <Dialog isOpen title="Around the message box" close="Close" onClose={() => { setOpens(null) }} returnTo={() => menu.current}>
+          {around.settings}
         </Dialog>
       )}
 
