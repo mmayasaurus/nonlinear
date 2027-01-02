@@ -3,8 +3,10 @@ import { Button } from '../../parts/button.tsx'
 import { Field } from '../../parts/field.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
 import { Icon } from '../../icons/icon.tsx'
+import { LongList } from '../../parts/long-list.tsx'
 import { ONLY_HERE, AWAY } from '../../parts/away.ts'
 import { Popup } from '../../parts/popup.tsx'
+import { Scroller } from '../../parts/scroller.tsx'
 import { Passage } from '../../parts/suggested.tsx'
 import { toast, useBelowToasts } from '../../parts/toast.tsx'
 import { changedLines } from '../folders/written-lines.ts'
@@ -15,14 +17,14 @@ import type { useEditing } from './editing.ts'
 import type { PageSuggesting } from './made-of.ts'
 import { Quietly, Strip } from './panel.tsx'
 
-/** So many passages are shown before they are sent. All of them stand beside the page afterwards. */
-const SHOWN = 3
+/** So many passages are shown at first, before they are sent. */
+const SHOWN = 10
 
 interface SuggestFootProps {
   suggesting: PageSuggesting
   edit: Pick<ReturnType<typeof useEditing>, 'foot' | 'root'>
   /** They were sent, and stand beside the page now. */
-  onSent: () => void
+  onSent: (sent: string) => void
   /** Throws the words away, with an Undo. */
   onDiscard: () => void
   off?: string | undefined
@@ -58,6 +60,7 @@ const passagesOf = (from: string, text: string) => {
   const [was, now] = [from.split('\n'), text.split('\n')]
   return changedLines(was, now).map(({ a0, a1, b0, b1 }) => ({ was: was.slice(a0, a1).join('\n').trim(), now: now.slice(b0, b1).join('\n').trim() }))
     .filter((place) => place.was !== '' || place.now !== '')
+    .map((place, id) => ({ id, ...place }))
 }
 
 /** What was changed, why, and the press that sends it. Only what shows here is sent: if the draft
@@ -79,16 +82,17 @@ export function Ready({ suggesting: { text, from, why, onWhy, onSuggest }, onClo
       }
       toast({ text: `Suggested ${counted(count, 'change')}`, icon: 'check', note: 'Each change takes effect when it’s accepted.' })
       onClose()
-      onSent()
+      onSent(shown.text)
     })
   }
   return (
     <div className="docs-suggest">
       <strong>Suggest a change</strong>
-      <div className="docs-suggest-places">
-        {places.slice(0, SHOWN).map((place, i) => <Passage key={i} {...place} />)}
-        {places.length > SHOWN && <p>And {counted(places.length - SHOWN, 'more passage')}.</p>}
-      </div>
+      <Scroller label="What you changed" className="docs-suggest-places">
+        <LongList label="Passages" rows={places} first={SHOWN}>
+          {(some) => some.map((place) => <div key={place.id} data-key={place.id}><Passage was={place.was} now={place.now} /></div>)}
+        </LongList>
+      </Scroller>
       <Field label="Why? (optional)" value={why} onChange={onWhy} autoFocus onKeyDown={(event) => {
         if (event.key === 'Enter' && off === undefined && !isSending && !isOld) suggest()
       }} />

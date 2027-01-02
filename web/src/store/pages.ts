@@ -87,7 +87,7 @@ export const isSuggestedWhy = (name: string) => name.startsWith('why-suggest-')
 export function usePageSuggesting(page: number, view: PageView | undefined): PageSuggesting {
   const store = useStore()
   const about = `page-${String(page)}`
-  const { drafts, states, write, putAway } = useDrafts(about)
+  const { drafts, states, write } = useDrafts(about)
   const [isOn, setOn] = useState(false)
   /** Another one can be gone on with: from another window, or from before a restart. */
   const [key, setKey] = useState(store.pageSuggestion)
@@ -125,16 +125,20 @@ export function usePageSuggesting(page: number, view: PageView | undefined): Pag
     onWhy: (words) => { write(`why-${key}`, words) },
     onSuggest: async ({ from, text: sent }) => {
       const why = drafts[`why-${key}`]?.text ?? ''
-      const wrote = await store.call({ write_page: {
+      const op = { write_page: {
         page, text: sent, start: from, from: null, section: null, append: false, take_out: false, beside: false, cuts: false, suggest: true, why: why.trim(),
-      } })
+      } } as const
+      // Also after a no, and "Save it again" long after. Then nobody waits here for the answer any more.
+      const { answer } = store.send(op, (said) => {
+        // Nothing was recorded, so this draft is the only place where the words are.
+        if (typeof said !== 'object' || !('suggested' in said) || said.suggested.ids.length === 0) return
+        // Whoever wrote on meanwhile goes on from what was sent.
+        store.putAway(about, key, sent)
+        store.putAway(about, `why-${key}`, why)
+      })
+      const wrote = await answer
       if (typeof wrote !== 'object' || !('suggested' in wrote)) throw new Error('Nonlinear couldn’t confirm your suggestion. Your draft is still here. Check the page before trying again.')
-      // Nothing was recorded, so this draft is the only place where the words are.
-      if (wrote.suggested.ids.length === 0) return 0
-      // Whoever wrote on meanwhile goes on from what was sent.
-      putAway(key, sent)
-      putAway(`why-${key}`, why)
-      startFrom(undefined)
+      if (wrote.suggested.ids.length > 0) startFrom(undefined)
       return wrote.suggested.ids.length
     },
   }

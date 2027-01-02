@@ -7,7 +7,7 @@ use nonlinear_wire::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::place::all_rights;
+use super::place::{all_rights, here};
 use super::write::{self, version};
 use crate::views::{VISIBLE_TEAMS, shown};
 use crate::{Actor, CoreError, Ctx, Store, Tx, days, issues::clean_title, store::newest_event};
@@ -37,7 +37,8 @@ pub(crate) fn allowed_projects() -> String {
 // "suggest" comes between the last two. It is kept as "read" with a setting beside it, so that whoever
 // doesn't know of it lets an agent do less and never more.
 // Only some agents can see a page: that is kept as "none" with their rights beside it, for the same
-// reason. So each of them has rights of its own, and the owner sees the most that one of them has.
+// reason. So each of them has rights of its own, and for the owner this has the most that one of them has.
+// In `for_some` are those, and all that lie in them: who can open such a page is in `all_rights`.
 macro_rules! live {
     ($is_owner:literal, $crew:literal) => {
         concat!(
@@ -51,12 +52,14 @@ macro_rules! live {
             " AS TEXT) THEN one.value END)
         FROM settings s, json_each(s.value) one WHERE s.key='page.only.'||pages.id),'none')
       ELSE access END FROM pages
-  ), visible(id,rights) AS (
-    SELECT p.id,(SELECT rights FROM own WHERE own.id=p.id) FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
+  ), visible(id,rights,for_some) AS (
+    SELECT p.id,(SELECT rights FROM own WHERE own.id=p.id),
+      p.access='none' AND EXISTS(SELECT 1 FROM settings WHERE key='page.only.'||p.id) FROM pages p LEFT JOIN projects j ON j.id=p.project_id LEFT JOIN teams t ON t.id=j.team_id
     WHERE p.parent_id IS NULL AND p.trashed_at IS NULL AND j.trashed_at IS NULL AND t.trashed_at IS NULL
     UNION ALL
-    SELECT p.id,min((SELECT rights FROM own WHERE own.id=p.id),v.rights) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
-  ), live_pages AS (SELECT p.*,v.rights FROM pages p JOIN visible v ON p.id=v.id)"
+    SELECT p.id,min((SELECT rights FROM own WHERE own.id=p.id),v.rights),
+      v.for_some OR (p.access='none' AND EXISTS(SELECT 1 FROM settings WHERE key='page.only.'||p.id)) FROM pages p JOIN visible v ON p.parent_id=v.id WHERE p.trashed_at IS NULL
+  ), live_pages AS (SELECT p.*,v.rights,v.for_some FROM pages p JOIN visible v ON p.id=v.id)"
         )
     };
 }
@@ -82,7 +85,7 @@ fn lines(search: bool) -> String {
     format!(
         "SELECT p.id,p.project_id,p.parent_id,p.name,p.owner,p.rights,p.checked_by,
     p.checked_until,p.changed_by,p.wrong_words,p.wrong_by,p.wrong_at,v.author,v.at,
-    ?3 AND p.access='none' AND EXISTS(SELECT 1 FROM settings WHERE key='page.only.'||p.id){body}
+    ?3 AND p.for_some{body}
     FROM live_pages p JOIN page_versions v ON v.page_id=p.id AND v.version=(
         SELECT h.version FROM page_versions h
         WHERE h.page_id=p.id AND h.version<=p.current_version AND h.how NOT IN ('not_taken','suggested')
@@ -97,7 +100,14 @@ fn lines(search: bool) -> String {
 
 fn line(c: &Connection, r: &rusqlite::Row, today: &str) -> Result<PageLine, CoreError> {
     let project = r.get(1)?;
-    let access: String = r.get(5)?;
+    let mut access: String = r.get(5)?;
+    let mut only_some: bool = r.get(14)?;
+    if only_some {
+        // One can have most on this page and another one on what it lies in.
+        let rights = all_rights(c, r.get(0)?)?;
+        rights.most().clone_into(&mut access);
+        only_some = !rights.only.is_empty();
+    }
     let check: Option<String> = r.get(6)?;
     let until: Option<String> = r.get(7)?;
     let checked = if let Some(words) = r.get(9)? {
@@ -132,7 +142,7 @@ fn line(c: &Connection, r: &rusqlite::Row, today: &str) -> Result<PageLine, Core
         private: access == "none",
         only_owner_writes: access != "write",
         suggests: access == "suggest",
-        only_some: r.get(14)?,
+        only_some,
     })
 }
 
@@ -363,9 +373,10 @@ impl Store {
                     deciders.push(shown(c, format!("crew:{crew}"))?);
                 }
             }
-            let mut only = Vec::new();
+            let (mut only, mut access) = (Vec::new(), None);
             if ctx.actor == Actor::Owner {
-                for (crew, access) in super::suggest::only(c, page)? {
+                access = Some(here(c, page)?.1);
+                for (crew, access) in all_rights(c, page)?.only {
                     let agent = shown(c, format!("crew:{crew}"))?;
                     only.push(PageFor { agent, access });
                 }
@@ -394,6 +405,7 @@ impl Store {
                 suggestions: super::suggest::how_many(c, page)?,
                 deciders,
                 only,
+                access,
             })
         };
         if number.is_none()
@@ -539,7 +551,9 @@ impl Store {
                     c.execute("UPDATE pages SET name=?2,current_version=(SELECT max(version) FROM page_versions WHERE page_id=?1) WHERE id=?1", params![page, name])?;
                     write::resolve_links(c, page, None)?;
                 }
-                PageAction::Access { private, only_owner_writes, suggests } => {
+                PageAction::Access { private, only_owner_writes, suggests, from } => {
+                    let had = all_rights(c, page)?;
+                    let is_old = from.as_ref().is_some_and(|from| here(c, page).is_ok_and(|(_, now)| now != *from));
                     // Whoever writes can suggest, and who sees nothing can't.
                     let suggests = *suggests && *only_owner_writes && !private;
                     let access = if *private {
@@ -551,7 +565,7 @@ impl Store {
                     };
                     if !private && let Some(id) = p.parent {
                         let parent = find(c, ctx, id, tx.now, false)?;
-                        if parent.private || (!only_owner_writes && parent.only_owner_writes)
+                        if parent.private || parent.only_some || (!only_owner_writes && parent.only_owner_writes)
                             || (suggests && parent.only_owner_writes && !parent.suggests) {
                             return Err(CoreError::Invalid(format!("Change access to “{}” first. A subpage can’t give agents more access than its parent.", parent.name)));
                         }
@@ -559,8 +573,13 @@ impl Store {
                     c.execute("UPDATE pages SET access=?2 WHERE id=?1", params![page, access])?;
                     super::suggest::set(c, &super::suggest::suggest_key(page), suggests.then_some("1"))?;
                     super::suggest::let_only(c, page, &[])?;
+                    if is_old && all_rights(c, page)?.exceed(&had) {
+                        return Err(chosen_since());
+                    }
                 }
-                PageAction::AccessFor(agents) => {
+                PageAction::AccessFor { agents, from } => {
+                    let had = all_rights(c, page)?;
+                    let is_old = here(c, page)?.1 != *from;
                     let mut only = Vec::new();
                     for PageFor { agent, access } in agents {
                         let Some(crew) = active(c, agent)? else { continue };
@@ -576,6 +595,9 @@ impl Store {
                     c.execute("UPDATE pages SET access='none' WHERE id=?1", [page])?;
                     super::suggest::set(c, &super::suggest::suggest_key(page), None)?;
                     super::suggest::let_only(c, page, &only)?;
+                    if is_old && all_rights(c, page)?.exceed(&had) {
+                        return Err(chosen_since());
+                    }
                 }
                 PageAction::Deciders(names) => {
                     let mut crew = Vec::new();
@@ -608,6 +630,14 @@ impl Store {
             )
         })
     }
+}
+
+/// A window that was behind, or away, can only take access away.
+fn chosen_since() -> CoreError {
+    CoreError::Invalid(
+        "Access to this page was changed in another window. Check who has access now, then choose again."
+            .into(),
+    )
 }
 
 /// The number of an agent, and nothing for one that was retired.

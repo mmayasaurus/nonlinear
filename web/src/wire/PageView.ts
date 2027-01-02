@@ -19,6 +19,11 @@ suggestions?: number,
  */
 deciders?: Array<string>, 
 /**
- * Who sees it, if only some do. Only the owner is told.
+ * Who can open it, if only some can, by what it says itself and everything that it lies in. Only
+ * the owner is told.
  */
-only?: Array<PageFor>, };
+only?: Array<PageFor>, 
+/**
+ * What the page itself says of access, to send back with a change of that. Only the owner is told.
+ */
+access?: string, };

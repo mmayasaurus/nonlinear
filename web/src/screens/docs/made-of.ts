@@ -44,7 +44,7 @@ export interface PageChange {
   version: number
   /** Where they stand in the page's text as it is now, after whatever somebody wrote since. The
       core works that out anew with each version. `key`: several pieces can be one place. */
-  places: readonly (ChangedPlace & { by?: readonly string[]; key?: string })[]
+  places: readonly (ChangedPlace & { by?: readonly string[]; key?: string; overwritten?: boolean })[]
   /** All of it was in front of the owner. It is marked for as long as they stay here. */
   isRead?: boolean
 }
@@ -101,8 +101,10 @@ export interface PageView extends PageLine {
   found?: FindPlace | null
   /** The agents that may decide on suggestions here. */
   deciders?: readonly string[]
-  /** Who sees it, if only some do. */
+  /** Who can open it, if only some can. */
   only?: readonly PageFor[]
+  /** What it says itself of access. It goes back with a change of that, so a window that is behind opens nothing. */
+  kept_access?: string | undefined
   text: string
   changed: PageChange | null
   /** Who has it open now. */
@@ -159,7 +161,10 @@ export interface SinceRead {
   /** They need no marks any more, whether they looked at each or not. */
   onRead: () => void
   /** Each ends once the server has done it. */
-  onTakeBack: () => Promise<void>
+  /** Leaves those in which the owner wrote since, and says how many pieces that are. */
+  onTakeBack: () => Promise<number>
+  /** Why nothing can be taken back, if that is all of them. */
+  noUndo?: string | undefined
   onPutBack: () => Promise<void>
   onLeaveOut: () => Promise<void>
 }
@@ -263,9 +268,9 @@ export interface PageChanges {
   onIssue: (page: number, words: string) => undefined | Promise<boolean>
   onOwner: (page: number, owner: string | null) => Promise<void>
   /** What the agents of the project can do with the page from now on. */
-  onAccess: (page: number, access: Exclude<Access, 'some'>) => Promise<void>
+  onAccess: (page: number, access: Exclude<Access, 'some'>, from?: string) => Promise<void>
   /** Only these agents see it from now on, each with its own rights. */
-  onAccessFor?: (page: number, agents: PageFor[]) => Promise<void>
+  onAccessFor?: (page: number, agents: PageFor[], from: string) => Promise<void>
   /** The agents that may decide on suggestions for it. */
   onDeciders?: (page: number, agents: string[]) => Promise<void>
   /** Makes a new version that is like this old one. */

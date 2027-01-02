@@ -99,7 +99,7 @@ Read these before you change anything. The project owner is "the owner".
   that they can come again.
 - **Exit codes:** 0 worked, 1 error, 2 stand down.
 - **Every change** happens in one `BEGIN IMMEDIATE` transaction that also adds
-  an `events` row. Six exceptions, because they would bury the real history:
+  an `events` row. Seven exceptions, because they would bury the real history:
   "last heard from" times, with when a brief last held a line of the shared brain
   and whose brief it was, and which full version of a page a shift last read
   so its next edit can be merged, what of a page the owner had in front of them (`page.read.` in the settings,

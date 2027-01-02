@@ -16,7 +16,7 @@ pub(super) struct Version {
     pub(super) how: String,
     pub(super) author: String,
     pub(super) at: i64,
-    previous: u32,
+    pub previous: u32,
 }
 
 pub(super) fn version(

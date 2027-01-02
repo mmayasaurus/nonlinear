@@ -99,6 +99,8 @@ export function WhatHappened() {
   const answers = [...happened, ...suggested.answers]
   const lines = [...suggested.lines, ...what]
   const isThere = happened.length > 0
+  // Either of the two can be there without the other one.
+  const isAny = isThere || suggested.answers.length > 0
   // The number of the event that each page is of. What came to a line after that stays new.
   const pageAt = Math.min(...answers.map(({ at }) => at))
   const { since, began } = useVisit(isThere ? Math.max(0, ...lines.map(({ at }) => at)) : undefined, off !== undefined)
@@ -134,7 +136,7 @@ export function WhatHappened() {
     })
   }
   const today = useClock(dayAt)
-  if (!isThere) return <Screen title="Inbox"><Problem>{problem}</Problem></Screen>
+  if (!isAny) return <Screen title="Inbox"><Problem>{problem ?? suggested.problem}</Problem></Screen>
   return (
     <Inbox
       {...{ lines, since, began, crew, teams, projects, views, row, today, unreadCount, hasMore, off, useSend, useUnsaved, useDrafts, useAllDrafts }}
@@ -170,9 +172,10 @@ export function WhatHappened() {
       }}
       onMoreSuggested={() => { setSuggestedCount(suggestedCount + SUGGESTED) }}
       suggestedTotal={suggested.answers[0]?.total ?? undefined}
-      problem={problem ?? suggested.problem}
+      problem={problem}
+      suggestedState={{ isLoading: suggested.isLoading, problem: suggested.problem }}
       total={happened[0]?.total}
-      isLoading={isLoading || suggested.isLoading}
+      isLoading={isLoading}
       waitingHref={addressOf('/waiting', {})}
     />
   )

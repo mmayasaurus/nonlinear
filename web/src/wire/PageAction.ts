@@ -2,4 +2,8 @@
 import type { PageFor } from "./PageFor.ts";
 import type { Settle } from "./Settle.ts";
 
-export type PageAction = { "rename": { from: string, name: string, } } | { "owner": string | null } | { "access": { private: boolean, only_owner_writes: boolean, suggests?: boolean, } } | { "access_for": Array<PageFor> } | { "deciders": Array<string> } | { "put_back": { version: number, from: string, } } | { "take_back": { version: number, } } | { "take_back_since": { since: number, places: Array<string>, from: string, } } | { "settle": { id: number, how: Settle, from: string, } };
+export type PageAction = { "rename": { from: string, name: string, } } | { "owner": string | null } | { "access": { private: boolean, only_owner_writes: boolean, suggests?: boolean, 
+/**
+ * `PageView.access` as it was when this was chosen.
+ */
+from?: string, } } | { "access_for": { agents: Array<PageFor>, from: string, } } | { "deciders": Array<string> } | { "put_back": { version: number, from: string, } } | { "take_back": { version: number, } } | { "take_back_since": { since: number, places: Array<string>, from: string, } } | { "settle": { id: number, how: Settle, from: string, } };

@@ -134,15 +134,20 @@ pub(super) struct Rights {
     /// Everybody who isn't in `only`, also whoever joins the crew next month. In this order they can
     /// do more and more, as in `LIVE`.
     all: String,
-    only: BTreeMap<i64, PageAccess>,
+    pub(super) only: BTreeMap<i64, PageAccess>,
 }
 
 impl Rights {
+    /// The most that one of them can do.
+    pub(super) fn most(&self) -> &str {
+        (self.only.values().map(|one| word(*one))).fold(&self.all, Ord::max)
+    }
+
     pub(super) fn of(&self, crew: i64) -> &str {
         self.only.get(&crew).map_or(&self.all, |one| word(*one))
     }
 
-    fn exceed(&self, had: &Rights) -> bool {
+    pub(super) fn exceed(&self, had: &Rights) -> bool {
         self.all > had.all
             || (self.only.keys().chain(had.only.keys())).any(|&one| self.of(one) > had.of(one))
     }
@@ -215,7 +220,7 @@ fn has_access(c: &Connection, page: i64, access: &str) -> Result<(), CoreError> 
 }
 
 /// Its position and its own access.
-fn here(c: &Connection, page: i64) -> Result<(i64, String), CoreError> {
+pub(super) fn here(c: &Connection, page: i64) -> Result<(i64, String), CoreError> {
     let sql = "SELECT position,CASE WHEN access='read' AND EXISTS(SELECT 1 FROM settings
             WHERE key='page.suggest.'||pages.id) THEN 'suggest' ELSE access END
         FROM pages WHERE id=?1";

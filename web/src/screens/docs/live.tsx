@@ -75,7 +75,7 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
     linked: all && ((name) => href(name)),
     problem: answer ? noVersions ?? notNamed ?? noNames : problem,
     page: answer ? {
-      ...answer.line, deciders: answer.deciders ?? [], only: answer.only ?? [], text: answer.text, checked_at: answer.checked_at,
+      ...answer.line, deciders: answer.deciders ?? [], only: answer.only ?? [], kept_access: answer.access, text: answer.text, checked_at: answer.checked_at,
       ...(at?.id === page && { found: at.version === answer.version ? at : null }),
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
       here: answer.readers.map(({ name, issue }) => ({ name, doing: issue === null ? null : `Reading for ${issue}` })),
@@ -229,8 +229,8 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
       onOpen={(id) => { if (entryNow() === entry) select(String(id)) }}
       {...{ usePage, usePageVersions, isAboutOpen, onAbout, isVersionsOpen, onVersions }}
       onOwner={(page, owner) => change(page, { owner })}
-      onAccess={(page, access) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write', suggests: access === 'suggest' } })}
-      onAccessFor={(page, agents) => change(page, { access_for: agents })}
+      onAccess={(page, access, from) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write', suggests: access === 'suggest', ...(from !== undefined && { from }) } })}
+      onAccessFor={(page, agents, from) => change(page, { access_for: { agents, from } })}
       onDeciders={(page, deciders) => change(page, { deciders })}
       onCheck={(page, until, how) => send({ check_page: { page, until, how } }).then(() => undefined)}
       onKeepWords={(page, words) => send({ page_wrong: { page, words } }).then(() => undefined)}

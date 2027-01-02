@@ -214,6 +214,11 @@ export function Article(props: ArticleProps) {
   const isMarked = wants && isSaved
   /** While somebody writes, those that are there stay at their words. */
   const isShown = wants && (isSaved || mayWrite)
+  /** As it is when an answer comes, and not when something was sent. */
+  const latest = useRef(suggesting)
+  useLayoutEffect(() => {
+    latest.current = suggesting
+  })
   /** The marks that were in front of the owner, of which version. */
   const inFront = useRef({ of: '', marks: new Set<number>() })
   const marksOf = `${String(changed?.version)} ${String(changed?.places.length)}`
@@ -243,19 +248,22 @@ export function Article(props: ArticleProps) {
     around.current?.querySelector(`[data-changed="${String(next)}"]`)?.scrollIntoView({ block: 'center' })
   }
   /** Each place is in sight, or would be if somebody went there. What isn't drawn yet, nobody can have seen. */
-  const areAllDrawn = () => {
+  const notInSight = () => {
     const drawn = new Set([...around.current?.querySelectorAll<HTMLElement>('[data-changed]') ?? []].map((one) => one.dataset['changed']))
-    return changed?.places.every((_, i) => drawn.has(String(i + 1))) ?? false
+    if (!changed?.places.every((_, i) => drawn.has(String(i + 1)))) return 'Some changes aren’t highlighted yet. Try again in a moment.'
+    if (!around.current?.querySelector('[data-changed][data-cut], [data-changed] [data-cut]')) return undefined
+    return isAsText || !writes ? 'A long change is cut short. Choose “Show full passage” first.' : 'A long change is cut short. Choose Show as text to see all of it first.'
   }
   const takeBack = async (version: number) => {
     if (!since) return props.onTakeBack(id, version)
-    if (!areAllDrawn()) throw new Error('Some changes aren’t highlighted yet. Try again in a moment.')
-    await since.onTakeBack()
-    return { stayed: 0 }
+    const why = notInSight()
+    if (why) throw new Error(why)
+    return { stayed: await since.onTakeBack() }
   }
   const markRead = since && (() => {
-    if (areAllDrawn()) since.onRead()
-    else toast({ text: 'Some changes aren’t highlighted yet.', note: 'Try again in a moment.' })
+    const why = notInSight()
+    if (why) toast({ text: 'Nothing was marked as read.', note: why })
+    else since.onRead()
   })
   const onMode = (mode: 'editing' | 'suggesting') => {
     if (!suggesting || (mode === 'suggesting') === isSuggesting) return
@@ -380,9 +388,9 @@ export function Article(props: ArticleProps) {
       </span>
     )
   } : undefined
-  const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Exclude<Access, 'some'>) => props.onAccess(id, to) } as const
+  const sharing = { page, what, inside: props.inside, off, returnTo: toName, onAccess: (to: Exclude<Access, 'some'>) => props.onAccess(id, to, page.kept_access) } as const
   const { onAccessFor } = props
-  const only = onAccessFor && { crew, agents: page.only ?? [], onSet: (agents: PageFor[]) => onAccessFor(id, agents) }
+  const only = onAccessFor && { crew, agents: page.only ?? [], onSet: (agents: PageFor[]) => onAccessFor(id, agents, page.kept_access ?? '') }
   return (
     <>
       <article data-actions={!note || undefined} ref={box} className="docs-page" aria-label={page.name} data-about={isAboutOpen || undefined}>
@@ -489,7 +497,7 @@ export function Article(props: ArticleProps) {
               write={writing.write}
               throwAway={writing.throwAway}
               drop={drop}
-              gone={(where) => (isSuggestion(where) || isSuggestedWhy(where) ? null : where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before someone else checked it` : null)}
+              gone={(where) => (isSuggestion(where) ? null : isSuggestedWhy(where) ? (writing.drafts[where.slice('why-'.length)] ? null : 'about why, after your suggestion was sent') : where.startsWith('text-') ? 'in another window or an earlier draft of this page' : !needsReview && (where === 'how' || where === 'wrong') ? `about this ${what}, before someone else checked it` : null)}
             />
             {suggesting && <Unsent names={suggesting.unsent} returnTo={toName} onDiscard={discard} onContinue={(draft) => {
               onMode('suggesting')
@@ -526,6 +534,7 @@ export function Article(props: ArticleProps) {
                 onTakeBack={since && !isShown ? undefined : takeBack}
                 isWritten={text.isWritten}
                 returnTo={toName}
+                noUndo={since?.noUndo}
                 off={textOff ?? notReady}
               />
             )}
@@ -629,7 +638,10 @@ export function Article(props: ArticleProps) {
             {!edit.session && !isSuggesting && <NotSavedYet writing={text} what="Your text" isQuiet={isIn === 'text' && !isRefused} {...{ isSaving }} returnTo={toName} off={textOff} />}
           </div>
         </Scroller>
-        {isSuggesting && <SuggestFoot key={suggesting.name} {...{ suggesting, edit }} off={textOff} onDiscard={() => { discard(suggesting.name) }} onSent={() => {
+        {isSuggesting && <SuggestFoot key={suggesting.name} {...{ suggesting, edit }} off={textOff} onDiscard={() => { discard(suggesting.name) }} onSent={(sent) => {
+          // The answer can come late, and whoever writes somewhere else by then keeps what they write in.
+          const { isOn, name: now, text: { value: words, isWritten } } = latest.current ?? suggesting
+          if (!isOn || now !== suggesting.name || (isWritten && words !== sent)) return
           // Their words are in the page's suggestions now, and that is where they look for them.
           edit.end()
           setReviews(true)

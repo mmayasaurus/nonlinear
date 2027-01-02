@@ -16,4 +16,9 @@ by: Array<string>, at: number,
 /**
  * The reader wrote it, and now it is gone.
  */
-took_out: boolean, marks: Array<PageMark>, };
+took_out: boolean, 
+/**
+ * The reader wrote in the very words that somebody else had changed. Nobody can take those back
+ * without theirs, so nothing does.
+ */
+overwritten: boolean, marks: Array<PageMark>, };

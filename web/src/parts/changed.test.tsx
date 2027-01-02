@@ -177,9 +177,11 @@ test('what is marked is counted, so old words can’t hold the page up', () => {
   expect(html).toContain('markdown-written')
   // They are marked in what is shown, or nobody could know what "Undo" takes back.
   expect(html).toContain('data-changed="1"')
+  // Nobody has seen all of it yet, and it doesn't count as read.
+  expect(html).toContain('data-cut=""')
   expect(html).toContain('<small>Line 1</small>')
   // All of it at once would hold the window up again.
-  expect(html).toContain('Show all of it')
+  expect(html).toContain('Show full passage')
   expect(html.length).toBeLessThan(40_000)
 })
 

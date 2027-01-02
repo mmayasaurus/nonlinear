@@ -105,6 +105,21 @@ test('suggestions have a list of their own, which a link to one of them opens', 
   expect(renderInbox({ ...more, unreadCount: 2 })).not.toContain('No unread activity')
 })
 
+test('each of the two lists opens a line of its own, and what goes wrong in one says nothing of the other', () => {
+  const suggested: InboxLine = { ...readLine, id: 2, kind: 'page_suggested', issue: null, page_suggested: { id: 2, project: null, name: 'Notes', waiting: 1 } }
+  const more = { lines: [readLine, suggested], suggestedTotal: 1 }
+  harness.active = true
+  const show = (part: 'activity' | 'suggested') => {
+    harness.index = 0
+    return renderInbox({ ...more, part })
+  }
+  for (const part of ['activity', 'suggested', 'activity'] as const) expect(show(part)).not.toContain('no longer available')
+  harness.active = false
+  const broken = { ...more, problem: 'It broke.', suggestedState: { isLoading: false, problem: undefined } }
+  expect(renderInbox({ ...broken, part: 'activity' })).toContain('It broke.')
+  expect(renderInbox({ ...broken, part: 'suggested' })).not.toContain('It broke.')
+})
+
 test('Send follows the Inbox comment in keyboard order', () => {
   const html = renderInbox({
     useDrafts: () => ({

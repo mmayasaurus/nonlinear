@@ -74,10 +74,20 @@ function piecesIn(top: Node, pos: number): Target[] {
   return all
 }
 
-const gone = (words: string) => () => {
+/** Words that the style sheet draws, so that they are no text of the page. VoiceOver reads them as a name. */
+const drawn = (kind: 'gone' | 'new', words: string) => {
   const dom = document.createElement('span')
-  dom.className = 'changed-gone'
-  dom.dataset['gone'] = words.slice(0, LONGEST_GONE)
+  const text = words.slice(0, LONGEST_GONE)
+  dom.className = `changed-${kind}`
+  dom.dataset['gone'] = text.length < words.length ? `${text}…` : text
+  // Nobody has seen all of it then.
+  if (text.length < words.length) dom.dataset['cut'] = ''
+  dom.role = 'img'
+  dom.ariaLabel = `${kind === 'gone' ? 'Removed' : 'Added'}: ${text}`
+  return dom
+}
+const gone = (words: string) => () => {
+  const dom = drawn('gone', words)
   dom.contentEditable = 'false'
   return dom
 }
@@ -89,10 +99,7 @@ const ownLine = (was: string, now: string, place: string) => () => {
   dom.dataset['changed'] = place
   for (const [kind, words] of [['gone', was], ['new', now]] as const) {
     if (words === '') continue
-    const part = document.createElement('span')
-    part.className = `changed-${kind}`
-    part.dataset['gone'] = words.slice(0, LONGEST_GONE)
-    dom.append(part)
+    dom.append(drawn(kind, words))
   }
   dom.contentEditable = 'false'
   return dom

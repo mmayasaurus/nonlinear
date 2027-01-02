@@ -64,6 +64,7 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
   }
   const marked = places.filter((place) => !place.took_out)
   const out = places.filter((place) => place.took_out && !seen.includes(place.key))
+  const free = marked.filter((place) => !place.overwritten)
   const keysOf = (some: typeof places) => some.map(({ key }) => key)
   const newest = (some: typeof places) => some.toSorted((a, b) => b.at - a.at)
   const [first] = newest(marked)
@@ -75,7 +76,7 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
       by: first.by[0] ?? '', at: first.at, version,
       people: [...new Set(newest(marked).flatMap(({ by }) => by))],
       ...(now?.read && { readAt: now.read.at }),
-      places: marked.flatMap(({ key, by, marks }) => marks.map((mark) => ({ ...mark, key, by }))),
+      places: marked.flatMap(({ key, by, overwritten, marks }) => marks.map((mark) => ({ ...mark, key, by, overwritten }))),
       isRead: !marked.some(isNews),
     } : null,
     left_out: gone ? {
@@ -96,7 +97,11 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
         const at = Date.now()
         keep((was) => (was?.of === of ? after(was, now, at, keysOf(marked)) : was))
       },
-      onTakeBack: () => change(keysOf(marked)),
+      onTakeBack: async () => {
+        await change(keysOf(free))
+        return marked.flatMap(({ overwritten, marks }) => (overwritten ? marks : [])).length
+      },
+      noUndo: marked.length > 0 && free.length === 0 ? 'You wrote in the same words since, and Undo would take yours along.' : undefined,
       onPutBack: () => change(keysOf(out)),
       onLeaveOut: async () => {
         if (!isCurrent) return notYet()

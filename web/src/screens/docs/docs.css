@@ -578,10 +578,13 @@
     line-height: 1.45;
   }
   .docs-suggest-places {
-    display: grid;
-    gap: 8px;
     max-height: 240px;
     overflow: auto;
+    outline-offset: -2px;
+
+    [data-key] + [data-key] {
+      margin-top: 8px;
+    }
   }
   .docs-suggest-says:empty {
     display: none;

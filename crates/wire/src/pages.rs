@@ -120,8 +120,8 @@ pub struct PageLine {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
     pub suggests: bool,
-    /// Only the agents that the owner chose see it, each with rights of its own. The other fields say
-    /// the most that one of them can do. Only the owner is told.
+    /// Only the agents that the owner chose see it, each with rights of its own: because of this page or
+    /// of one that it lies in. The other fields say the most that one of them can do. Only the owner is told.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
     pub only_some: bool,
@@ -172,10 +172,15 @@ pub struct PageView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<String>>"))]
     pub deciders: Vec<String>,
-    /// Who sees it, if only some do. Only the owner is told.
+    /// Who can open it, if only some can, by what it says itself and everything that it lies in. Only
+    /// the owner is told.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<PageFor>>"))]
     pub only: Vec<PageFor>,
+    /// What the page itself says of access, to send back with a change of that. Only the owner is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub access: Option<String>,
 }
 
 /// What the map says of a page beside its line.
@@ -338,6 +343,9 @@ pub struct PlaceSince {
     pub at: crate::Ms,
     /// The reader wrote it, and now it is gone.
     pub took_out: bool,
+    /// The reader wrote in the very words that somebody else had changed. Nobody can take those back
+    /// without theirs, so nothing does.
+    pub overwritten: bool,
     pub marks: Vec<PageMark>,
 }
 
@@ -420,9 +428,17 @@ pub enum PageAction {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
         suggests: bool,
+        /// `PageView.access` as it was when this was chosen.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        from: Option<String>,
     },
-    /// Only these agents see it, each with its own rights. `Access` ends that.
-    AccessFor(Vec<PageFor>),
+    /// Only these agents see it, each with its own rights. `Access` ends that. `from` is as in `Access`:
+    /// if somebody has chosen something else since, nobody gets more by this than they have now.
+    AccessFor {
+        agents: Vec<PageFor>,
+        from: String,
+    },
     /// The agents that may decide on suggestions here. Nobody at first.
     Deciders(Vec<String>),
     PutBack {

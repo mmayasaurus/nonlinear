@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button } from './button.tsx'
 import { wordsChanged, type ChangedPlace, type Run } from './changed.ts'
 import { Words } from './long-words.tsx'
@@ -78,12 +78,18 @@ export function ChangedPassages({ places, who }: ChangedPassagesProps) {
 
 function OnePassage({ line, runs, short, isCut, place, children }: Passage & { place: number; children: ReactNode }) {
   const [isWhole, setWhole] = useState(false)
+  const passage = useRef<HTMLDivElement>(null)
+  const showWhole = () => {
+    // The button goes. Without `preventScroll` its end would be in sight, and not where somebody was reading.
+    passage.current?.focus({ preventScroll: true })
+    setWhole(true)
+  }
   return (
-    <div className="changed-passage" data-changed={place}>
+    <div ref={passage} role="group" aria-label={`Change in line ${String(line)}`} tabIndex={-1} className="changed-passage" data-changed={place} data-cut={isCut && !isWhole ? '' : undefined}>
       <small>Line {line}</small>
       <p>
         <ChangedRuns runs={isWhole ? runs : short} />
-        {isCut && !isWhole && <> <Button look="text" onPress={() => { setWhole(true) }}>Show all of it</Button></>}
+        {isCut && !isWhole && <> <Button look="text" onPress={showWhole}>Show full passage</Button></>}
       </p>
       {children}
     </div>

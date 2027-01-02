@@ -879,6 +879,12 @@ pub(super) fn writers_of(c: &Connection, id: i64) -> Result<Vec<String>, CoreErr
     Ok(std::iter::once(of.author).chain(of.pin.helped).collect())
 }
 
+/// The version with its words as they are now.
+pub(super) fn text_of(c: &Connection, id: i64) -> Result<u32, CoreError> {
+    let sql = format!("SELECT pin ->> '$.suggestion.text' FROM notes WHERE id=?1 AND {IS_ONE}");
+    Ok(c.prepare_cached(&sql)?.query_row([id], |r| r.get(0))?)
+}
+
 /// Opens it again. What was accepted goes out of the page, if nobody wrote there since.
 fn undo(tx: &Tx, mut of: Kept) -> Result<(), CoreError> {
     let Some(ended) = of.pin.ended.take() else {
@@ -1249,7 +1255,12 @@ fn preview(page: &str, mut all: Vec<(i64, Range<usize>, String)>) -> (String, Ve
     let of = |at: usize, in_new: bool| {
         let far = |(_, was, now): &&(i64, Range<usize>, Range<usize>)| {
             let range = if in_new { now } else { was };
-            range.start.saturating_sub(at) + at.saturating_sub(range.end)
+            // Where one ends the next one can begin.
+            let is_in = range.contains(&at);
+            (
+                !is_in,
+                range.start.saturating_sub(at) + at.saturating_sub(range.end),
+            )
         };
         spots.iter().min_by_key(far).map(|(id, ..)| *id)
     };

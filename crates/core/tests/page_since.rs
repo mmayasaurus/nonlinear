@@ -140,6 +140,15 @@ fn only_what_others_changed_is_marked_and_only_until_it_was_read() {
     w.saw(all.version, &[]);
     assert_eq!(w.since(None).read.unwrap().version, left.version);
 
+    // An answer that comes late takes nothing back that was seen of a newer version since.
+    w.agent_writes(&a, "Ask who has it.", "Ask them.");
+    let old = w.since(None);
+    w.agent_writes(&b, "All notes stay.", "All notes go.");
+    let new = w.since(None);
+    w.saw(new.version, &[&new.places[1]]);
+    w.saw(old.version, &[&old.places[0]]);
+    assert!(w.since(None).places.is_empty(), "{:?}", w.since(None));
+
     // Nobody but the owner asks for it, and the page is as plain as before.
     let s = &w.b.store;
     assert!(matches!(
@@ -244,12 +253,46 @@ fn what_the_owner_writes_beside_a_change_doesnt_hide_it() {
             Some("Each claim ends after 30 quiet minutes. Mine.")
         )]
     );
+    assert!(!all.places[0].overwritten);
+    // Also right behind the words that are new.
+    w.agent_writes(&a, "one gets it.", "one is told that it has it.");
+    let text = w.text();
+    w.owner_writes(
+        &text,
+        &text.replace("that it has it.", "that it has it. Mine, too."),
+    );
+    let both = w.since(None);
+    assert_eq!(both.places.len(), 2);
+    assert!(!both.places[1].overwritten, "{both:?}");
+    w.agent_writes(&a, "is told that it has it.", "gets it.");
     // In the very words that are new: nobody can tell them apart, so all of it is marked.
     w.agent_writes(&a, "The notes stay.", "The notes are gone.");
     let text = w.text();
     w.owner_writes(&text, &text.replace("are gone.", "are kept."));
+    // And one that somebody else has just added.
+    w.agent_writes(&a, "Last.\n", "Last.\n\nOne more.\n");
+    let text = w.text();
+    w.owner_writes(&text, &text.replace("One more.", "One more. And mine."));
     let all = w.since(None);
-    assert_eq!(says(&all).len(), 2, "{all:?}");
+    let mixed: Vec<_> = all.places.iter().map(|place| place.overwritten).collect();
+    assert_eq!(mixed, [false, true, true], "{all:?}");
+    // Undo leaves both, and nothing that the owner wrote is lost with the rest.
+    let back = |i: usize| {
+        let action = PageAction::TakeBackSince {
+            since: all.read.as_ref().unwrap().version,
+            places: vec![all.places[i].key.clone()],
+            from: all.sha.clone(),
+        };
+        w.b.store.change_page(&owner_ctx(), w.page, &action)
+    };
+    assert!(back(1).is_err() && back(2).is_err());
+    let text = w.text();
+    back(0).unwrap();
+    assert_eq!(w.text(), text.replace("Each claim", "A claim"));
+    // Nor once somebody else has written in it again.
+    w.agent_writes(&a, "are kept.", "are kept here.");
+    let again = w.since(None);
+    assert!(again.places[0].overwritten, "{again:?}");
 }
 
 /// Accepted by one agent, with words that another one gave it.
@@ -293,6 +336,53 @@ fn what_an_agent_made_of_the_owners_suggestion_is_marked() {
         says(&w.since(None)),
         [("agent-a", Some("Ask who has it."), Some("Ask nobody."))]
     );
+}
+
+/// Two passages that are one suggestion, and somebody else changed a word in one of them.
+#[test]
+fn what_the_owner_wrote_of_a_shared_suggestion_stays_theirs() {
+    let w = World::new();
+    let s = &w.b.store;
+    let (a, b) = (w.b.agent("agent-a", "one"), w.b.agent("agent-b", "two"));
+    let deciders = PageAction::Deciders(vec!["agent-a".into(), "agent-b".into()]);
+    s.change_page(&owner_ctx(), w.page, &deciders).unwrap();
+    let write = WritePage {
+        page: w.page,
+        text: BASE.replace(" ends", " expires"),
+        start: Some(BASE.into()),
+        suggest: Some(true),
+        ..Default::default()
+    };
+    s.write_page(&owner_ctx(), &write).unwrap();
+    let answer = |agent: &Agent, answer: SuggestionAnswer| {
+        let all = s
+            .suggestions(&agent.ctx(), &SuggestionsOf::Page(w.page), 0)
+            .unwrap();
+        assert_eq!(all.waiting.len(), 1);
+        let answer = AnswerSuggestions {
+            ids: vec![all.waiting[0].id],
+            answer,
+            why: None,
+            version: Some(all.version),
+            revisions: vec![all.waiting[0].revision],
+        };
+        assert_eq!(
+            s.answer_suggestions(&agent.ctx(), &answer)
+                .unwrap()
+                .done
+                .len(),
+            1
+        );
+    };
+    let theirs = "A claim expires after 45 quiet minutes.";
+    let texts = vec![theirs.into(), "## When it expires".into()];
+    answer(&a, SuggestionAnswer::Edit(texts));
+    answer(&b, SuggestionAnswer::Accept);
+    let all = w.since(None);
+    let was = "A claim ends after 30 quiet minutes.";
+    assert_eq!(says(&all), [("agent-a", Some(was), Some(theirs))]);
+    // Half of that sentence is the owner's, too.
+    assert!(all.places[0].overwritten);
 }
 
 /// Two changes that say the same.
@@ -386,4 +476,77 @@ fn what_was_taken_out_is_offered_again_although_its_words_stand_elsewhere() {
     let all = w.since(None);
     let out = all.places.iter().filter(|place| place.took_out).count();
     assert_eq!(out, 1, "{all:?}");
+}
+
+/// Whoever writes where, and in whatever order: after Undo each word that the owner wrote and that was
+/// still there is there. `ROUNDS=2000` tries more.
+#[test]
+fn undo_takes_no_word_of_the_owner_along() {
+    let rounds = std::env::var("ROUNDS").map_or(40, |n| n.parse().unwrap());
+    let mut seed = 20_270_102_u64;
+    let mut any = |below: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % below
+    };
+    let mut undone = 0;
+    for round in 0..rounds {
+        let w = World::new();
+        let (a, b) = (w.b.agent("agent-a", "one"), w.b.agent("agent-b", "two"));
+        let start =
+            "One two three four.\n\nFive six seven.\n\n- eight nine\n- ten eleven\n\nTwelve.\n";
+        w.owner_writes(BASE, start);
+        let mut said = vec![];
+        for n in 0..3 + any(6) {
+            let text = w.text();
+            let who = any(3);
+            let word = format!("{}{n}", ["Mine", "Theirs", "Others"][who]);
+            let mut lines: Vec<String> = text.lines().map(Into::into).collect();
+            let at = any(lines.len());
+            if lines[at].is_empty() {
+                lines[at] = format!("\n{word} stands here.\n");
+            } else {
+                let mut words: Vec<&str> = lines[at].split(' ').collect();
+                let i = any(words.len() + 1);
+                let end = (i + any(3)).min(words.len());
+                words.splice(i.min(end)..end, [word.as_str()]);
+                lines[at] = words.join(" ");
+            }
+            let new = lines.join("\n") + "\n";
+            said.push(format!("{who}: {new:?}"));
+            match who {
+                0 => w.owner_writes(&text, &new),
+                1 => w.agent_writes(&a, &text, &new),
+                _ => w.agent_writes(&b, &text, &new),
+            }
+        }
+        let all = w.since(None);
+        let places: Vec<String> = (all.places.iter())
+            .filter(|place| !place.overwritten)
+            .map(|place| place.key.clone())
+            .collect();
+        if places.is_empty() {
+            continue;
+        }
+        undone += places.len();
+        let text = w.text();
+        let action = PageAction::TakeBackSince {
+            since: all.read.as_ref().unwrap().version,
+            places,
+            from: all.sha.clone(),
+        };
+        w.b.store
+            .change_page(&owner_ctx(), w.page, &action)
+            .unwrap();
+        let left = w.text();
+        for word in text
+            .split_whitespace()
+            .filter(|word| word.starts_with("Mine"))
+        {
+            assert!(
+                left.contains(word),
+                "{round}: {word} is gone\n{said:#?}\n{left}\n{all:#?}"
+            );
+        }
+    }
+    assert!(undone > rounds, "{undone}");
 }

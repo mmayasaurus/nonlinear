@@ -95,6 +95,8 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** How many lines about suggestions there are in all. `lines` has the newest of them. */
   suggestedTotal?: number | undefined
   onMoreSuggested?: () => void
+  /** The same as `isLoading` and `problem`, for those about suggestions. */
+  suggestedState?: { isLoading: boolean; problem: string | undefined }
   isLoading?: boolean
   /** Why the lines couldn't be read just now. Those that are there stay. */
   problem?: string | undefined
@@ -116,7 +118,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
 
 /** "Inbox": what happened. Nothing in it needs an answer. */
 export function Inbox(props: InboxProps) {
-  const { lines, since, began, open, onOpen, onRead, onReadAll, unreadCount, hasMore = false, onMore, isLoading = false, problem, off } = props
+  const { lines, since, began, open, onOpen, onRead, onReadAll, unreadCount, hasMore = false, onMore, off } = props
   const [onlyUnread, setOnlyUnread] = useState(false)
   const sorted = sortInbox(lines, began)
   // Keep the message open after reading it, even when it leaves the filtered list.
@@ -125,6 +127,8 @@ export function Inbox(props: InboxProps) {
   const [own, setOwn] = useState<InboxPart>()
   const part = props.part ?? own ?? (isSuggested ? 'suggested' : 'activity')
   const all = part === 'suggested' ? sorted.suggested : happened
+  // What goes wrong in one of the two lists keeps nobody from the other one.
+  const { isLoading = false, problem } = part === 'suggested' ? props.suggestedState ?? props : props
   const unreadOnly = (line: NewsLine) => line.read_at === null
   const unread = all.filter(unreadOnly).map(({ id }) => id)
   const moreSuggested = Math.max(0, (props.suggestedTotal ?? 0) - sorted.suggested.length)
@@ -146,7 +150,10 @@ export function Inbox(props: InboxProps) {
   const look = part === 'suggested' ? [] : onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
   const well = part === 'suggested' ? [] : onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
   const before = onlyUnread || part === 'suggested' ? [] : sorted.before
-  const isOpen = useStaysOpen(open === null ? null : String(open), all[0] && String(all[0].id))
+  // Each of the two lists has a line that opens by itself, and keeps it while somebody looks at the other.
+  const [firstOfThese, firstOfThose] = [happened[0], sorted.suggested[0]].map((line) => line && String(line.id))
+  const openHere = { activity: useStaysOpen(null, firstOfThese), suggested: useStaysOpen(null, firstOfThose) }
+  const isOpen = open === null ? openHere[part] : String(open)
   const shown = all.find(({ id }) => String(id) === isOpen)
   const waiting = Math.max(props.suggestedTotal ?? 0, sorted.suggested.length)
   const total = onlyUnread ? unreadCount : props.total
@@ -181,7 +188,7 @@ export function Inbox(props: InboxProps) {
     return has instanceof HTMLElement && has !== document.body ? has : null
   }
 
-  if (lines.length === 0 && part === 'activity') {
+  if (lines.length === 0 && part === 'activity' && problem === undefined) {
     return (
       <Screen title="Inbox" sub={sub}>
         {lost}
@@ -281,7 +288,7 @@ export function Inbox(props: InboxProps) {
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet>{all.length > 0 ? <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>
             : part === 'suggested' ? <Empty icon="comment" title="No suggestions waiting">You can accept, edit or decline your agents’ suggestions here or on the page.</Empty>
-              : <Empty icon="inbox" title="No activity yet">See when agents complete issues, get stuck, or hand work back.</Empty>}</Quiet>
+              : problem !== undefined ? null : <Empty icon="inbox" title="No activity yet">See when agents complete issues, get stuck, or hand work back.</Empty>}</Quiet>
         )}
       </Panes>
     </Screen>

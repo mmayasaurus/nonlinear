@@ -15,14 +15,23 @@ const nothing = () => undefined
 const store = {
   pageSuggestion: 'suggest-a', whichData: () => 1, write: nothing, askAgain: () => Promise.resolve(),
   call: (op: unknown) => { calls.push(op); return Promise.resolve(answer) },
-  send: (op: unknown) => { calls.push(op); return { answer: Promise.resolve(answer) } },
+  // As in the real one: what a no leaves behind can be sent again later, and `then` happens then.
+  send: (op: unknown, then?: (said: unknown) => void) => {
+    calls.push(op)
+    again = () => then?.(answer)
+    if (answer instanceof Error) return { answer: Promise.reject(answer) }
+    then?.(answer)
+    return { answer: Promise.resolve(answer) }
+  },
+  putAway: (_: string, name: string, sent: string) => {
+    if (drafts[name]?.text === sent) drafts = Object.fromEntries(Object.entries(drafts).filter(([one]) => one !== name))
+  },
 }
+let again: (() => void) | undefined
 vi.mock('../../store/hooks.tsx', () => ({
   useStore: () => store, useWhichData: () => 1, useNotNow: () => undefined,
   useAnswer: (ask: { window: { page_since: { read: { version: number } | null } } }) => { asks.push(ask.window.page_since.read); return { answer: since } }, useLast: (now: unknown) => now,
-  useDrafts: () => ({ drafts, states: {}, write: nothing, putAway: (name: string, sent: string) => {
-    if (drafts[name]?.text === sent) drafts = Object.fromEntries(Object.entries(drafts).filter(([one]) => one !== name))
-  } }),
+  useDrafts: () => ({ drafts, states: {}, write: nothing }),
 }))
 const said: { text: string; note?: string }[] = []
 vi.mock('../../parts/toast.tsx', () => ({ toast: (words: { text: string }) => { said.push(words) }, useBelowToasts: nothing }))
@@ -47,7 +56,7 @@ afterEach(() => {
 
 test('as long as the changes are those of another version than shows, none can be decided', async () => {
   const mark = { line: 0, was: null, now: 'B' }
-  since = { version: 3, sha: 'c', read: { version: 1, at: 1, seen: [] }, places: [{ key: 'b', by: ['agent-b'], at: 2, took_out: false, marks: [mark] }] }
+  since = { version: 3, sha: 'c', read: { version: 1, at: 1, seen: [] }, places: [{ key: 'b', by: ['agent-b'], at: 2, took_out: false, overwritten: false, marks: [mark] }] }
   const useAt = (version: number) => usePageSince(1, { version, text: 'A' } as PageView, (action) => { calls.push(action); return Promise.resolve() }).since
   const old = renderHooks(() => useAt(2))
   for (const act of [old.onTakeBack, old.onPutBack, old.onLeaveOut]) await expect(act()).rejects.toThrow(/still loading/)
@@ -59,7 +68,7 @@ test('as long as the changes are those of another version than shows, none can b
 })
 
 test('what the owner writes in a marked place doesn’t take its mark away, and a new change of somebody else does', async () => {
-  const place = (key: string, at: number) => ({ key, by: ['agent-b'], at, took_out: false, marks: [{ line: 0, was: null, now: key }] })
+  const place = (key: string, at: number) => ({ key, by: ['agent-b'], at, took_out: false, overwritten: false, marks: [{ line: 0, was: null, now: key }] })
   const draw = (version: number, ...places: ReturnType<typeof place>[]) => {
     since = { version, sha: 'c', read: { version: 1, at: 1, seen: [] }, places }
     return renderHooks(() => usePageSince(1, { version, text: 'A' } as PageView, () => Promise.resolve()))
@@ -85,6 +94,17 @@ test('both drafts stay until a suggestion was recorded', async () => {
   answer = { suggested: { ids: [4] } }
   expect(await suggesting().onSuggest({ from: 'First', text: 'Mine' })).toBe(1)
   expect(drafts).toEqual({})
+})
+
+test('a suggestion that went through only with “Save it again” is no draft any more, and a newer reason is kept', async () => {
+  drafts = { 'suggest-a': draft('Mine'), 'why-suggest-a': draft('Because') }
+  answer = new Error('Not now.')
+  await expect(suggesting().onSuggest({ from: 'First', text: 'Mine' })).rejects.toThrow('Not now.')
+  expect(Object.keys(drafts)).toHaveLength(2)
+  drafts = { ...drafts, 'why-suggest-a': draft('Because of this') }
+  answer = { suggested: { ids: [4] } }
+  again?.()
+  expect(Object.keys(drafts)).toEqual(['why-suggest-a'])
 })
 
 test('only the words that were shown are sent, and newer ones of another window are shown first', async () => {
@@ -118,6 +138,67 @@ test('a file never gets into the page from “Suggesting”, and one from before
   await vi.waitFor(() => { expect(said).toHaveLength(2) })
   expect(said[1]?.text).toBe('Added “cup.png” to the page')
   expect(calls.at(-1)).toMatchObject({ write_page: { append: true, text: '![](/file/12)\n' } })
+})
+
+test('Undo leaves what the owner wrote over, and says so', async () => {
+  const place = (key: string, overwritten: boolean) => ({ key, by: ['agent-b'], at: 2, took_out: false, overwritten, marks: [{ line: 0, was: 'A', now: key }] })
+  const useAt = () => usePageSince(1, { version: 3, text: 'A' } as PageView, (action) => { calls.push(action); return Promise.resolve() })
+  const draw = (...places: ReturnType<typeof place>[]) => {
+    since = { version: 3, sha: 'c', read: { version: 1, at: 1, seen: [] }, places }
+    resetHooks()
+    return renderHooks(useAt).since
+  }
+  const both = draw(place('b', false), place('mine', true))
+  expect(both.noUndo).toBeUndefined()
+  expect(await both.onTakeBack()).toBe(1)
+  expect(calls).toMatchObject([{ take_back_since: { places: ['b'] } }])
+  expect(draw(place('mine', true)).noUndo).toContain('take yours along')
+})
+
+test('a place counts as read once all that changed in it was in sight, and never while some of it is cut', () => {
+  vi.useFakeTimers()
+  let tell: (all: unknown[]) => void = nothing
+  let redraw: () => void = nothing
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(act: typeof tell) { tell = act }
+    observe() { /* The test says what is in sight. */ }
+    unobserve() { /* The same. */ }
+    disconnect() { /* The same. */ }
+  })
+  vi.stubGlobal('MutationObserver', class { constructor(act: () => void) { redraw = act } observe() { /* The test says it. */ } disconnect() { /* The same. */ } })
+  const events = { addEventListener: nothing, removeEventListener: nothing }
+  vi.stubGlobal('window', { ...events, innerHeight: 800 })
+  vi.stubGlobal('document', { ...events, visibilityState: 'visible', hasFocus: () => true, querySelector: () => null })
+  let isCut = true
+  let scrolled = 0
+  const place = { dataset: { changed: '1' } }
+  const word = (top: number, height: number) => ({
+    parentElement: null, closest: (what: string) => (what === '[data-cut]' ? (isCut ? place : null) : place),
+    getBoundingClientRect: () => ({ top: top - scrolled, bottom: top - scrolled + height, height }),
+  })
+  // One is near the top, and the other one is higher than the window and begins below it.
+  const [first, long] = [word(100, 20), word(1000, 2000)]
+  const box = { querySelectorAll: (what: string) => (what === '[data-changed]' ? [] : [first, long]) } as unknown as HTMLElement
+  const seen: unknown[] = []
+  renderHooks(() => { useInFront({ current: box }, { isOn: true, marks: true, of: '', onSeen: (places) => seen.push(places) }) })
+  runEffects()
+  const look = (target: unknown, height: number) => {
+    tell([{ target, isIntersecting: true, intersectionRatio: 0.3, intersectionRect: { height }, rootBounds: { height: 20 } }])
+    // A second that began before it was there doesn't count.
+    vi.advanceTimersByTime(2100)
+  }
+  look(first, 20)
+  for (scrolled of [1000, 1700, 2200]) look(long, 800)
+  expect(seen).toEqual([])
+  isCut = false
+  scrolled = 0
+  redraw()
+  vi.advanceTimersByTime(1100)
+  for (scrolled of [1000, 1700]) look(long, 800)
+  expect(seen).toEqual([])
+  scrolled = 2200
+  look(long, 800)
+  expect(seen).toEqual([[1]])
 })
 
 test('a page counts as read by its text, and never by what stands around it', () => {

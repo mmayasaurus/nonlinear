@@ -27,12 +27,14 @@ interface ChangeStripProps {
   /** Somebody here has words in the page that the server doesn't have. */
   isWritten: boolean
   returnTo: ReturnTo
+  /** Why there is nothing to take back. */
+  noUndo?: string | undefined
   off?: string | undefined
 }
 
 /** One quiet line above the text: who has just changed something in it, with one press that takes
     it back. What it sends names the version, so a change that comes meanwhile stays. */
-export function ChangeStrip({ change: { by, at, version, places, people = [by], readAt }, face, isShown, onShow, onNext, onRead, onTakeBack, isWritten, returnTo, off }: ChangeStripProps) {
+export function ChangeStrip({ change: { by, at, version, places, people = [by], readAt }, face, isShown, onShow, onNext, onRead, onTakeBack, isWritten, returnTo, noUndo, off }: ChangeStripProps) {
   const names = few(people.map(whoIs))
   const { send, stateOf } = useSending()
   /** The version that the server has taken back. The page can be there a moment later. */
@@ -62,7 +64,7 @@ export function ChangeStrip({ change: { by, at, version, places, people = [by], 
             {onTakeBack && <Quietly>
               <Button
                 look="text"
-                off={off}
+                off={off ?? noUndo}
                 isPending={isSending || taken === version}
                 onPress={() => {
                   sent()
