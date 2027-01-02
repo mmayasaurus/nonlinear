@@ -4,7 +4,7 @@ import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
 import { Compare, notForever, Panel, PATIENCE, type Comparing, type ScreenSide } from './compare.tsx'
-import { designSaid, pictureOfPick, whyNoPick } from './picked.ts'
+import { designSaid, isAsPicked, pictureOfPick, whyNoPick } from './picked.ts'
 import { afterRestoring, canRestore, keepName, newestList, pickedSaid, shownChange } from './versions.ts'
 
 const row: CanvasRow = {
@@ -25,6 +25,11 @@ test('a pick never goes along with a newer version, and an old one doesn’t gue
   expect(pickedSaid(true, { ...row, picked_now: { changed: false, gone: false, version: 1 } })).toBe(', picked')
   expect(pickedSaid(true, { ...row, picked: { thing: 1, name: 'Big', why: '' } })).toBe(', picked, version unknown')
   expect(pickedSaid(false, row)).toBe('')
+  expect(pickedSaid(true, { ...row, picked_now: { changed: true, gone: false, version: 1 } })).toBe(', changed since you picked it')
+  // Today’s styles on the picked version are another design, and can be picked as such.
+  const as = { version: 1, size: [390, 800] as [number, number], dark: false }
+  const look = { colors: [{ name: 'accent', light: '#111111', dark: '#eeeeee' }], fonts: [], sizes: [], corners: [] }
+  expect([as, { ...as, version: 2 }, { ...as, size: [400, 800] as [number, number] }, { ...as, dark: true }, { ...as, look }].map((one) => isAsPicked(row.picked, 1, one))).toEqual([true, false, false, false, false])
   const both = show({ what: 'screens', from: { thing: 1, version: 1, asPicked: true }, to: { thing: 1, version: 2 } })
   expect(both).toContain('Changed since you picked it')
   expect(both).toContain('You picked version 1: Hard to get wrong.')

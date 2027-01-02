@@ -3,7 +3,7 @@ import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { lower, titledPart } from './called.ts'
-import { cornersOf, edgesOf, groundOf, hasBox, isSameDrawn, lettersOf, restOf, type Drawn } from './drawn.ts'
+import { cornersOf, edgesOf, groundOf, hasBox, lettersOf, Looked, restOf, type Drawn } from './drawn.ts'
 import { areaOfPart, elementOf, partAround } from './frames.ts'
 import { beginningOf, boxOf, insideOf, titled, typeOf, wordsOf } from './said.ts'
 
@@ -90,16 +90,17 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
   const passedOn = (from: Style | null, to: Style | null) => inherited.map(([key]) => (from && to ? `${from[key]}|${to[key]}` : ''))
 
   const [oldParts, newParts] = [before, after].map(({ doc, view }) => new Set(view.parts.flatMap(({ path }) => elementOf(doc, path) ?? []))) as [Set<Element>, Set<Element>]
+  const looked = new Looked()
   /** What changed beside all that is said in words. `looks`: surely its own. `places`: it can come from what is in it. */
   const restOther = (from: Element, to: Element, style: Style, next: Style, outer: readonly [Style, Style] | null) => {
     const [oldView, newView] = [before.doc.defaultView, after.doc.defaultView]
     if (!oldView || !newView) return { looks: false, places: false }
-    const [was, is] = [restOf(from, oldParts, oldView), restOf(to, newParts, newView)]
+    const [was, is] = [restOf(from, oldParts, oldView, looked), restOf(to, newParts, newView, looked)]
     const [letters, next_] = [lettersOf(style), lettersOf(next)]
     const around = outer?.map(lettersOf)
     // Said once, at the outermost, as the color of the text is.
-    const hasLetters = letters.some((one, i) => !isSameDrawn([one], [next_[i] ?? ''], style.color, next.color) && !(around?.[0]?.[i] === one && around[1]?.[i] === next_[i]))
-    return { looks: hasLetters || !isSameDrawn(was.looks, is.looks, style.color, next.color), places: isSameWidth && !isSameDrawn(was.places, is.places, style.color, next.color) }
+    const hasLetters = letters.some((one, i) => !looked.isSame([one], [next_[i] ?? ''], style.color, next.color) && !(around?.[0]?.[i] === one && around[1]?.[i] === next_[i]))
+    return { looks: hasLetters || !looked.isSame(was.looks, is.looks, style.color, next.color), places: isSameWidth && !looked.isSame(was.places, is.places, style.color, next.color) }
   }
   const isSameWidth = before.doc.documentElement.clientWidth === after.doc.documentElement.clientWidth
 
@@ -210,8 +211,8 @@ const isOtherIn = (one: CanvasThing, other: CanvasThing, key: string) => JSON.st
 const inOrderOfNames = (one: unknown): unknown => Array.isArray(one) ? one.map(inOrderOfNames)
   : typeof one === 'object' && one !== null ? Object.fromEntries(Object.entries(one).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, its]) => [name, inOrderOfNames(its)])) : one
 /** As the core compares before it puts something back (`is_same_body`): each save counts two fields up, and nothing else changes by itself. */
-const isSame = (one: CanvasThing, other: CanvasThing): boolean => {
-  const all = (its: CanvasThing) => JSON.stringify(inOrderOfNames({ ...fields(its), version: 0, versionNonce: 0 }))
+const isSame = (one: CanvasThing, other: CanvasThing, hasOrder = true): boolean => {
+  const all = (its: CanvasThing) => JSON.stringify(inOrderOfNames({ ...fields(its), version: 0, versionNonce: 0, ...(!hasOrder && { index: 0 }) }))
   return one.change === other.change || (one.name === other.name && one.screen?.version === other.screen?.version && all(one) === all(other))
 }
 /** The words that are things of their own, by the box that they stand in. */
@@ -222,6 +223,20 @@ const labelsOf = (things: readonly CanvasThing[]) => {
     if (box !== undefined) all.set(box, [...(all.get(box) ?? []), one])
   }
   return all
+}
+
+/** Which of them lies on top, by the rule of `inOrder`: what has no place of its own lies on everything that is older. */
+const isAbove = (one: CanvasThing, other: CanvasThing) => {
+  const [a, b] = [fields(one)['index'], fields(other)['index']]
+  return typeof a === 'string' && typeof b === 'string' && a !== b ? a > b : one.n > other.n
+}
+const meets = (one: CanvasThing, other: CanvasThing) => {
+  const [a, b] = [one, other].map((its) => {
+    const [x = 0, y = 0, w = 0, h = 0, angle = 0] = ['x', 'y', 'width', 'height', 'angle'].map((key) => { const value = fields(its)[key]; return typeof value === 'number' ? value : 0 })
+    const far = Math.hypot(w, h) / 2
+    return { x: x + w / 2, y: y + h / 2, w: angle === 0 ? Math.abs(w) / 2 : far, h: angle === 0 ? Math.abs(h) / 2 : far }
+  }) as [Area, Area]
+  return Math.abs(a.x - b.x) <= a.w + b.w && Math.abs(a.y - b.y) <= a.h + b.h
 }
 
 export function thingDifferences(before: readonly CanvasThing[], after: readonly CanvasThing[]): ThingDifference[] {
@@ -240,7 +255,12 @@ export function thingDifferences(before: readonly CanvasThing[], after: readonly
     if (!was || !is) return []
     const [said, says] = [words(was, inOld), words(is, inNow)]
     const labels = (oldLabels.get(was.id) ?? []).flatMap((one) => { const next = newLabels.get(is.id)?.find(({ n: its }) => its === one.n); return next && !isSame(one, next) ? [[one, next] as const] : [] })
-    if (isSame(was, is) && said === says && labels.length === 0) return []
+    // Each save can number the order anew. Only what covers something else now, or doesn't anymore, is to be seen.
+    const isTurned = isOtherIn(was, is, 'index') && typeOf(is) !== 'frame' && after.some((one) => {
+      const then = old.get(one.n)
+      return then && one.n !== n && typeOf(one) !== 'frame' && boxOf(one) !== is.id && meets(is, one) && isAbove(was, then) !== isAbove(is, one)
+    })
+    if (isSame(was, is, false) && said === says && labels.length === 0 && !isTurned) return []
     const versions = [was.screen?.version, is.screen?.version]
     const list = [
       ...(isOtherIn(was, is, 'x') || isOtherIn(was, is, 'y') ? ['moved'] : []),
@@ -253,6 +273,7 @@ export function thingDifferences(before: readonly CanvasThing[], after: readonly
       ...(isOtherIn(was, is, 'strokeColor') || isOtherIn(was, is, 'backgroundColor') ? ['another color'] : []),
       ...(isOtherIn(was, is, 'fileId') ? ['another picture'] : []),
       ...(typeOf(is) !== 'text' && isOtherIn(was, is, 'points') ? ['another line'] : []),
+      ...(isTurned ? ['brought forward or sent back'] : []),
     ]
     return row(`${titled(was, inOld.get(was.id))}: ${list.length === 0 ? 'changed' : list.join(', ')}.`)
   })

@@ -4,15 +4,74 @@
 
 /** Some values of one element, each on its own, so that a color can be compared with the text color beside it. */
 export type Drawn = readonly string[]
+/** What an SVG takes from elsewhere on the page. It is compared once, however often it is used. `isCut`: as the edge
+    of something, where its own paint is never seen. */
+interface Used {
+  from: Element
+  isCut: boolean
+}
+type Picture = readonly (string | Used)[]
 
 const at = (style: CSSStyleDeclaration, name: string) => style.getPropertyValue(name)
 const isClear = (color: string) => color === '' || color === 'none' || color === 'transparent' || /(?:^rgba\(.*, 0\)|\/ 0\))$/u.test(color)
 const isOff = (length: string) => length === '' || Number.parseFloat(length) === 0
 const tidy = (text: string) => text.replace(/\s+/gu, ' ').trim()
 
-/** The same to look at. What has the color of the text on both sides goes along with it, and that is said on its own. */
-export const isSameDrawn = (one: Drawn, other: Drawn, color: string, otherColor: string) =>
-  one.length === other.length && one.every((value, i) => value === other[i] || (value === color && other[i] === otherColor))
+/** So many values are looked at for two pages. The fullest page that the core takes needs about half. Only a page that is
+    made for it, with pictures in pictures in pictures, comes here, and then nobody can say what has changed. */
+const MOST = 2_000_000
+/** And so far one thing in an SVG can lead to the next. */
+const DEEP = 200
+
+/** Two pages that are compared. It remembers what an SVG draws, and which of its pieces were found to be the same. */
+export class Looked {
+  #left = MOST
+  #deep = 0
+  readonly #shapes = new Map<Element, Map<string, Picture>>()
+  readonly #pairs = new Map<Element, Map<string, Map<Element, boolean>>>()
+
+  /** Once for each element in each role, or a picture in which one piece is used by the next would never end. */
+  shape(one: Element, role: string, make: () => Picture): Picture {
+    const all = this.#shapes.get(one) ?? new Map<string, Picture>()
+    this.#shapes.set(one, all)
+    const known = all.get(role)
+    if (known) return known
+    const made = this.#left < 0 ? [] : make()
+    this.#left -= made.length + 1
+    all.set(role, made)
+    return made
+  }
+
+  /** The same to look at. What has the color of the text on both sides goes along with it, and that is said on its own.
+      Where it would take too long to find out, they count as different. */
+  isSame(one: Picture, other: Picture, color: string, otherColor: string): boolean {
+    this.#left -= one.length
+    if (this.#left < 0 || one.length !== other.length) return false
+    return one.every((value, i) => {
+      const its = other[i]
+      if (typeof value === 'string' || typeof its !== 'object') return value === its || (value === color && its === otherColor)
+      return value.isCut === its.isCut && this.#isSameUsed(value.from, its.from, value.isCut)
+    })
+  }
+
+  #isSameUsed(one: Element, other: Element, isCut: boolean): boolean {
+    const all = this.#pairs.get(one) ?? new Map<string, Map<Element, boolean>>()
+    this.#pairs.set(one, all)
+    const its = all.get(String(isCut)) ?? new Map<Element, boolean>()
+    all.set(String(isCut), its)
+    const known = its.get(other)
+    if (known !== undefined) return known
+    const views = [one, other].map((each) => each.ownerDocument.defaultView) as [Window | null, Window | null]
+    if (!views[0] || !views[1] || this.#deep >= DEEP) return false
+    // One that leads back to itself draws nothing, on either side.
+    its.set(other, true)
+    this.#deep++
+    const same = this.isSame(shapeOf(one, views[0], this, true, isCut), shapeOf(other, views[1], this, true, isCut), views[0].getComputedStyle(one).color, views[1].getComputedStyle(other).color)
+    this.#deep--
+    its.set(other, same)
+    return same
+  }
+}
 
 // ---- Boxes ----
 
@@ -107,25 +166,26 @@ const paintOf = (style: CSSStyleDeclaration, tag: string): Drawn => {
 }
 
 /** One element of an SVG with what is in it. `isMeant`: something refers to it. `isCut`: it is the edge of something
-    else, so its own paint is never seen. `within`: what led here, so that nothing goes round and round. */
-function shapeOf(one: Element, view: Window, within: ReadonlySet<Element>, isMeant: boolean, isCut: boolean): Drawn {
+    else, so its own paint is never seen. */
+const shapeOf = (one: Element, view: Window, looked: Looked, isMeant: boolean, isCut: boolean): Picture =>
+  looked.shape(one, `${String(isMeant)} ${String(isCut)}`, () => readShape(one, view, looked, isMeant, isCut))
+function readShape(one: Element, view: Window, looked: Looked, isMeant: boolean, isCut: boolean): Picture {
   const tag = one.localName
   const style = view.getComputedStyle(one)
   if (!isMeant && (definitions.has(tag) || at(style, 'display') === 'none')) return []
   if (at(style, 'opacity') === '0' && !isCut) return []
-  const inside = new Set([...within, one])
-  const follow = (address: string, cuts: boolean): Drawn => {
-    const target = one.ownerDocument.getElementById(address.slice(address.indexOf('#') + 1))
-    return !target || inside.has(target) ? ['nothing'] : ['(', ...shapeOf(target, view, inside, true, cuts), ')']
+  const follow = (address: string, cuts: boolean): Picture => {
+    const from = one.ownerDocument.getElementById(address.slice(address.indexOf('#') + 1))
+    return from ? [{ from, isCut: cuts }] : ['nothing']
   }
   /** What a value refers to takes the place of the ID, which can have another name. */
-  const resolved = (name: string, value: string): Drawn => {
+  const resolved = (name: string, value: string): Picture => {
     const address = /^url\(\s*["']?(?!data:)[^"')]*(#[^"')]+)["']?\s*\)/iu.exec(value)
     return address?.[1] === undefined ? [value] : [value.slice(address[0].length), ...follow(address[1], name === 'clip-path')]
   }
   const isShown = at(style, 'visibility') !== 'hidden' && at(style, 'visibility') !== 'collapse'
-  const children = [...one.childNodes].flatMap((node): Drawn => {
-    if (node.nodeType === 1) return shapeOf(node as Element, view, inside, false, isCut || tag === 'clipPath')
+  const children = [...one.childNodes].flatMap((node): Picture => {
+    if (node.nodeType === 1) return shapeOf(node as Element, view, looked, false, isCut || tag === 'clipPath')
     const text = node.nodeType === 3 && isShown && (written.has(tag) || one.namespaceURI?.endsWith('xhtml') === true) ? tidy(node.nodeValue ?? '') : ''
     return text === '' ? [] : [text]
   })
@@ -133,7 +193,7 @@ function shapeOf(one: Element, view: Window, within: ReadonlySet<Element>, isMea
   const paint = isCut ? [at(style, 'clip-rule')] : paintOf(style, tag)
   // The bare area around an icon, for example.
   if (filled.has(tag) && (!isShown || (paint.length === 0 && children.length === 0))) return []
-  const given = [...one.attributes].flatMap(({ name, value }): Drawn => {
+  const given = [...one.attributes].flatMap(({ name, value }): Picture => {
     if (isName(name) || (styled.has(name) && at(style, name) !== '') || (tag === 'a' && name.endsWith('href'))) return []
     if (name.endsWith('href')) return value.startsWith('#') ? ['href', ...follow(value, isCut)] : ['href', value]
     return [name, ...resolved(name, tidy(value))]
@@ -152,9 +212,9 @@ function shapeOf(one: Element, view: Window, within: ReadonlySet<Element>, isMea
   return [tag, ...given, ...paint.flatMap((value) => resolved('', value)), ...more, ...whole, '{', ...children, '}']
 }
 /** What an SVG draws. How big it is, and the box that it has like any other element, are looked at elsewhere. */
-function pictureOf(svg: Element, view: Window): Drawn {
+function pictureOf(svg: Element, view: Window, looked: Looked): Picture {
   const style = view.getComputedStyle(svg)
-  return [svg.getAttribute('viewBox') ?? '', svg.getAttribute('preserveAspectRatio') ?? '', at(style, 'overflow-x'), ...[...svg.children].flatMap((one) => shapeOf(one, view, new Set([svg]), false, false))]
+  return [svg.getAttribute('viewBox') ?? '', svg.getAttribute('preserveAspectRatio') ?? '', at(style, 'overflow-x'), ...[...svg.children].flatMap((one) => shapeOf(one, view, looked, false, false))]
 }
 
 // ---- A part of a screen ----
@@ -163,18 +223,23 @@ const states = ['type', 'checked', 'disabled', 'srcset', 'poster']
 const silent: ReadonlySet<string> = new Set(['title', 'style', 'script', 'meta', 'link', 'source', 'template', 'br', 'option'])
 /** What a part draws beside what is said of it in words: its own, and what is in it that is no part itself, such as
     a plain colored box. `looks` and `places` as above. */
-export function restOf(one: Element, parts: ReadonlySet<Element>, view: Window): { looks: Drawn; places: Drawn } {
-  const [looks, places]: [string[], string[]] = [[], []]
+export function restOf(one: Element, parts: ReadonlySet<Element>, view: Window, looked: Looked): { looks: Picture; places: Drawn } {
+  const [looks, places]: [(string | Used)[], string[]] = [[], []]
   const add = (its: ReturnType<typeof besides>) => { looks.push(...its.looks); places.push(...its.places) }
   const style = view.getComputedStyle(one)
   // Where it is turned or moved to can come from its size.
-  const addEffects = (of: CSSStyleDeclaration) => { effectsOf(of).forEach((value, i, all) => { (all[i - (i % 2)] === 'transform' ? places : looks).push(value) }) }
-  addEffects(style)
+  const addEffects = (of: CSSStyleDeclaration, around: Element | null) => {
+    // What lies on top. It counts only for what is placed, or stands in a row or a grid.
+    const level = at(of, 'z-index')
+    if (!['', 'auto'].includes(level) && (!['', 'static'].includes(at(of, 'position')) || (around && /flex|grid/u.test(at(view.getComputedStyle(around), 'display'))))) looks.push('z-index', level)
+    effectsOf(of).forEach((value, i, all) => { (all[i - (i % 2)] === 'transform' ? places : looks).push(value) })
+  }
+  addEffects(style, one.parentElement)
   looks.push(...outlineOf(style), ...states.flatMap((name) => { const value = one.getAttribute(name); return value === null ? [] : [name, value] }))
   if (['img', 'video'].includes(one.localName)) looks.push(at(style, 'object-fit'), at(style, 'object-position'))
   add(besides(one, view))
   if (one.localName === 'svg') {
-    looks.push(...pictureOf(one, view))
+    looks.push(...pictureOf(one, view, looked))
     return { looks, places }
   }
   if (one.localName === 'select') looks.push(...[...one.querySelectorAll('option')].filter((option) => option.hasAttribute('selected')).map((option) => tidy(option.textContent)))
@@ -184,13 +249,13 @@ export function restOf(one: Element, parts: ReadonlySet<Element>, view: Window):
       const its = view.getComputedStyle(child)
       if (at(its, 'display') === 'none' || at(its, 'opacity') === '0') continue
       if (at(its, 'visibility') !== 'hidden') {
-        if (child.localName === 'svg') { looks.push(...pictureOf(child, view)); continue }
+        if (child.localName === 'svg') { looks.push(...pictureOf(child, view, looked)); continue }
         if (boxOf(its).some((value) => value !== '')) {
           const { width, height } = child.getBoundingClientRect()
           looks.push('box', ...boxOf(its))
           places.push(String(Math.round(width)), String(Math.round(height)))
         }
-        addEffects(its)
+        addEffects(its, around)
         const words = tidy([...child.childNodes].filter((node) => node.nodeType === 3).map((node) => node.nodeValue ?? '').join(' '))
         if (words !== '') looks.push(words, ...wordsOf(its))
         add(besides(child, view))
@@ -202,11 +267,15 @@ export function restOf(one: Element, parts: ReadonlySet<Element>, view: Window):
   return { looks, places }
 }
 
-/** Everything on a page as it looks now. In a window of another size something else can show. */
-export function pageLooks(doc: Document): string {
+/** More than this on one page takes long to read twice. No design that somebody looks at has nearly as many. */
+const FULL = 4_000
+/** Everything on a page as it looks now. In a window of another size something else can show. Nothing for a page that is
+    too full to tell. */
+export function pageLooks(doc: Document): string | null {
   const view = doc.defaultView
-  if (!view) return ''
-  return JSON.stringify([doc.documentElement, ...doc.documentElement.querySelectorAll('body, body *')].map((one, i) => {
+  const all = [doc.documentElement, ...doc.documentElement.querySelectorAll('body, body *')]
+  if (!view || all.length > FULL) return null
+  return JSON.stringify(all.map((one, i) => {
     const style = view.getComputedStyle(one)
     const { x, y, width, height } = one.getBoundingClientRect()
     const { looks, places } = besides(one, view)

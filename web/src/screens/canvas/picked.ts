@@ -7,6 +7,14 @@ import type { ScreenView } from '../../wire/ScreenView.ts'
 
 // What is picked is what somebody sees, and whoever gets it later gets exactly that: never what the canvas shows by now.
 
+/** Whether exactly this was picked: that version, as big, in that mode and with those styles. Only then “Picked” may
+    stand beside what is shown. */
+export const isAsPicked = (picked: CanvasPick | null | undefined, thing: number, as: Pick<PickedAs, 'version' | 'size' | 'dark' | 'look'>): boolean => {
+  const kept = picked?.kept
+  return kept !== undefined && picked?.thing === thing && kept.version === as.version && kept.size.join() === as.size.join() && kept.dark === as.dark
+    && JSON.stringify(kept.look ?? null) === JSON.stringify(as.look ?? null)
+}
+
 /** Why this can't be picked yet. Nobody picks what isn't in front of them. */
 export function whyNoPick({ screen }: CanvasThing, shown: { html: number } | undefined, isBroken: boolean, isEdited: boolean): string | undefined {
   if (!screen) return undefined

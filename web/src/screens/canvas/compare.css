@@ -50,10 +50,10 @@
     }
   }
   .canvas-compare-scroll {
-    /* A sign at the edge of the page stands half beside it. */
+    /* A sign or a ring at the edge of the page stands partly beside it. */
     position: absolute;
-    inset: -12px -12px 0 0;
-    padding-top: 12px;
+    inset: -12px -12px 0;
+    padding: 12px 0 0 12px;
     overflow: hidden auto;
 
     > div {

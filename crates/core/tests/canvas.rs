@@ -1696,6 +1696,16 @@ fn a_pick_stays_at_its_version_and_whoever_made_an_idea_hears_of_it() {
     let mut vague = kept(2);
     vague["kept"].as_object_mut().unwrap().remove("version");
     assert!(pick(Value::Null, vague).is_err());
+    // Nor one that came after what the owner looked at, or as it never stood there.
+    for (version, key, to) in [
+        (2, "change", json!(2)),
+        (1, "size", json!([400, 844])),
+        (1, "dark", json!(true)),
+    ] {
+        let mut unseen = kept(version);
+        unseen["kept"][key] = to;
+        assert!(pick(Value::Null, unseen).is_err(), "{key}");
+    }
     // The owner looked at version 1 while version 2 came. That is what they picked.
     pick(Value::Null, kept(1)).unwrap();
     let now = row().picked_now.unwrap();
@@ -2075,4 +2085,72 @@ fn what_belongs_to_another_frame_is_no_part_of_a_picked_one() {
     assert!(!changed(2, json!([frame("picked", 0)])));
     // Without the other frame it lies only on this one.
     assert!(changed(3, json!([{"remove":{"thing":"other"}}])));
+}
+
+/// A canvas with these shapes, of which the first is picked as it stands at that change. What comes
+/// back draws more, and says whether the pick has changed.
+fn picked_drawing(b: &Bench, steps: Value) -> impl Fn(Value) -> bool {
+    let s = &b.store;
+    let new = NewCanvas {
+        of: CanvasOf::Issue(b.issue("Sketch")),
+        title: "Plan".into(),
+    };
+    let id = s.add_canvas(&owner_ctx(), new).unwrap();
+    s.draw(&owner_ctx(), drawing(id, 0, steps)).unwrap();
+    let pick = json!([{"what":{"canvas":id},"changes":[{"field":"picked","from":null,"to":
+        {"thing":1,"name":"Idea","why":"","kept":{"change":1,"size":[300,300]}}}]}]);
+    s.edit(
+        &owner_ctx(),
+        &serde_json::from_value::<Vec<_>>(pick).unwrap(),
+    )
+    .unwrap();
+    move |steps| {
+        let seen = s.canvas(Actor::Owner, id, None).unwrap().canvas.change;
+        s.draw(&owner_ctx(), drawing(id, seen, steps)).unwrap();
+        let row = s.canvas(Actor::Owner, id, None).unwrap().canvas;
+        row.picked_now.unwrap().changed
+    }
+}
+
+#[test]
+fn what_lies_on_top_is_part_of_a_picked_drawing() {
+    let b = Bench::quick();
+    let shape = |id: &str, x: i64, index: &str| json!({"whole":{"type":"rectangle","id":id,"x":x,"y":20,"width":50,"height":50,"index":index}});
+    let changed = picked_drawing(
+        &b,
+        json!([{"whole":{"type":"frame","id":"frame","x":0,"y":0,"width":300,"height":300,"index":"a0"}},
+            shape("low", 20, "a1"), shape("high", 40, "a2"), shape("alone", 200, "a3")]),
+    );
+    // Another number for the same order, and one that covers nothing.
+    assert!(!changed(json!([shape("high", 40, "a2V")])));
+    assert!(!changed(json!([shape("alone", 200, "a0V")])));
+    assert!(changed(json!([shape("low", 20, "a4")])));
+    assert!(!changed(json!([shape("high", 40, "a5")])));
+}
+
+#[test]
+fn a_picked_box_is_the_same_once_it_is_saved_by_hand_and_another_without_its_words() {
+    let b = Bench::quick();
+    let changed = picked_drawing(
+        &b,
+        json!([{"add":{"type":"frame","id":"frame","x":0,"y":0,"width":300,"height":300}},
+            {"add":{"type":"rectangle","id":"box","x":20,"y":20,"width":90,"height":50,"label":"Save","fontSize":30}},
+            {"add":{"type":"line","id":"line","x":20,"y":90,"width":90,"height":0}}]),
+    );
+    let frame = json!({"whole":{"type":"frame","id":"frame","x":5,"y":0,"width":300,"height":300,"index":"a0"}});
+    let whole = json!({"type":"rectangle","id":"box","x":25,"y":20,"width":90,"height":50,"index":"a1",
+        "strokeColor":"#1e1e1e","strokeWidth":2,"roundness":null,"boundElements":[{"type":"text","id":"words"}]});
+    let line = |points: Value| json!({"whole":{"type":"line","id":"line","x":25,"y":90,"width":90,"height":0,"index":"a2","points":points}});
+    let words = |text: &str| {
+        json!({"whole":{"type":"text","id":"words","containerId":"box","x":30,"y":30,"width":40,"height":25,
+        "text":text,"originalText":text,"fontSize":20,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","strokeColor":"#1e1e1e","index":"a1V"}})
+    };
+    let straight = json!([[0, 0], [90, 0]]);
+    assert!(!changed(
+        json!([frame, {"whole":whole}, words("Save"), line(straight.clone())])
+    ));
+    assert!(changed(json!([line(json!([[0, 0], [45, 20], [90, 0]]))])));
+    assert!(!changed(json!([line(straight)])));
+    assert!(changed(json!([words("Send")])));
+    assert!(changed(json!([{"remove":{"thing":"words"}}])));
 }

@@ -137,4 +137,15 @@ test('what somebody can see is a difference, and what nobody sees is none', asyn
   expect((await rows.allInnerTexts()).map((one) => one.replace(/^\d+\s*/, ''))).toEqual(wanted)
   // In a higher window this page looks otherwise, although nothing in it moves. So it keeps its own height.
   await expect(beside(page).locator('.canvas-compare-scroll')).toHaveCount(2)
+  // Each sign stands at the upper right of its part, also where the page scrolls below it.
+  const offs = await beside(page).locator('.canvas-compare-paper').evaluateAll((papers, name) => papers.map((paper) => {
+    const frame = paper.querySelector('iframe')
+    const box = frame?.getBoundingClientRect()
+    const first = frame?.contentDocument?.querySelector(`[data-name="${name}"]`)?.getBoundingClientRect()
+    const sign = paper.querySelector('.canvas-difference')?.getBoundingClientRect()
+    if (!frame || !box || !first || !sign) return null
+    const scale = box.width / frame.clientWidth
+    return [sign.x + sign.width / 2 - box.x - first.right * scale, sign.y + sign.height / 2 - box.y - first.top * scale].map((off) => Math.abs(off) < 1)
+  }), 'ratio')
+  expect(offs).toEqual([[true, true], [true, true]])
 })

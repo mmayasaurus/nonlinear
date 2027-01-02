@@ -71,14 +71,14 @@ import type { Spot } from '../../wire/Spot.ts'
 import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
 import { HandPanel, LabelEditor, PartMenu } from './parts.tsx'
 import { PreviewLines, ScreenLabels, Screens, screensIn, type GetScreen, type Shown } from './screens.tsx'
-import { isDark as isDarkScreen, pictureAtWidth, pictureOfScreen } from './screen-picture.ts'
+import { pictureAtWidth, pictureOfScreen } from './screen-picture.ts'
 import { Preview } from './preview.tsx'
 import { usePicture } from './sketch.tsx'
 import { Start, type Begins, type BeginsWith } from './start.tsx'
 import type { Board, Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
 import { goesOnIn, Talk, type Askable } from './talk.tsx'
-import { shownChange, withMark } from './versions.ts'
+import { shownChange, standsAs, withMark } from './versions.ts'
 import { pictureOfPick, whyNoPick } from './picked.ts'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
@@ -181,6 +181,7 @@ interface Picking {
   thing: CanvasThing
   /** What was drawn a moment ago belongs to it too, and may still have to be saved. */
   change: Promise<number>
+  savedAs: () => Promise<number>
   as: ToPick
 }
 type Side = 'check' | 'talk' | 'notes' | 'changes' | 'things'
@@ -1322,6 +1323,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         off={readOnly}
         offline={readOnly ?? off}
         picked={canvas.picked}
+        hasChanged={canvas.picked_now?.changed === true}
         onPoint={(id) => {
           setPointed(id)
           const shape = id === null ? undefined : shapeOf(partAtKey(id)?.id ?? id)
@@ -1360,19 +1362,20 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, sync, middle, shownScreens, broken, editedScreen, chosen, also, pickPart, openPart])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, canvas.picked_now, showArea, sync, middle, shownScreens, broken, editedScreen, chosen, also, pickPart, openPart])
 
   /** What stands there now. Another version by an agent can come while the question is open, and isn't picked then. */
-  const startPick = (thing: CanvasThing, as?: ToPick) => {
+  const startPick = (thing: CanvasThing, as?: ToPick, made = 0) => {
     const not = as ? undefined : noPick(thing)
     if (not !== undefined) { toast({ text: not, wrong: true }); return }
     const shape = byN.get(thing.n)
-    const { w, h } = shape ? placeOf(shape) : { w: 0, h: 0 }
+    const { size, dark } = standsAs((shape ?? thing.body) as object) ?? { size: [0, 0] as [number, number], dark: false }
     const version = thing.screen?.html ? thing.screen.version : undefined
-    const change = sync.savedAs()
+    const savedAs = async () => Math.max(made, await sync.savedAs())
+    const change = savedAs()
     change.catch(() => undefined) // It is tried again, and said, when somebody confirms.
-    setPicking({ thing, change, as: as ?? {
-      ...(version !== undefined && { version }), size: [Math.round(w), Math.round(h)], dark: !!shape && isDarkScreen(shape), ...(version !== undefined && props.look && { look: props.look }),
+    setPicking({ thing, change, savedAs, as: as ?? {
+      ...(version !== undefined && { version }), size, dark, ...(version !== undefined && props.look && { look: props.look }),
     } })
   }
   /** Beside what was picked, if it changed since. Else beside the version before, one that was undone, or another idea. */
@@ -1967,7 +1970,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             const why = drafting.drafts['pick why']?.text ?? ''
             const { thing, as } = picking
             const name = nameOf(thing, inside.get(thing.id), false).name
-            const change = await picking.change.catch(() => sync.savedAs())
+            const change = await picking.change.catch(picking.savedAs)
             await onPick({ thing: thing.n, name, why: why.trim(), kept: { change, ...as }, ...(instead.length > 0 && { instead }) })
             drafting.putAway('pick why', why)
           }}
@@ -2133,7 +2136,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     {comparing && <Compare {...{ comparing, canvas, things, changes, drafting, getPicture, readOnly, off }} parent={props.parent} change={sync.seen()} screens={shownScreens} look={props.look}
       getScreen={props.getScreen} getCanvas={props.getCanvas} customOf={(n) => byN.get(n)?.['customData']}
       onCompare={setComparing}
-      onPick={(n, as) => { const thing = things.find((one) => one.n === n); if (thing) startPick(thing, as) }}
+      onPick={(n, as, made) => { const thing = things.find((one) => one.n === n); if (thing) startPick(thing, as, made) }}
       onRestore={props.onScreenBack} onBringBack={props.onCanvasBack}
       onMark={async (n, version, mark) => {
         const id = things.find((one) => one.n === n)?.id

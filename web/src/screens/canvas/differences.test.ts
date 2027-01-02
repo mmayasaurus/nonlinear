@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import { partsLeftOut, screenDifferences, thingDifferences, toRestore, type Page } from './differences.ts'
+import { Looked, restOf } from './drawn.ts'
 import { versionMarks, versionSaid, withMark } from './versions.ts'
 
 const at = { x: 0, y: 0, w: 0, h: 0 }
@@ -65,6 +66,25 @@ test('nobody claims that nothing changed where something is drawn in another way
   expect(says('M0 0h9', { borderLeftWidth: '0px', borderLeftStyle: 'solid', borderLeftColor: 'red' })).toEqual([])
 })
 
+test('a picture in which each piece uses the next one twice is compared once for each piece', () => {
+  const [height, view] = [60, { getComputedStyle: (one: { style?: object }) => one.style ?? asked({}) }]
+  /** As an SVG with sixty pieces: to follow each use would take longer than anybody lives. */
+  const picture = (last: string) => {
+    const ids = new Map<string, object>()
+    const ownerDocument = { defaultView: view, getElementById: (id: string) => ids.get(id) ?? null }
+    const element = (localName: string, attributes: Record<string, string>, children: object[] = []) =>
+      ({ nodeType: 1, localName, ownerDocument, children, childNodes: children, attributes: Object.entries(attributes).map(([name, value]) => ({ name, value })), getAttribute: (name: string) => attributes[name] ?? null, parentElement: null, style: asked({ fill: 'red' }) })
+    for (let i = 1; i <= height; i++) ids.set(`p${String(i)}`, element('g', {}, i === height ? [element('path', { d: last })] : [0, 1].map(() => element('use', { href: `#p${String(i + 1)}` }))))
+    return element('svg', {}, [element('use', { href: '#p1' })]) as unknown as Element
+  }
+  const isSame = (one: string, other: string) => {
+    const looked = new Looked()
+    const [was, is] = [one, other].map((last) => restOf(picture(last), new Set(), view as unknown as Window, looked).looks)
+    return was !== undefined && is !== undefined && looked.isSame(was, is, 'black', 'black')
+  }
+  expect([isSame('M0 0h9', 'M0 0h9'), isSame('M0 0h9', 'M0 0v9')]).toEqual([true, false])
+})
+
 test('a list of parts that ends before its screen does says how much was compared', () => {
   const short = { ...page([], Array.from({ length: 400 }, (_, i) => ({ path: String(i) }))).view, more_parts: true }
   expect(partsLeftOut({ ...short, more_parts: false })).toBeUndefined()
@@ -79,6 +99,14 @@ test('two states of a canvas name each thing once, and the words in a box with t
   const before = [thing(1, 1, box), thing(2, 1, words('yes')), thing(3, 1, { ...box, type: 'ellipse' }, 'Sun'), thing(4, 1, box, 'Same')]
   const after = [thing(1, 1, box), thing(2, 2, words('no')), thing(4, 1, box, 'Same'), thing(5, 2, box, 'Extra')]
   expect(thingDifferences(before, after).map(({ says }) => says)).toEqual(['Box “yes”: now reads “no”.', 'New: box Extra.', 'Removed: circle Sun.'])
+})
+
+test('what lies on top is a difference only where something lies below it', () => {
+  const at = (n: number, change: number, x: number, index: string) => thing(n, change, { type: 'rectangle', x, y: 0, width: 50, height: 50, index }, ['', 'Low', 'High', 'Alone'][n])
+  const before = [at(1, 1, 0, 'a1'), at(2, 1, 20, 'a2'), at(3, 1, 200, 'a3')]
+  const says = (after: CanvasThing[]) => thingDifferences(before, after).map((one) => one.says)
+  expect(says([at(1, 2, 0, 'a1V'), at(2, 2, 20, 'a2V'), at(3, 2, 200, 'a0')])).toEqual([])
+  expect(says([at(1, 2, 0, 'a4'), at(2, 1, 20, 'a2'), at(3, 1, 200, 'a3')])).toEqual(['Box Low: brought forward or sent back.'])
 })
 
 test('what comes back with an earlier canvas is what the core puts back, also when only a label looks different', () => {

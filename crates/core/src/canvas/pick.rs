@@ -1,5 +1,6 @@
 //! The name of a canvas, the design that was picked on it, and where it is linked. All are edits like
 //! any other, so the history, undo and "changed since" are those of an edit.
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use nonlinear_wire::{CanvasLink, CanvasPick, CanvasRow, CanvasThing, Field, LinkedTo, PickedNow};
@@ -172,13 +173,35 @@ fn is_whole(tx: &Tx, canvas: i64, pick: &CanvasPick) -> Result<(), CoreError> {
         look::check(look)?;
     }
     let item = screens::is_there(tx.conn, canvas, &format!("#{}", pick.thing))?;
-    match kept.version {
-        Some(version) => screens::version_of(tx.conn, canvas, &item, Some(version)).map(|_| ()),
-        None if screens::has_html(&item) => Err(super::draw::invalid(
-            "Say which version of the screen you pick.",
-        )),
-        None => Ok(()),
+    let then = undo::thing_at(tx.conn, canvas, item, kept.change)?;
+    let refresh = || super::draw::invalid("Refresh the canvas and try again.");
+    if then.gone {
+        return Err(refresh());
     }
+    let Some(version) = kept.version else {
+        // An agent can have filled the frame since. What was picked is the drawing.
+        return if screens::has_html(&then) {
+            Err(super::draw::invalid(
+                "Say which version of the screen you pick.",
+            ))
+        } else {
+            Ok(())
+        };
+    };
+    // An older version can be picked beside a newer one, as it once stood there. But one that came
+    // after what they looked at, or a size or a mode that it never had, was seen by nobody.
+    let mut stood = then;
+    while !stood.gone {
+        let its = screens::stands(&stood);
+        if screens::html_of(&stood).is_some_and(|(_, one)| one == version)
+            && (its.size, its.dark) == (kept.size, kept.dark)
+        {
+            return Ok(());
+        }
+        let before = stood.change - 1;
+        stood = undo::thing_at(tx.conn, canvas, stood, before)?;
+    }
+    Err(refresh())
 }
 
 /// What a drawing says of itself but nobody sees: how often it was saved, and where it is in the
@@ -206,53 +229,126 @@ fn place(item: &CanvasThing) -> [f64; 4] {
     ["x", "y", "width", "height"].map(|key| item.body[key].as_f64().unwrap_or_default())
 }
 
-/// Whether somebody who looks at both sees the same. A shape of an agent gets many more fields when
-/// it is first moved by hand. Those only count if they aren't what nobody chose.
-fn looks_the_same(was: &CanvasThing, now: &CanvasThing) -> bool {
-    // Other letters can make a text a hair wider. Everything else is as somebody set it.
-    let close = |key: &str, one: &Value, other: &Value| match (one.as_f64(), other.as_f64()) {
-        (Some(one), Some(other)) => {
-            let hair = if matches!(key, "width" | "height") {
-                1.
-            } else {
-                0.001
-            };
-            (one - other).abs() < hair
+/// The same number, or the same list of them. They come as 1 or as 1.0.
+fn close(hair: f64, one: &Value, other: &Value) -> bool {
+    match (one.as_f64(), other.as_f64(), one, other) {
+        (Some(one), Some(other), ..) => (one - other).abs() < hair,
+        (_, _, Value::Array(one), Value::Array(other)) => {
+            one.len() == other.len() && one.iter().zip(other).all(|(a, b)| close(hair, a, b))
         }
         _ => one == other,
+    }
+}
+
+/// What only words have. On a box of an agent nobody sees it.
+const LETTERS: [&str; 4] = ["fontSize", "fontFamily", "textAlign", "verticalAlign"];
+
+/// Whether somebody who looks at both sees the same, wherever they lie. A shape of an agent gets
+/// many more fields when it is first moved by hand. A field that only one of them has counts as
+/// what the drawing takes where nobody said anything. The words in a box are compared on their own.
+fn looks_the_same(was: &CanvasThing, now: &CanvasThing) -> bool {
+    let is_text = now.body["type"] == "text";
+    let is_line = matches!(now.body["type"].as_str(), Some("line" | "arrow"));
+    let is_seen = |key: &str| {
+        !UNSEEN.contains(&key)
+            && key != "label"
+            && (is_text || key != "text" && !LETTERS.contains(&key))
     };
-    // What the drawing takes where an agent said nothing.
-    let arrow = (now.body["type"] == "arrow").then_some("arrow");
+    // Other letters can make a text a hair wider. Everything else is as somebody set it.
+    let hair = |key: &str| {
+        if matches!(key, "width" | "height") {
+            1.
+        } else {
+            0.001
+        }
+    };
     let fields = was.body.as_object().into_iter().flatten();
-    fields
-        .filter(|(key, _)| !UNSEEN.contains(&key.as_str()))
-        .all(|(key, before)| {
-            now.body
-                .get(key)
-                .is_none_or(|after| close(key, before, after))
-        })
-        && [
-            ("strokeColor", json!("#1e1e1e")),
-            ("backgroundColor", json!("transparent")),
-            ("fillStyle", json!("solid")),
-            ("strokeWidth", json!(2)),
-            ("strokeStyle", json!("solid")),
-            ("roughness", json!(1)),
-            ("roundness", Value::Null),
-            ("angle", json!(0)),
-            ("opacity", json!(100)),
-            ("fontSize", json!(20)),
-            ("fontFamily", json!(5)),
-            ("textAlign", json!("left")),
-            ("verticalAlign", json!("top")),
-            ("startArrowhead", Value::Null),
-            ("endArrowhead", json!(arrow)),
-        ]
+    let same = fields.filter(|(key, _)| is_seen(key)).all(|(key, before)| {
+        now.body
+            .get(key)
+            .is_none_or(|after| close(hair(key), before, after))
+    });
+    let arrow = (now.body["type"] == "arrow").then_some("arrow");
+    // An arrow that leads to something is laid out by that.
+    let is_bound = ["start", "end"]
         .iter()
-        .all(|(key, usual)| {
-            was.body.get(key).is_some()
-                || now.body.get(key).is_none_or(|now| close(key, usual, now))
-        })
+        .any(|end| !was.body[end].is_null() || !now.body[end].is_null());
+    let straight = json!([[0, 0], [now.body["width"], now.body["height"]]]);
+    same && [
+        ("strokeColor", json!("#1e1e1e")),
+        ("backgroundColor", json!("transparent")),
+        ("fillStyle", json!("solid")),
+        ("strokeWidth", json!(2)),
+        ("strokeStyle", json!("solid")),
+        ("roughness", json!(1)),
+        ("roundness", Value::Null),
+        ("angle", json!(0)),
+        ("opacity", json!(100)),
+        ("fontSize", json!(20)),
+        ("fontFamily", json!(5)),
+        ("textAlign", json!("left")),
+        ("verticalAlign", json!("top")),
+        ("startArrowhead", Value::Null),
+        ("endArrowhead", json!(arrow)),
+        ("elbowed", json!(false)),
+        ("crop", Value::Null),
+        ("scale", json!([1, 1])),
+        ("points", straight),
+    ]
+    .iter()
+    .filter(|(key, _)| is_seen(key) && (*key != "points" || is_line && !is_bound))
+    .all(|(key, usual)| {
+        let [before, after] = [was, now].map(|one| one.body.get(key).unwrap_or(usual));
+        close(hair(key), before, after)
+    })
+}
+
+/// The words that an agent wrote into a box, as the text that they become once the box is saved by
+/// hand.
+fn words_in(item: &CanvasThing) -> Option<CanvasThing> {
+    let label = &item.body["label"];
+    let own = || item.body["text"].as_str().filter(|_| !item.whole);
+    let text = label.as_str().or(label["text"].as_str()).or_else(own)?;
+    if item.body["type"] == "text" || text.trim().is_empty() {
+        return None;
+    }
+    let mut body = json!({"type":"text","textAlign":"center","verticalAlign":"middle",
+        "strokeColor":item.body.get("strokeColor").unwrap_or(&json!("#1e1e1e"))});
+    if item.body["type"] != "arrow" && !item.body["angle"].is_null() {
+        body["angle"] = item.body["angle"].clone();
+    }
+    for (key, value) in label.as_object().into_iter().flatten() {
+        body[key] = value.clone();
+    }
+    body["text"] = json!(text);
+    Some(CanvasThing {
+        body,
+        ..item.clone()
+    })
+}
+
+/// Which of two shapes lies on top. What an agent wrote has no place in the order of its own, and
+/// lies on everything that is older: as `inOrder` in the window.
+fn is_above(one: &CanvasThing, other: &CanvasThing) -> bool {
+    match (one.body["index"].as_str(), other.body["index"].as_str()) {
+        (Some(a), Some(b)) if a != b => a > b,
+        _ => one.n > other.n,
+    }
+}
+
+/// Whether two shapes can cover each other. One that is turned takes the room that it needs to turn.
+fn meets(one: &CanvasThing, other: &CanvasThing) -> bool {
+    let [a, b] = [one, other].map(|item| {
+        let [x, y, w, h] = place(item);
+        let (x, y) = (x + w / 2., y + h / 2.);
+        if item.body["angle"].as_f64().unwrap_or_default() == 0. {
+            [x, y, w.abs() / 2., h.abs() / 2.]
+        } else {
+            let far = w.hypot(h) / 2.;
+            [x, y, far, far]
+        }
+    });
+    (a[0] - b[0]).abs() <= a[2] + b[2] && (a[1] - b[1]).abs() <= a[3] + b[3]
 }
 
 /// Whether what was picked still stands there as it was. Nothing for a pick that doesn't say
@@ -305,8 +401,8 @@ fn is_redrawn(
         frames.map(|one| (one.id.clone(), !one.gone)).collect()
     };
     let (then, today) = (frames(&was), frames(&now));
-    let mut others = BTreeMap::new();
-    let mut lies_on = |one: &CanvasThing, on: &CanvasThing, changed: &BTreeMap<String, bool>| {
+    let others = RefCell::new(BTreeMap::new());
+    let lies_on = |one: &CanvasThing, on: &CanvasThing, changed: &BTreeMap<String, bool>| {
         if one.gone {
             return Ok(false);
         }
@@ -316,12 +412,13 @@ fn is_redrawn(
         // As in the window: the frame that it was drawn in, as long as that is there, and else the
         // one that all of it lies on.
         if let Some(frame) = one.body["frameId"].as_str() {
-            let is_there = match changed.get(frame).or_else(|| others.get(frame)) {
-                Some(is_there) => *is_there,
+            let known = changed.get(frame).copied();
+            let is_there = match known.or_else(|| others.borrow().get(frame).copied()) {
+                Some(is_there) => is_there,
                 None => {
                     let found = thing(conn, canvas, frame)?
                         .is_some_and(|it| it.id == frame && !it.gone && it.body["type"] == "frame");
-                    others.insert(frame.to_owned(), found);
+                    others.borrow_mut().insert(frame.to_owned(), found);
                     found
                 }
             };
@@ -338,7 +435,7 @@ fn is_redrawn(
                 && y + h <= top + high,
         )
     };
-    let mut is_other = |old: &CanvasThing, one: &CanvasThing| {
+    let is_other = |old: &CanvasThing, one: &CanvasThing| {
         Ok::<_, CoreError>(
             match (lies_on(old, before, &then)?, lies_on(one, item, &today)?) {
                 (false, false) => false,
@@ -354,10 +451,55 @@ fn is_redrawn(
             },
         )
     };
+    // The first save by hand makes the words in a box of an agent a text of their own, and an undo
+    // makes them part of the box again. To look at, that is nothing.
+    let by_id = |all: &BTreeMap<u32, CanvasThing>, id: &Value| {
+        let found = all.values().find(|one| !one.gone && *id == one.id.as_str());
+        found.and_then(words_in)
+    };
+    let has_text = |here: &BTreeMap<u32, CanvasThing>, not_there: &BTreeMap<_, _>, id: &str| {
+        here.values().any(|one| {
+            let other: Option<&CanvasThing> = not_there.get(&one.n);
+            !one.gone && one.body["containerId"] == id && other.is_some_and(|other| other.gone)
+        })
+    };
+    let is_same_text = |words: Option<CanvasThing>, text: &CanvasThing| {
+        let mut text = text.clone();
+        if text.body["originalText"].is_string() {
+            text.body["text"] = text.body["originalText"].clone();
+        }
+        words.is_some_and(|words| looks_the_same(&words, &text))
+    };
+    let mut lying = Vec::new();
     for (n, one) in &now {
-        if is_other(&was[n], one)? {
+        let old = &was[n];
+        let id = &one.body["containerId"];
+        if old.gone != one.gone
+            && id.is_string()
+            && if one.gone {
+                is_same_text(by_id(&now, id), old)
+            } else {
+                is_same_text(by_id(&was, id), one)
+            }
+        {
+            continue;
+        }
+        if is_other(old, one)? {
             return Ok(true);
         }
+        if one.gone || !lies_on(one, item, &today)? {
+            continue;
+        }
+        let differ = match (words_in(old), words_in(one)) {
+            (Some(before), Some(after)) => !looks_the_same(&before, &after),
+            (Some(_), None) => !has_text(&now, &was, &one.id),
+            (None, Some(_)) => !has_text(&was, &now, &one.id),
+            (None, None) => false,
+        };
+        if differ {
+            return Ok(true);
+        }
+        lying.push((old.clone(), one.clone()));
     }
     // What nobody touched since can only be left behind by a frame that went somewhere else, or
     // be taken over from one that was removed.
@@ -365,7 +507,11 @@ fn is_redrawn(
     let has_heirs = then
         .iter()
         .any(|(id, was_there)| *was_there && today.get(id) == Some(&false));
-    if item.body["type"] != "frame" || !(went(0) || went(1) || has_heirs) {
+    // And what was brought forward or sent back can cover something that nobody touched.
+    let turned: Vec<usize> = (0..lying.len())
+        .filter(|i| lying[*i].0.body["index"] != lying[*i].1.body["index"])
+        .collect();
+    if item.body["type"] != "frame" || !(went(0) || went(1) || has_heirs || !turned.is_empty()) {
         return Ok(false);
     }
     let mut rest = conn.prepare_cached(
@@ -377,8 +523,21 @@ fn is_redrawn(
         if !one.body["containerId"].is_string() && is_other(&one, &one)? {
             return Ok(true);
         }
+        if lies_on(&one, item, &today)? {
+            lying.push((one.clone(), one));
+        }
     }
-    Ok(false)
+    // The frame itself lies below whatever is in it.
+    let others: Vec<_> = lying.iter().filter(|(_, one)| one.n != item.n).collect();
+    Ok(turned
+        .iter()
+        .map(|i| &lying[*i])
+        .filter(|(_, one)| one.n != item.n)
+        .any(|(old, one)| {
+            others.iter().any(|(was, now)| {
+                now.n != one.n && meets(one, now) && is_above(old, was) != is_above(one, now)
+            })
+        }))
 }
 
 /// Behind the number of the event, for somebody who heard of an earlier pick on this canvas.
