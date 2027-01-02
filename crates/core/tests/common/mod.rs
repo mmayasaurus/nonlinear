@@ -888,3 +888,22 @@ pub fn own_font(b: &Bench) -> i64 {
     let (sha, _) = b.store.save_blob(&owner(), &font_file()[..]).unwrap();
     b.store.add_font(&owner(), &sha, "Lexend.ttf").unwrap()
 }
+
+pub fn review(b: &Bench, writer: &Agent, id: &str, repo: &str) {
+    b.store
+        .review(
+            &writer.ctx(),
+            id,
+            &nonlinear_wire::ReviewAction::Request {
+                target: nonlinear_wire::ReviewTarget {
+                    base: None,
+                    repo: repo.into(),
+                    branch: id.into(),
+                    commit: "a".repeat(40),
+                },
+                patch: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new"
+                    .into(),
+            },
+        )
+        .unwrap();
+}

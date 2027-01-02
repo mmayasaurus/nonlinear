@@ -194,7 +194,7 @@ export function basicsWith(basics: Basics, { what, changes }: Edit): Basics {
     const next = { ...item }
     for (const { field, to } of changes) {
       // An unset look or a team’s disabled cycles and estimates may be omitted.
-      if (!Object.hasOwn(item, field) && field !== 'look' && field !== 'cycles' && field !== 'estimates' && !field.startsWith('orchestrator_')) continue
+      if (!Object.hasOwn(item, field) && field !== 'look' && field !== 'cycles' && field !== 'estimates' && field !== 'reviewers' && !field.startsWith('orchestrator_')) continue
       // One line of them, and the rest stay as they are.
       if (field === 'who_checks') {
         const line = asLine(to)
