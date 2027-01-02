@@ -1,6 +1,7 @@
 import { useCallback, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { MenuItem, MenuSection, SubMenu } from '../../parts/menu.tsx'
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useAllDrafts, useBasics, useCalledNow, useDrafts, useNotNow, useRow, useRows, useStore } from '../../store/hooks.tsx'
 import type { DraftLine as Kept, DraftState } from '../../store/store.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -29,11 +30,12 @@ export function useNewIssues(): NewIssues {
 }
 
 /** What is begun on this page belongs there, whichever button or key begins it. Nothing: it
-    belongs to no place. */
+    belongs to no place. With several panes the one in use says it. */
 export function useNewBelongsTo(place: PagePlace | undefined) {
   const drafts = useNewIssues()
   const { team, project, cycle } = place ?? {}
-  useLayoutEffect(() => (team === undefined ? undefined : drafts.showsPage({ team, project, cycle })), [drafts, team, project, cycle])
+  const active = usePaneActive()
+  useLayoutEffect(() => (team === undefined || !active ? undefined : drafts.showsPage({ team, project, cycle })), [drafts, active, team, project, cycle])
 }
 
 /** What a button "New issue" on a page does, and the key too. */
