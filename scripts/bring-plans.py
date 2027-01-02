@@ -136,8 +136,8 @@ PROJECTS = [
      "Somebody who has never seen Nonlinear can download it, open it and get new versions, and "
      "finds every setting again."),
     ("The setup", "13", "8b-16", "16",
-     "Somebody who opens Nonlinear for the first time sets it up in a way that fits them, and "
-     "isn't overwhelmed on the way."),
+     "Somebody who opens Nonlinear for the first time can choose a setup that fits them, "
+     "even by answering a few questions without AI."),
     ("Add-ons", "14", "1-11", "11", ""),
     ("Nonlinear on Windows", "15", "1-10", "10", ""),
     ("Tools and skills", "tools", "1-19", "19", ""),
