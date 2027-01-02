@@ -51,6 +51,13 @@ test('a pick stays at its version, says that the screen changed, and moves on on
   expect((await picked(page))?.kept?.version).toBe(1)
   const changed = page.getByRole('button', { name: 'Changed since you picked it. Compare Two big buttons with your choice' })
   await expect(changed).toBeHidden()
+  // With that choice made, the comparison has room for names again.
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Compare versions…' }).click()
+  await expect(beside(page).getByRole('button', { name: /^Name version [12]…$/ })).toHaveCount(2)
+  await expect(beside(page).getByRole('button', { name: 'Keep version 1' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(beside(page)).toBeHidden()
   await nextVersion(page)
   await changed.click()
   await beside(page).getByRole('button', { name: 'Pick version 3…', exact: true }).click()

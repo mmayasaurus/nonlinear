@@ -502,9 +502,9 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
             </LongList>
           </>}
           foot={<>
-            {pickRight && <Button onPress={() => { onKeep(pickRight); onClose() }}>{`Keep version ${String(from.version)}`}</Button>}
+            {pickRight && !acknowledged && <Button off={problem ?? (isReady ? undefined : 'The comparison is still loading.')} onPress={() => { onKeep(pickRight); onClose() }}>{`Keep version ${String(from.version)}`}</Button>}
             {pickRight && <Button look="primary" off={readOnly ?? off ?? (right ? undefined : 'This version is still loading.')} onPress={() => { onPick(to.thing, pickRight, right?.view.versions.find(({ version }) => version === to.version)?.change) }}>{from.version === to.version ? `Pick version ${String(to.version)} as it is now…` : `Pick version ${String(to.version)}…`}</Button>}
-            {!pickRight && isOne && thingAt(from.thing) && [...new Set(shownSides.map(({ version }) => version))].map((version) => (
+            {(!pickRight || acknowledged) && isOne && thingAt(from.thing) && [...new Set(shownSides.map(({ version }) => version))].map((version) => (
               <Button key={version} off={readOnly} onPress={() => { name(version) }}>{`Name version ${String(version)}…`}</Button>
             ))}
             {!pickRight && back && 'show' in back && <Button onPress={() => { change({ to: { thing: from.thing, version: back.show } }) }}>{`Compare with version ${String(back.show)}`}</Button>}

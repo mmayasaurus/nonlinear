@@ -423,7 +423,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `LiveFirstLetter` | First-letter note and Who is where settings | not built | | |
 | `WhoChecks`, `WhoChecksSmall`, `WhoChecksDark` | Proof: Who checks issues and pull requests | begun | `/team/:team/settings/proof`, proof.tsx | The team can choose a pull request reviewer. No column for exceptions, Proof levels switch or folded More options. Replaced by `TeamReviews`. |
 | `Reviewers`, `ReviewersDark`, `ReviewersSmall` | Team settings > Proof | begun | team/reviewers.tsx | The team and each project can set the number and order of reviews. Rates and average costs aren’t shown. Replaced by `TeamReviews`. |
-| `ReviewersAdd` | Add reviewer | begun | team/reviewers.tsx | Search accounts, models and agents. The price in pages and the link to OpenRouter are missing. |
+| `ReviewersAdd` | Add reviewer | begun | team/reviewers.tsx | Search accounts, models and agents. Prices are shown in pages, with a link to OpenRouter. |
 | `AccountMoney`, `AccountMoneySmall`, `AccountMoneyDark` | AI account card: What may cost money | not built | | |
 | `PracticeFind` | Practice section in Preferences General | built | `/preferences`, practice.tsx | Plain Linear link instead of `Fill it with…` dropdown offering made-up issues too |
 | `PracticeKey`, `PracticeKeySmall` | Practice step 1: Linear key instructions + prompt | built | `/preferences/practice`, practice.tsx | |

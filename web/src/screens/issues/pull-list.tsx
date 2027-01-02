@@ -43,7 +43,7 @@ interface Props extends Place {
 
 const groups = [
   { id: 'clean', label: 'Ready to merge', icon: 'check', note: 'Nothing is in the way of merging.' },
-  { id: 'blocked', label: 'Needs attention', icon: 'comment', note: 'A check, a comment or a conflict prevents merging.' },
+  { id: 'blocked', label: 'Needs attention', icon: 'comment', note: 'A check, a review, a comment or a conflict prevents merging.' },
   { id: 'waiting', label: 'Waiting', icon: 'cycle', note: 'Checks are still running, or something else is pending. This updates by itself.' },
   { id: 'unknown', label: 'Status unknown', icon: 'help', note: 'Nonlinear can’t tell whether these can be merged.' },
   { id: 'draft', label: 'Drafts', icon: 'write', note: 'Work is still in progress.' },
