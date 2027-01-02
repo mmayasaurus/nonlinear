@@ -91,6 +91,7 @@ export function Files({ files, issue, going, fileHref, onAttach, onStop, onStopA
             the last one is there. Stopping needs no server, so it is never off. */}
         <Button
           ref={top}
+          compactIcon
           look="quiet"
           size="small"
           icon={isGoing ? 'close' : 'clip'}

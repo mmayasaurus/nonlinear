@@ -1,3 +1,4 @@
+import { activeScreen, activeMain } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, type ReactNode } from 'react'
 import { Portrait } from '../../icons/portraits.tsx'
 import { Button } from '../../parts/button.tsx'
@@ -46,7 +47,7 @@ export function PlanFrame({ children, talk, isTalkOpen = false, onWide, writing,
     const watching = new ResizeObserver(([entry]) => {
       if (entry && entry.contentRect.width >= SIDE_BY_SIDE) {
         // The panel buttons change places. Close can become Open in Chats.
-        const buttons = document.querySelector('.lead-talk .lead-panes:focus-within')
+        const buttons = activeScreen().querySelector('.lead-talk .lead-panes:focus-within')
         if (buttons && one.contains(buttons)) {
           one.querySelector<HTMLTextAreaElement>('.lead-talk .chat-write textarea')?.focus()
         }
@@ -81,12 +82,12 @@ export function Sheet({ children, bar }: { children: ReactNode; bar?: ReactNode 
 /** Where the focus goes when what had it goes with the page around it: to the title of the page
     that is there then. What isn't drawn can't have it. */
 export const toTheTop = () =>
-  [...document.querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? [...document.querySelectorAll<HTMLElement>('.lead-none h2')].find(isShown) ?? null
+  [...activeScreen().querySelectorAll<HTMLElement>('.lead-top h2')].find(isShown) ?? [...activeScreen().querySelectorAll<HTMLElement>('.lead-none h2')].find(isShown) ?? null
 
 /** Where the focus goes when the chat of the plan goes out of sight, or the button that leads to it:
     to that button if it is there, else to the title of the page, else to the page itself. */
 export const toTalk = () =>
-  [...document.querySelectorAll<HTMLElement>('.lead-top-talk button')].find(isShown) ?? toTheTop() ?? document.querySelector<HTMLElement>('main')
+  [...activeScreen().querySelectorAll<HTMLElement>('.lead-top-talk button')].find(isShown) ?? toTheTop() ?? activeMain()
 
 /** `no`: a `Refused`. It stands above the bar, because red words can't be read well on its ground. */
 export function Bar({ children, actions, no }: { children: ReactNode; actions: ReactNode; no: ReactNode }) {

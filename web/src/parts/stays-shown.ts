@@ -1,3 +1,4 @@
+import { activeMain } from './panes/active.ts'
 import { useEffect, useEffectEvent, useRef, type RefObject } from 'react'
 import type { ReturnTo } from './hanging.ts'
 
@@ -37,7 +38,7 @@ export function useStaysShown<E extends HTMLElement>(returnTo?: ReturnTo): RefOb
       // What was taken away wasn't hidden by the new size, and whoever took it away saw to the focus.
       if (!isHidden) return
       const has = document.activeElement
-      if (!has || has === document.body || !isShown(has)) (ifShown(where()) ?? document.querySelector('main'))?.focus()
+      if (!has || has === document.body || !isShown(has)) (ifShown(where()) ?? activeMain())?.focus()
     })
     sizes.observe(around)
     around.addEventListener('focusin', come)

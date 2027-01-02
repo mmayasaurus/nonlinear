@@ -401,6 +401,7 @@ fn take_away_unfinished(dir: &Path) {
             SERVER_FILE,
             crate::lately::FILE,
             nonlinear_wire::TABS_FILE,
+            nonlinear_wire::PANES_FILE,
         ]
         .iter()
         .find_map(|file| name.strip_prefix(&unfinished(file)));

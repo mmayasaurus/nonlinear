@@ -242,3 +242,30 @@
     }
   }
 }
+
+@layer screens {
+  /* Inbox, Waiting and Triage keep the list and the selection in reach.
+     Docs and Folders already switch between their tree and the open page. */
+  @container screen (width < 620px) {
+    .panes:has(> :is(.pane-list-around, .inbox-list, .triage-lists)) {
+      flex-direction: column;
+
+      > :is(.pane-list-around, .inbox-list, .triage-lists) {
+        flex: 0 0 38%;
+        width: 100%;
+        border-right: 0;
+        border-bottom: 1px solid var(--line);
+      }
+      > .opened {
+        min-height: 0;
+      }
+      .opened-text, .opened-foot {
+        padding: 12px;
+      }
+      .opened-who, .opened-acts {
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+    }
+  }
+}

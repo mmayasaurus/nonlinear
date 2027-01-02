@@ -4,7 +4,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { useKeptPage, type KeptPage } from './keeping.ts'
 import { ChatLeaving } from './keeps-focus.tsx'
-import { dockAgain, intoWindow, type Change } from './layout.ts'
+import { dockAgain, intoWindow, type Change } from '../../parts/panes/layout.ts'
 import './places.css'
 
 interface OwnWindowProps {

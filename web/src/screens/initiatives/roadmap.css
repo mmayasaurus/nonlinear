@@ -178,4 +178,22 @@
       }
     }
   }
+
+  @container screen (width < 620px) {
+    .road-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px 12px;
+      padding-block: 8px;
+
+      > :first-child {
+        grid-column: 1 / -1;
+      }
+      > :last-child {
+        grid-column: 1 / -1;
+      }
+    }
+    .road-heads > :not(:first-child) {
+      display: none;
+    }
+  }
 }

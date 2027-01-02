@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Actions } from '../../parts/actions/actions.tsx'
 import { SeveralAgents } from '../../parts/actions/agent.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -226,7 +227,7 @@ export function AllRetired({ retired, bringingBack, onBringBack, off }: AllRetir
 /** The line of an agent in the list, if it is there. For the `returnTo` of what comes up by
     itself about an agent, such as how a new one signs on. */
 export function agentLine(id: number): HTMLElement | null {
-  return document.querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-line`)
+  return activeScreen().querySelector<HTMLElement>(`.crew-row[data-agent="${String(id)}"] .crew-line`)
 }
 
 /** For the `returnTo` of the question before an agent is retired. After a no the agent is still
@@ -234,13 +235,13 @@ export function agentLine(id: number): HTMLElement | null {
     left the list: then it is the line that stood after it, else the one before, else the list.
     Ask for it once, when the question opens: it notes who stands where at that moment. */
 export function lineOrNext(id: number): ReturnTo {
-  const all = [...document.querySelectorAll<HTMLElement>('.crew-row')].map((row) => Number(row.dataset['agent']))
+  const all = [...activeScreen().querySelectorAll<HTMLElement>('.crew-row')].map((row) => Number(row.dataset['agent']))
   const at = all.indexOf(id)
   const others = at < 0 ? [] : [...all.slice(at + 1), ...all.slice(0, at).reverse()]
   return () =>
     agentLine(id) ??
     others.map(agentLine).find((line) => line !== null) ??
-    document.querySelector<HTMLElement>('.crew-list')
+    activeScreen().querySelector<HTMLElement>('.crew-list')
 }
 
 /** Agents that cost money with every request. It stays until none does. */

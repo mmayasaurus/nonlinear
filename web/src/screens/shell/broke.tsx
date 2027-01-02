@@ -22,6 +22,8 @@ interface BrokeProps {
   /** For a screen: the choices in its address. With others it is tried again by itself, since
       only the board can be broken and not the list. */
   choices?: string
+  /** A control that still works without the part supplied by the screen. */
+  fallback?: ReactNode
   children: ReactNode
 }
 
@@ -68,7 +70,7 @@ export class Broke extends Component<BrokeProps, { wrong: string | undefined }> 
     const { wrong } = this.state
     const { name, as = 'screen', children } = this.props
     if (wrong === undefined) return children
-    if (as === 'piece') return null
+    if (as === 'piece') return this.props.fallback ?? null
     const said = (
       <div className="nowhere" role="alert">
         <Empty

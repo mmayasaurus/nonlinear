@@ -1,24 +1,27 @@
-import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { PaneSize } from './active.ts'
+import { createContext, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { DockviewReact, type DockviewApi, type DockviewReadyEvent, type IDockviewPanelProps } from 'dockview-react'
 import 'dockview-react/dist/styles/dockview.css'
-import { restKeys } from '../../parts/hanging.ts'
-import { few } from '../../parts/listed.ts'
+import { restKeys } from '../hanging.ts'
+import { few } from '../listed.ts'
 import { putInOrder } from './in-order.ts'
-import { useLeadsTo } from './leads-to.ts'
-import { GAP, inTabs, leaves, LEAST, type Box, type Line, type Place, type Room, type View } from './layout.ts'
+import { Keys } from '../keys.tsx'
+import { Title } from '../title.tsx'
+import type { Carried, Lands } from './carry.ts'
+import { GAP, inTabs, leaves, LEAST, whereItStands, type Box, type Line, type Place, type Room, type View } from './layout.ts'
 import './places.css'
 
-// Dockview shows what `layout.ts` says, and decides nothing itself. Each chat is a panel of it
-// that is always drawn (`renderer: 'always'`): it lies in a layer above, and only its place
-// changes. So whatever becomes of its place, a chat is never built anew, and keeps the focus,
-// what is written in it, how far it was scrolled and an answer that is just coming.
+// Dockview moves visible panels without rebuilding them. Hidden window tabs and
+// live conversations unmount and release their watches. Drafts live in the store.
+// Only the gallery keeps hidden panels mounted for its local examples.
 //
 // Its own tabs, its own drag, its spoken words and its pop-out windows are off. The first would
 // be a second row of tabs, the drag begins only there, the words speak of "panels", and the
 // windows need a pop-up, which the app refuses. Its paid modules aren't there at all.
 
-type ShowChat = (chat: number) => ReactNode
-const Shows = createContext<ShowChat>(() => null)
+type ShowPane = (chat: number) => ReactNode
+const Shows = createContext<ShowPane>(() => null)
 
 /** One chat, where Dockview puts it. */
 function Stand({ params }: IDockviewPanelProps<{ chat: number }>) {
@@ -88,8 +91,10 @@ interface PlacesProps {
   view: View
   room: Room
   nameOf: (chat: number) => string
-  /** Draws a chat. */
-  children: ShowChat
+  /** Restore focus when a divider disappears. */
+  leadTo: (id: number) => void
+  keepHidden?: boolean
+  children: ShowPane
   onLine: (line: Line, share: number) => void
   /** A floating one got another size. */
   onFloat: (chat: number, box: Box) => void
@@ -98,19 +103,18 @@ interface PlacesProps {
 }
 
 /** The chats, each in its place. */
-export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere }: PlacesProps) {
+export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere, leadTo, keepHidden }: PlacesProps) {
   const box = useRef<HTMLDivElement>(null)
   const [api, setApi] = useState<DockviewApi>()
   /** Those in the tabs that were on the page before stay as they were left. The others aren't
       drawn before somebody brings them up. */
   const [wasThere, setWasThere] = useState<ReadonlySet<number>>(new Set())
-  if ([...view.rects.keys()].some((chat) => !wasThere.has(chat))) setWasThere(new Set([...wasThere, ...view.rects.keys()]))
-  const hidden = inTabs(view).filter((chat) => wasThere.has(chat))
+  if (keepHidden && [...view.rects.keys()].some((chat) => !wasThere.has(chat))) setWasThere(new Set([...wasThere, ...view.rects.keys()]))
+  const hidden = keepHidden ? inTabs(view).filter((chat) => wasThere.has(chat)) : []
   const shape = shapeOf(view, hidden)
   const shown = useRef('')
   /** Those that float, as they lie over each other just now. */
   const above = useRef('')
-  const { leadTo } = useLeadsTo()
   const done = useRef(doneHere)
   /** Waits until Dockview has given each floating chat its size. */
   const waiting = useRef<ResizeObserver>(null)
@@ -125,7 +129,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     // itself too when its box gets another size, so that one stays as it is until then.
     if (!api || !box.current || isHeld) return
     const page = asDockview(view, room, hidden)
-    const had = document.activeElement instanceof HTMLElement ? document.activeElement.dataset['line'] : undefined
+    const had = document.activeElement instanceof HTMLElement && document.activeElement.closest('.chats-places') === box.current ? document.activeElement.dataset['line'] : undefined
     if (shown.current === shape) {
       api.layout(room.width, room.height)
       setSizes(api, view)
@@ -161,7 +165,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     // on another line, and without any it goes to the chat that was used last. If there is
     // none either, it goes to the page, as from a chat that is gone.
     if (had !== undefined && document.activeElement === document.body) {
-      const lines = Array.from(box.current.querySelectorAll<HTMLElement>('[data-line]'))
+      const lines = Array.from(box.current.querySelectorAll<HTMLElement>('[data-line]')).filter((bar) => bar.closest('.chats-places') === box.current)
       const next = lines.find((one) => one.dataset['line'] === had) ?? lines[0]
       // An arrow would move another line than the one that somebody looks at.
       if (next?.dataset['line'] !== had && done.current === doneHere) restKeys()
@@ -176,7 +180,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
 
   const onReady = useCallback(({ api: ready }: DockviewReadyEvent) => { setApi(ready) }, [])
   const lineAt = (target: EventTarget) => {
-    const key = target instanceof HTMLElement ? target.dataset['line'] : undefined
+    const key = target instanceof HTMLElement && target.closest('.chats-places') === box.current ? target.dataset['line'] : undefined
     return key === undefined ? undefined : view.lines.find((line) => lineKey(line) === key)
   }
 
@@ -231,6 +235,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
     }
   }, [held])
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element) || event.target.closest('.chats-places') !== box.current) return
     const line = lineAt(event.target)
     const edge = event.target instanceof HTMLElement ? event.target.closest('[class*=dv-resize-handle]') : null
     const float = edge?.closest<HTMLElement>('[data-float]')?.dataset['float']
@@ -243,7 +248,7 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const line = lineAt(event.target)
     if (!line || event.metaKey || event.ctrlKey || event.altKey) return
-    const ends = { Home: line.least, End: line.most }
+    const ends = { Enter: 0.5, Home: line.least, End: line.most }
     const steps = line.along === 'across' ? { ArrowLeft: line.at - 0.05, ArrowRight: line.at + 0.05 } : { ArrowUp: line.at - 0.05, ArrowDown: line.at + 0.05 }
     const to = ({ ...ends, ...steps } as Partial<Record<string, number>>)[event.key]
     if (to === undefined) return
@@ -252,8 +257,12 @@ export function Places({ view, room, nameOf, children, onLine, onFloat, doneHere
   }
 
   return (
-    <div ref={box} className="chats-places" data-held={isHeld || undefined} style={held ? { width: held.room.width, height: held.room.height } : undefined} onPointerDownCapture={onPointerDown} onKeyDown={onKeyDown}>
-      <Shows value={children}>
+    <div ref={box} className="chats-places" data-held={isHeld || undefined} style={held ? { width: held.room.width, height: held.room.height } : undefined} onPointerDownCapture={onPointerDown} onKeyDown={onKeyDown}
+      onDoubleClick={(event) => {
+        const line = lineAt(event.target)
+        if (line) onLine(line, 0.5)
+      }}>
+      <Shows value={(id) => <PaneSize value={view.rects.get(id)}>{children(id)}</PaneSize>}>
         <DockviewReact
           components={components}
           theme={theme}
@@ -350,7 +359,8 @@ function drawLines(box: HTMLElement, { page, lines }: View, nameOf: (chat: numbe
   })
 }
 
-const standOf = (box: RefObject<HTMLElement | null>, chat: number) => box.current?.querySelector<HTMLElement>(`[data-stand="${String(chat)}"]`)
+const standOf = (box: RefObject<HTMLElement | null>, chat: number) =>
+  Array.from(box.current?.querySelectorAll<HTMLElement>(`[data-stand="${String(chat)}"], [data-pane="${String(chat)}"]`) ?? []).find((one) => one.closest('.chats-places') === box.current)
 function extentOf(box: RefObject<HTMLElement | null>, chats: readonly number[], along: Line['along']): number {
   const all = chats.flatMap((chat) => standOf(box, chat)?.getBoundingClientRect() ?? [])
   return along === 'across'
@@ -360,19 +370,74 @@ function extentOf(box: RefObject<HTMLElement | null>, chats: readonly number[], 
 
 /** How big something is, in whole pixels, whenever it is on the page. Give the first one as its
     `ref`. Nothing before the first picture. */
-export function useRoom(): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
+export function useRoom(sidebar?: number): [(box: HTMLElement | null) => void, { box: HTMLElement | null; room: Room | undefined }] {
   const [box, setBox] = useState<HTMLElement | null>(null)
-  const [room, setRoom] = useState<Room>()
-  useEffect(() => {
+  const beside = sidebar ?? 0
+  const inWindow = sidebar !== undefined
+  // Keep the width including the sidebar. When it moves we can give Dockview
+  // the width left over in the very same render, before the browser tells us.
+  const [total, setTotal] = useState<Room>()
+  const room = useMemo(() => total && { width: Math.max(0, total.width - beside), height: total.height }, [total, beside])
+  const measure = useCallback((node: HTMLElement | null) => {
+    setBox(node)
+    if (!node?.clientWidth || !node.clientHeight) return
+    const width = node.clientWidth + beside
+    const height = node.clientHeight
+    setTotal((was) => (was?.width === width && was.height === height ? was : { width, height }))
+  }, [beside])
+  const look = useEffectEvent(() => { measure(box) })
+  useLayoutEffect(() => {
     if (!box) return
-    const look = () => {
-      const [width, height] = [box.clientWidth, box.clientHeight]
-      if (width > 0 && height > 0) setRoom((was) => (was?.width === width && was.height === height ? was : { width, height }))
+    // Inside Chats the available space is independent of the panels. Update
+    // the controls and their focus as soon as the space changes.
+    if (!inWindow) {
+      const sizes = new ResizeObserver(() => { look() })
+      sizes.observe(box)
+      return () => { sizes.disconnect() }
     }
-    const sizes = new ResizeObserver(look)
-    sizes.observe(box)
-    look()
-    return () => { sizes.disconnect() }
-  }, [box])
-  return [setBox, { box, room }]
+    // The window grid is shallower than the sidebar. Observing it directly
+    // would require a second delivery at a depth the browser has already passed.
+    // Dockview’s full-size host is deeper and independent of its panel sizes.
+    const host = box.querySelector(':scope > .chats-places > div') ?? box
+    let frame = 0
+    const sizes = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => { look() })
+    })
+    sizes.observe(host)
+    return () => {
+      sizes.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [box, inWindow])
+  return [measure, { box, room }]
+}
+
+/** Where the chat would land, in words. */
+export function LandsHere({ lands, nameOf, floats }: { floats?: boolean; lands: Lands | undefined; nameOf: (chat: number) => string }) {
+  if (!lands || lands.at === 'tabs') return null
+  const isPlace = lands.at === 'place'
+  const words = !isPlace ? 'Floats here' : lands.target.fits ? whereItStands(lands.target, nameOf) : 'No room here'
+  const { left, top, width, height } = lands.box
+  return (
+    <div className="chats-lands" data-off={(isPlace && !lands.target.fits) || undefined} style={{ left, top, width, height }}>
+      <div>
+        <strong><Title>{words}</Title></strong>
+        {floats && isPlace && lands.target.fits && <span><Keys press={['⇧']} /> to let it float</span>}
+      </div>
+    </div>
+  )
+}
+
+/** Fixed to the pointer, outside any pane that clips its contents. */
+const WIDEST = 420
+export function HeldTab({ carried, children, icon, inRow }: { carried: Carried; children: string; icon?: ReactNode; inRow: boolean }) {
+  return createPortal(
+    <div className="chats-held" aria-hidden="true" data-at-left={carried.x + 8 + WIDEST > window.innerWidth || undefined} style={{ left: carried.x, top: carried.y + 6 }}>
+      {icon}
+      <Title lines={1}>{children}</Title>
+      {inRow && carried.lands?.at === 'tabs' && <span>Keep tab open, hide pane</span>}
+    </div>,
+    document.body,
+  )
 }
