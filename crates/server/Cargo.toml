@@ -29,8 +29,9 @@ log = { workspace = true, features = ["max_level_info"] }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 jiff = { workspace = true }
-# Says which home folder an account really has, whatever HOME says.
-nix = { workspace = true, features = ["user"] }
+# Says which home folder an account really has, whatever HOME says, and which addresses this
+# Mac has in its networks.
+nix = { workspace = true, features = ["net", "user"] }
 notify = { workspace = true }
 p256 = { workspace = true }
 rust-embed = { workspace = true, optional = true }
