@@ -1,4 +1,4 @@
-"""One review, wherever its pull request is linked."""
+"""Later than in github.PULLS and CodeReview, pull request 33 links NON-12, NON-14 and NON-15."""
 import board
 import daily
 import github
@@ -177,7 +177,7 @@ def badge(p, n, row=False):
              f'{p.ic("comment", 15)}{count}</span>') if count else ""
     text = str(number) if row else f"Pull request {number}"
     pull_number = f'<span style="{LINE}; gap: 4px">{p.ic("pr", 15)}{text}</span>'
-    mark = github.mark(p, "failed" if checks[2] else "runs" if checks[1] else "clean") if row else ""
+    mark = github.mark(p, result[0]) if row else ""
     counts = (f'<span style="{LINE}; gap: 5px; {"width: 90px" if row else ""}">{mark}{passed(checks)}</span>'
               + (f'<span style="width: 34px">{talks}</span>' if row else talks))
     status = github.stand(p, *result) if not row and result[0] != "talk" else ""

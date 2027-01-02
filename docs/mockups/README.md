@@ -294,7 +294,7 @@ The owner said yes to all of these on 2026-12-26, or on the day that stands at t
 
 | What | Drawings |
 |---|---|
-| Pull request 33 on NON-14, also linked to NON-12 and NON-15 | `GitHubOnIssue`, `GitHubOnIssueSmall` |
+| These drawings show a later moment than `github.PULLS` and `CodeReview`, when pull request 33 links NON-12, NON-14 and NON-15. | `GitHubOnIssue`, `GitHubOnIssueSmall` |
 | Open conversations, with comments from bots folded together | `GitHubOnIssueOpen`, `GitHubOnIssueDark` |
 | The last lines of a failed check and the option to ask an agent to fix it | `GitHubOnIssueRed` |
 | Checks and open conversations on the board and in the list | `GitHubOnBoard` |
