@@ -321,7 +321,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     if (was.tab === tab.id && address.came === 'instead') moveOn(was.entry, address.entry)
     if (isOver) return
     // A press in an already visible pane leaves the caret exactly where it was pressed.
-    if (was.tab !== tab.id && (frame.contains(document.activeElement) || document.activeElement?.closest('.window-chats'))) return
+    // The tabs of the chats stand above the panes, and only Chats itself leaves the focus there.
+    if (was.tab !== tab.id && (frame.contains(document.activeElement) || (below.path === '/chats' && document.activeElement?.closest('.window-chats')))) return
     // A setting on another part of the page that is open is looked for as on a new page.
     if (staysHere(was.below, below, address.came) && pendingSetting.current === undefined) return
     cancelSetting.current?.()

@@ -667,6 +667,15 @@ test('Tab crosses the chat strip without activating the pane that owns it', asyn
   await page.keyboard.press('Tab')
   await expect(button(page, 'New tab')).toBeFocused()
   await expect(docs).toBeVisible()
+
+  // A key for another pane takes the focus there. It doesn't stay at the tab of a chat.
+  const chat = page.locator('.window-chats .chat-tab')
+  await chat.click()
+  await expect(docs).toHaveCount(0)
+  await chat.focus()
+  await page.keyboard.press('Control+Backquote')
+  await expect(docs).toBeVisible()
+  await expect(page.locator('#content')).toBeFocused()
 })
 
 test('automatic refresh previews one handoff in two windows and continues in place', async ({ nonlinear, openWindow }) => {
