@@ -20,4 +20,4 @@ branch: string,
  * Where it is on GitHub. Nonlinear makes this from the repository and the number, and
  * takes no address from outside.
  */
-url: string, };
+url: string, linked?: Array<string>, };

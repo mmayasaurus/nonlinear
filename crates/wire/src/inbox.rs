@@ -71,6 +71,8 @@ pub enum InboxKind {
     InView,
     /// An agent suggested changes to a page. One line for each page and author, as long as one waits.
     PageSuggested,
+    PullComments,
+    PullFailed,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
     /// where and when is known all the same, and it stands in the Inbox like the rest.
     Other,
@@ -78,7 +80,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 23] = [
+    pub const ALL: [InboxKind; 25] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -102,6 +104,8 @@ impl InboxKind {
         InboxKind::Activity,
         InboxKind::InView,
         InboxKind::PageSuggested,
+        InboxKind::PullComments,
+        InboxKind::PullFailed,
     ];
 
     /// As it is stored, and as it is written here. `Other` is never stored: the line keeps
@@ -131,6 +135,8 @@ impl InboxKind {
             InboxKind::OpinionsEnded => "opinions_ended",
             InboxKind::PageSuggested => "page_suggested",
             InboxKind::PullMerged => "pull_merged",
+            InboxKind::PullComments => "pull_comments",
+            InboxKind::PullFailed => "pull_failed",
             InboxKind::Other => "other",
         }
     }
@@ -166,6 +172,8 @@ impl InboxKind {
             | InboxKind::OpinionsEnded
             | InboxKind::PageSuggested
             | InboxKind::Triage
+            | InboxKind::PullComments
+            | InboxKind::PullFailed
             | InboxKind::PullMerged
             | InboxKind::NamedYou
             | InboxKind::WentInCircles
@@ -197,6 +205,8 @@ impl InboxKind {
             | InboxKind::OpinionsEnded
             | InboxKind::PageSuggested
             | InboxKind::Triage
+            | InboxKind::PullComments
+            | InboxKind::PullFailed
             | InboxKind::PullMerged
             | InboxKind::NamedYou
             | InboxKind::WentInCircles
@@ -286,6 +296,9 @@ pub struct InboxLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub page_suggested: Option<PageSuggestedLink>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub review: Option<(i64, Vec<String>)>,
 }
 
 /// Which lines to give.

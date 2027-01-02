@@ -30,19 +30,19 @@ query Details(
           comments(first: 10) {
             totalCount
             pageInfo { hasNextPage endCursor }
-            nodes { id diffHunk author { __typename login } viewerDidAuthor createdAt body }
+            nodes { id diffHunk author { __typename login } viewerDidAuthor createdAt body url }
           }
         }
       }
       reviews(first: 100, after: $reviews) @include(if: $withReviews) {
         totalCount
         pageInfo { hasNextPage endCursor }
-        nodes { id state author { __typename login } viewerDidAuthor createdAt body }
+        nodes { id state author { __typename login } viewerDidAuthor createdAt body url }
       }
       comments(first: 100, after: $comments) @include(if: $withComments) {
         totalCount
         pageInfo { hasNextPage endCursor }
-        nodes { id author { __typename login } viewerDidAuthor createdAt body }
+        nodes { id author { __typename login } viewerDidAuthor createdAt body url }
       }
       statusCheckRollup @include(if: $withChecks) {
         contexts(first: 100, after: $checks) {
@@ -50,7 +50,7 @@ query Details(
           pageInfo { hasNextPage endCursor }
           nodes {
             __typename
-            ... on CheckRun { id name status conclusion startedAt completedAt }
+            ... on CheckRun { id name status conclusion startedAt completedAt detailsUrl checkSuite { app { slug } } }
             ... on StatusContext { id context state }
           }
         }

@@ -196,6 +196,21 @@ impl Question {
         })
     }
 
+    pub(crate) fn job_log(repo: &str, job: &str) -> Option<Self> {
+        if !is_repo_name(repo)
+            || !job
+                .parse::<u64>()
+                .is_ok_and(|id| id > 0 && id.to_string() == job)
+        {
+            return None;
+        }
+        Some(Self {
+            address: format!("repos/{repo}/actions/jobs/{job}/logs"),
+            input: None,
+            only: None,
+        })
+    }
+
     pub(crate) fn is_graphql(&self) -> bool {
         self.input.is_some()
     }

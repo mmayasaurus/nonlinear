@@ -4546,6 +4546,7 @@ fn clean_needs_two_looks_at_the_same_commit_and_expires() {
                 name: "Build".into(),
                 result: CheckResult::Passed,
                 duration: None,
+                job: None,
             }],
             ..Default::default()
         },
@@ -5208,4 +5209,84 @@ fn two_hundred_pull_requests_with_three_hundred_paths_each() {
         took < std::time::Duration::from_millis(100),
         "Board read took {took:?}"
     );
+}
+
+#[test]
+fn one_agent_pull_tells_both_issues_but_rings_only_once() {
+    use nonlinear_wire::{Bell, BellTarget, CheckResult, PullCheck};
+    let b = bench();
+    let a = b.agent("agent-a", "one");
+    let (one, two) = (b.issue("One"), b.issue("Two"));
+    let mut pr = pull(7, &one, 1);
+    pr.body = format!("Fixes {two}");
+    look(&b, slice::from_ref(&pr));
+    let word = b.store.repo_for_work(&a.ctx(), REPO).unwrap().board_word;
+    pr.body.push_str(&format!("\n\n<!-- nonlinear:{word} -->"));
+    look(&b, slice::from_ref(&pr));
+    let see = |n, result| {
+        let mut facts = nonlinear_core::PullFacts::default();
+        facts.details.comments = Some(n);
+        facts.details.checks.push(PullCheck {
+            name: "Tests".into(),
+            result,
+            job: Some((
+                "42".into(),
+                format!("https://github.com/{REPO}/actions/runs/1/job/42"),
+            )),
+            duration: None,
+        });
+        b.store
+            .saw_checks(5, slice::from_ref(&pr), [(7, facts)].into())
+            .unwrap();
+    };
+    let news = || {
+        b.store
+            .inbox(InboxFilter::Everything, None, 20)
+            .unwrap()
+            .lines
+            .into_iter()
+            .filter(|line| line.review.is_some())
+            .collect::<Vec<_>>()
+    };
+    b.store
+        .set_pref(&owner_ctx(), "mac_notices.pull_comments", json!(true))
+        .unwrap();
+    see(4, CheckResult::Running);
+    assert!(news().is_empty());
+    see(7, CheckResult::Failed);
+    see(7, CheckResult::Failed);
+    assert_eq!(news().len(), 1);
+    let line = &news()[0];
+    assert_eq!(line.kind, InboxKind::PullComments);
+    assert!(line.issue.is_none());
+    let (pull, ids) = line.review.as_ref().unwrap();
+    assert_eq!(ids, &[one.clone(), two.clone()]);
+    for id in ids {
+        let lines = b.store.history(Some(id), None, 20).unwrap();
+        let updates: Vec<_> = lines
+            .iter()
+            .filter(|line| line.review == Some(*pull))
+            .collect();
+        assert_eq!(updates.len(), 1);
+        assert_eq!(
+            updates[0].after.as_deref(),
+            Some("3 new comments on pull request 7")
+        );
+        assert_eq!(b.store.check_job(&a.ctx(), id, "42").unwrap(), REPO);
+        assert!(b.store.check_job(&a.ctx(), id, "43").is_err());
+        b.store
+            .set_bell(
+                &owner_ctx(),
+                &BellTarget::Issue(id.clone()),
+                Bell::Everything,
+            )
+            .unwrap();
+    }
+    see(7, CheckResult::Running);
+    assert!(b.store.check_job(&a.ctx(), &one, "42").is_err());
+    see(7, CheckResult::Failed);
+    assert_eq!(news().len(), 2);
+    assert_eq!(news()[0].kind, InboxKind::PullFailed);
+    link(&b, "TST", &[REPO], &[]);
+    assert!(b.store.check_job(&a.ctx(), &one, "42").is_err());
 }

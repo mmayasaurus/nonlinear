@@ -9,6 +9,7 @@ import { Scroller } from '../../parts/scroller.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import { toast, useBelowToasts } from '../../parts/toast.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
+import { useWords } from '../shell/router.tsx'
 import { usePaneActive } from '../../parts/panes/active.ts'
 import { Refused } from '../../store/carrier.ts'
 import { useDrafts, useNotNow, useStore } from '../../store/hooks.tsx'
@@ -64,7 +65,9 @@ export function ReviewActions({ thread }: { thread: ReviewThread }) {
   const source = use(ReviewSource)
   const store = useStore()
   const active = usePaneActive()
-  const [open, edit] = useState(false)
+  const [conversation] = useWords('conversation')
+  const [replyHere] = useWords('reply')
+  const [open, edit] = useState(conversation === thread.id && replyHere === 'yes')
   if (!here || source?.file.hidden) return null
   const { issue, head, about, writing, off, available } = here
   const reply = replyTo(thread.id)

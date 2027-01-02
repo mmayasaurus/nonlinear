@@ -1,3 +1,12 @@
+import { useEffect, useState } from 'react'
+import { Picker } from '../../parts/picker.tsx'
+import { useBasics, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { agentsForNote } from '../code/use-notes.tsx'
+import { problemOf } from '../code/use-review.ts'
+import { Button } from '../../parts/button.tsx'
+import type { IssueView } from '../../wire/IssueView.ts'
+import { PullComments } from './pull-comments.tsx'
+import { counted } from '../said/said.ts'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Ago, lasting, useClock } from '../../parts/ago.tsx'
@@ -57,18 +66,28 @@ function CheckRing({ passed, running, failed, total }: PullStatus) {
   )
 }
 
+function conversations(status: PullStatus) {
+  const count = status.open_conversations
+  return (status.conversations_complete ? '' : 'At least ') + String(count) + (count === 1 ? ' open conversation' : ' open conversations')
+}
+
 export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean }) {
   const { verdict, label, stale } = useStanding(pull)
   if (pull.state === 'closed' || pull.state === 'merged') return <span>{pull.state === 'merged' ? 'Merged' : 'Closed'}</span>
   const status = stale ? undefined : pull.status
-  const reasons = status?.reasons.map(reasonForDisplay) ?? []
+  const reasons = status?.reasons.map(reasonForDisplay).filter((reason) => !/^\d+ open conversation/.test(reason)) ?? []
   const more = reasons.length > 1 ? ` +${String(reasons.length - 1)}` : ''
   return (
     <span className="pull-badge" title={reasons.join(' · ') || label}>
       {status?.checks_complete && status.total > 0 && (
-        <><CheckRing {...status} />{status.passed} of {status.total}</>
+        <span className="pull-count"><CheckRing {...status} />{status.passed} of {status.total}</span>
       )}
-      <span style={{ color: tinted ? 'var(--ink)' : `var(--${marks[verdict].color})` }}>
+      {status && status.open_conversations > 0 && (
+        <span className="pull-count" role="img" aria-label={conversations(status)} title={conversations(status)}>
+          <Icon name="comment" size={15} />{status.open_conversations}{!status.conversations_complete && '+'}
+        </span>
+      )}
+      <span className="pull-verdict" style={{ color: tinted ? 'var(--ink)' : `var(--${marks[verdict].color})` }}>
         <Icon {...marks[verdict]} size={15} />
         {(reasons[0] ?? label) + more}
       </span>
@@ -80,9 +99,19 @@ export function reviewHref(issue: string, pull: number) {
   return `${addressOf('/issue/:issue', { issue })}?view=review&pull=${String(pull)}`
 }
 
-export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: string | undefined; actions?: NonNullable<IssuePageProps['git']>['actions'] | undefined }) {
+export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: IssueView | undefined; actions?: NonNullable<IssuePageProps['git']>['actions'] | undefined }) {
   const { status, details, number, repo } = pull
   const { verdict, label, stale } = useStanding(pull)
+  const others = pull.linked?.filter((id) => id !== issue?.id) ?? []
+  const [open, expand] = useState(false)
+  const [resultsOpen, showResults] = useState(false)
+  const comments = details?.comments ?? details?.other_comments
+  const reviews = issue && pull.work
+  const current = !stale && status
+  const failures = details?.checks.filter(({ result }) => result === 'failed') ?? []
+  const [opened, openCheck] = useState<string>()
+  const keyFor = (check: PullCheck, index: number) => JSON.stringify([pull.work?.commit, check.job, check.name, index])
+  const failed = failures.find((check, i) => keyFor(check, i) === opened)
   const panel = useGoesAway<HTMLElement>()
   return (
     <section ref={panel} data-key={pull.url} className="pull-panel" aria-label={`Pull request ${String(number)} in ${repo}`}>
@@ -91,55 +120,61 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: str
         <strong>Pull request {number}</strong>
         <Words>{repo}</Words>
         {pull.from_outside && <FromOutside />}
-        {issue && pull.work && <Leads href={reviewHref(issue, pull.work.id)} className="link link-words">Review changes</Leads>}
+        {issue && pull.work && <Leads href={reviewHref(issue.id, pull.work.id)} className="link link-words">Review changes</Leads>}
         <Leads href={pull.url} className="pull-open"><Icon name="link" size={15} />Open on GitHub</Leads>
       </header>
-      <div className="pull-report">
-        <div className="pull-result">
-          <Icon {...marks[verdict]} size={20} />
-          <strong>{verdict === 'clean' ? 'Ready to merge' : label}</strong>
+      <div className="pull-summary">
+        <div className="pull-strip">
+          {current && details && details.checks.length > 0 ? <>
+            <Button look="plain" size="small" aria-expanded={resultsOpen} onPress={() => { showResults(!resultsOpen) }}>
+              {status.checks_complete ? <><CheckRing {...status} />{status.passed} of {status.total} checks passed</> : 'Partial check results'}
+            </Button>
+            {failures.map((check, i) => {
+              const key = keyFor(check, i)
+              const label = <><Icon name="close" color="stuck" size={15} /><Words>{check.name}</Words> failed</>
+              return issue ? <Button key={key} look="plain" size="small" aria-expanded={opened === key}
+                onPress={() => { openCheck(opened === key ? undefined : key) }}>{label}<Icon name="chevron" size={14} /></Button> : <span key={key}>{label}</span>
+            })}
+            {status.running > 0 && <span>{status.running} running</span>}
+          </> : <strong>{stale ? label : 'Checks unavailable'}</strong>}
+          {current && verdict === 'clean' && <strong>Ready to merge</strong>}
           {pull.work?.told_at !== undefined && <span>Agent told <Ago at={pull.work.told_at} short /></span>}
-          {status && (!stale || stale === 'unknown') && <span>Checked <Ago at={status.looked_at} short /></span>}
         </div>
-        {!stale && status?.reasons.map((reason) => (
-          <p className="pull-reason" key={reason}>
+        {current && issue && failed && <FailedCheck key={opened} issue={issue} check={failed} pull={pull} />}
+        {status && details && details.checks.length > 0 && (resultsOpen || stale || !reviews) && (
+          <div className="pull-checks">
+            <strong>{stale ? 'Last known results' : 'Checks'}</strong>
+            <PullChecks checks={details.checks} />
+          </div>
+        )}
+        {current && status.reasons.filter((reason) => !/^(?:\d+ open review thread|\d+ checks? (?:failed|still running))/.test(reason)).map((reason) => (
+          <div className="pull-strip" key={reason}>
             <Icon {...marks[verdict]} size={16} />
             {reason === 'A reviewer requested changes' && details?.requested_by.length
               ? <span><bdi><Words>{details.requested_by.join(', ')}</Words></bdi> requested changes</span>
               : reasonForDisplay(reason)}
-          </p>
+          </div>
         ))}
-        {details && details.threads.length > 0 && (
-          <LongList label="Open conversations" rows={details.threads} active={(thread) => !thread.outdated}>
-            {(shown) => (
-              <ul aria-label="Open conversations">
-                {shown.map(({ path, line, outdated }, i) => (
-                  <li key={i} data-key={i}>
-                    <Icon name="comment" color="check" size={16} />
-                    <span><Words>{path ?? 'File unknown'}</Words>{line !== null && `, line ${String(line)}`}</span>
-                    {outdated && <span>Outdated</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </LongList>
-        )}
-        {!!details?.other_comments && (
-          <p>{details.other_comments} other {details.other_comments === 1 ? 'comment' : 'comments'}
-            {details.last_comment_at !== null && <> · Last updated <Ago at={details.last_comment_at} short /></>}
-          </p>
-        )}
-        {actions?.(pull, verdict === 'clean')}
+        {issue && pull.work && <div className="pull-strip">
+          <Button look="plain" size="small" icon="comment" aria-expanded={open} onPress={() => { expand(!open) }}>
+            {current && (status.conversations_complete || status.open_conversations > 0) ? conversations(status) : 'Conversations'}
+            <Icon name="chevron" size={14} />
+          </Button>
+          {current && comments != null && <Leads className="link link-words" href={reviewHref(issue.id, pull.work.id)}>{counted(comments, 'comment')}
+            {details?.last_comment_at != null && comments === details.other_comments && <> · Latest <Ago at={details.last_comment_at} short /></>}
+          </Leads>}
+        </div>}
+        {open && issue && pull.work && <PullComments key={pull.work.commit} issue={issue} pull={pull} work={pull.work} href={reviewHref(issue.id, pull.work.id)} />}
       </div>
-      {status && details && details.checks.length > 0 && (
-        <div className="pull-checks">
-          <header>
-            <strong>{stale ? 'Last known results' : 'Checks'}</strong>
-            {!stale && <span>{status.checks_complete ? `${String(status.passed)} of ${String(status.total)} passed` : 'Partial results'}</span>}
-          </header>
-          <PullChecks checks={details.checks} />
-        </div>
-      )}
+      {actions?.(pull, verdict === 'clean')}
+      {issue && others.length > 0 && <div className="pull-result">
+        <Icon name="link" size={15} />
+        <span>Also linked to {others.map((id, i) => (
+          <span key={id}>{i === 0 ? '' : i === others.length - 1 ? ' and ' : ', '}
+            <Leads className="link link-words" href={addressOf('/issue/:issue', { issue: id })}>{id}</Leads>
+          </span>
+        ))}</span>
+      </div>}
     </section>
   )
 }
@@ -160,4 +195,58 @@ export function PullChecks({ checks }: { checks: readonly PullCheck[] }) {
       )}
     </LongList>
   )
+}
+
+function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullCheck; pull: PullView }) {
+  const store = useStore()
+  const [job, url] = check.job ?? []
+  const { id } = issue
+  const [log, show] = useState<string>()
+  const [problem, report] = useState<string>()
+  const [asking, ask] = useState(false)
+  useEffect(() => {
+    if (!job) return
+    let here = true
+    store.call({ check_log: { id, job } }).then(
+      (lines) => { if (here) show(lines) },
+      (why: unknown) => { if (here) report(problemOf(why)) },
+    )
+    return () => { here = false }
+  }, [id, job, store])
+  return (
+    <div className="pull-log">
+      {job ? log !== undefined ? <>
+        <small>Last lines of the log <FromOutside /></small>
+        <pre tabIndex={0} role="region" aria-label="Last lines of the log"><Words>{log}</Words></pre>
+      </> : <p role="status"><Words>{problem ?? 'Reading the log…'}</Words></p>
+        : <p>This check has no GitHub Actions log. Open it on GitHub for details.</p>}
+      <div className="pull-strip">
+        <Button size="small" icon="send" aria-expanded={asking} onPress={() => { ask(!asking) }}>Ask an agent to fix it…</Button>
+        <Leads className="link link-words" href={url ?? pull.url + '/checks'}>Open on GitHub</Leads>
+      </div>
+      {asking && <AskForFix issue={issue} number={pull.number} job={job} />}
+    </div>
+  )
+}
+
+function AskForFix({ issue, number, job }: { issue: IssueView; number: number; job: string | undefined }) {
+  const { crew } = useBasics()
+  const choices = agentsForNote(crew, issue).map(({ name, says }) => ({ id: name, name, note: says }))
+  const [chosen, choose] = useState(issue.claim?.crew ?? null)
+  const agent = crew.find(({ name }) => name === chosen && choices.some(({ id }) => id === name))
+  const { send, isSaving, refused } = useSend()
+  const off = useNotNow()
+  const [sent, told] = useState<string>()
+  const text = `Please fix the failed check on pull request ${String(number)}.` + (job ? ` Read the log with non check-log ${issue.id} ${job}.` : '')
+  if (sent) return <p role="status">Asked <Words>{sent}</Words> in the issue room.</p>
+  return <>
+    <p><Words>{text}</Words></p>
+    <div className="pull-strip">
+      <Picker label="Agent" none="Choose an agent" value={agent?.name ?? null} onChange={choose} choices={choices} caret />
+      <Button size="small" look="primary" off={off} isDisabled={!agent} isPending={isSaving} onPress={() => {
+        if (agent) send({ say: { room: { issue: issue.id }, text, names: [{ crew: agent.id }], answers: null, files: [] } }, () => { told(agent.name) })
+      }}>Send to issue room</Button>
+      {refused && <span role="alert"><Words>{refused}</Words></span>}
+    </div>
+  </>
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { bothTexts } from '../../store/ops.ts'
-import { emptyDraft, type IssueDraft } from './draft.ts'
+import { emptyDraft, toNewIssue, type IssueDraft } from './draft.ts'
 import { aboutNew, draftIn, idOfNew, isNothing, linesIn, listRequest, parts, textsIn, textsOf, type Texts } from './kept.ts'
 
 const begins = { team: 'TST', project: 7, priority: 2, parent: null } as const
@@ -14,6 +14,11 @@ const full: IssueDraft = {
 const empty: Texts = { title: '', description: '', done_means: '', picks: '' }
 
 test('a draft comes back as it was written, spaces and empty lines and all', () => {
+  const github = { url: 'https://github.com/a/b/pull/7#discussion_r42', label: 'Comment on pull request 7', parents: ['TST-1', 'TST-2'] }
+  const fromComment = { ...emptyDraft('a', begins), github, title: 'Check the next line', parent: 'TST-2' }
+  const opened = draftIn('a', textsOf(fromComment), begins)
+  expect(opened).toEqual(fromComment)
+  expect(toNewIssue(opened, [], [])).toMatchObject({ description: github.url, outside: true, parent: 'TST-2' })
   const planned = { ...full, cycle: 8, fields: ['Notes=First word ', 'Size=Small'] }
   expect(draftIn('a', textsOf(planned), begins, full.doneMeans)).toEqual(planned)
   const texts = textsOf(full)

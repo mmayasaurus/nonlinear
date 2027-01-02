@@ -267,6 +267,11 @@
     min-width: 0;
   }
 
+  .pull-badge > .pull-count {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
   .issue-pull {
     flex-wrap: wrap;
     max-width: 100%;
@@ -280,7 +285,7 @@
 
   /* Keep the full description for a reader, even in a board column. */
   @container issues (width < 800px) {
-    .issue-pull-words {
+    .issue-pull-words, .issue-pull .pull-verdict {
       position: absolute;
       width: 1px;
       height: 1px;

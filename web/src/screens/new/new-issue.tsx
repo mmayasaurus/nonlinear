@@ -26,6 +26,8 @@ import { Markdown } from '../../parts/markdown.tsx'
 import { Menu } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import { Popup } from '../../parts/popup.tsx'
+import { Choices } from '../../parts/choices.tsx'
+import { TextLink } from '../../parts/link.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Switch, TickBox } from '../../parts/tick.tsx'
 import { Title } from '../../parts/title.tsx'
@@ -98,6 +100,7 @@ export interface NewIssueProps {
   /** Drafts on that page that aren't in `drafts`. */
   otherDrafts?: number | undefined
   /** Issues that may be the same one. The first three are shown. */
+  githubParents?: readonly IssueRow[] | undefined
   alike: readonly IssueRow[]
   /** Without it nothing leads to an issue. */
   onOpenIssue?: ((id: string) => void) | undefined
@@ -248,7 +251,7 @@ interface LoadedList {
 }
 
 function Writing({
-  isOpen, draft: given, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, onBlank, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, addTeamHref, otherDrafts, alike, onOpenIssue, filed,
+  isOpen, draft: given, githubParents, onChange, basics, templates, onTemplate, beginWithTemplate, previewingTemplate, onBlank, kept, drafts, onOpenDraft, onThrowAway, onPutBack, onForget, allDraftsHref, addTeamHref, otherDrafts, alike, onOpenIssue, filed,
   another, onAnother, onCreate, onReadList, onConvertToList, onWriteOne, onCreateMany, added, listState, creating, refused, unsure, onAttach, coming, more, own, off, closedHere, onClose,
 }: NewIssueProps & { closedHere: () => boolean }) {
   // A draft can outlive its cycle. Let the owner choose where to file it.
@@ -310,7 +313,7 @@ function Writing({
   const lines: readonly ListPreview[] = listState ? (listState.lines ?? NO_LINES) : (hasLoaded ? loaded.lines : NO_LINES)
   const dupTitles: Readonly<Record<string, string>> = listState ? (listState.titles ?? NO_TITLES) : (hasLoaded ? loaded.titles : NO_TITLES)
   const ticks: readonly boolean[] = listState ? staticTicks.ticks : hasLoaded ? resolveTicks(loaded.lines, draft.listTicks) : NO_TICKS
-  const canReadList = onReadList !== undefined
+  const canReadList = onReadList !== undefined && !draft.github
   const readProblem = listState ? listState.problem : (readError?.key === listKey ? readError.says : undefined)
   const isReading = listState ? listState.loading === true : (isList && !hasLoaded && readProblem === undefined && canReadList && !needsTeam)
   const announced = listState
@@ -595,7 +598,7 @@ function Writing({
             if (rests === undefined) onChange(intoTeam(draft, team, basics), draft)
           }}
         />}
-        {!isList && templates && templates.length > 0 && onTemplate && (
+        {!isList && !draft.github && templates && templates.length > 0 && onTemplate && (
           <Picker label="Use a template" none="Use a template" caret off={rests}
             search="Find a template"
             isOpen={choosing} onOpenChange={setChoosing}
@@ -874,10 +877,24 @@ function Writing({
             }}
           />
         </div>
+        {draft.github && <div className="new-github">
+          <FromOutside />
+          {draft.github.url ? <TextLink href={draft.github.url}>{draft.github.label}</TextLink> : draft.github.label}
+          <Choices label="Sub-issue of" look="lines" off={rests}
+            choices={[{ id: 'none', name: 'No parent issue' }, ...draft.github.parents.map((id) => {
+              const row = githubParents?.find((one) => one.id === id)
+              return row ? { id, name: id + '  ' + row.title, icon: <StatusMark kind={row.status_kind} /> } : { id, name: id }
+            })]}
+            value={draft.parent ?? 'none'} onChange={(id) => {
+              const parent = id === 'none' ? null : id
+              const team = parent && basics.teams.find(({ prefix }) => parent.startsWith(prefix + '-'))
+              onChange({ ...(team ? intoTeam(draft, team.prefix, basics) : draft), parent }, draft)
+            }} />
+        </div>}
         <Alike issues={alike.slice(0, 3)} crew={basics.crew} onOpen={onOpenIssue} returnTo={toTitle} />
         <div className="new-issue-text">
           {isPreview ? (
-            <Markdown text={draft.description || 'Nothing is written here yet.'} />
+            <Markdown text={draft.description || 'Nothing is written here yet.'} outside={!!draft.github} />
           ) : (
             <Writes
               key={draft.id}

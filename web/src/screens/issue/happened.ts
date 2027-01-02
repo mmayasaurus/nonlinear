@@ -15,6 +15,7 @@ export type Happened = { key: string; at: number; by: string } & (
   | { is: 'comment'; comment: CommentView; title: string | null }
   | { is: 'ask'; ask: AskView }
   | { is: 'handoff'; handoff: Handoff; title: string }
+  | { is: 'review'; issue: string; pull: number; says: string }
   | { is: 'talk'; talk: PairView }
 )
 
@@ -88,6 +89,9 @@ export function whatHappened(
     }),
     ...history.flatMap((line): Happened[] => {
       const { what, at, by, event, outside } = line
+      if (what === 'pull.comments' && line.review !== undefined && line.issue && line.after) {
+        return [{ is: 'review', at, by, key: `event ${String(event)}`, issue: line.issue, pull: line.review, says: line.after }]
+      }
       if (showsItself.has(what) || booksOnly.has(what)) return []
       if (what === 'attachment.add' && withFile.has(at)) return []
       if ((what === 'handoff.add' || what === 'claim.end') && leftAt.has(at)) return []

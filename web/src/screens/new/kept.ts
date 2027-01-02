@@ -28,9 +28,10 @@ export const linesOut = (lines: IssueDraft['doneMeans']) => lines.map(({ text })
 export const fileLine = ({ sha, name }: { sha: string; name: string }) => `file ${sha} ${name.replace(/[\r\n]+/g, ' ')}`
 
 /** What is picked, one thing on each line. What comes last on a line can have spaces in it. */
-function picksOf({ team, feedback, cycle, estimate, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
+function picksOf({ team, github, feedback, cycle, estimate, template, project, milestone, parent, status, priority, labels, owners, startsOn, dueOn, kind, area, fields, files, list, listTicks, round }: IssueDraft): string {
   return [
     `team ${team}`,
+    github !== undefined && `github ${JSON.stringify(github)}`,
     feedback !== undefined && `feedback ${JSON.stringify(feedback)}`,
     template !== undefined && `template ${String(template)}`,
     cycle != null && `cycle ${String(cycle)}`,
@@ -121,6 +122,20 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
   const one = (name: string) => last.findLast((pair) => pair.name === name)?.value
   const several = (name: string) => once(pairs(picks).filter((pair) => pair.name === name).map(({ value }) => value))
   const team = one('team')
+  const source = one('github')
+  let github: IssueDraft['github']
+  if (source) {
+    try {
+      const saved = JSON.parse(source) as Partial<NonNullable<typeof github>> | null
+      if (typeof saved?.url === 'string' && saved.url.startsWith('https://') && typeof saved.label === 'string'
+        && Array.isArray(saved.parents) && saved.parents.every((id) => typeof id === 'string')) {
+        github = { url: saved.url, label: saved.label, parents: saved.parents }
+      }
+    } catch {
+      // Preserve the outside warning even if the source was damaged.
+    }
+    github ??= { url: '', label: 'GitHub comment unavailable', parents: [] }
+  }
   const note = one('feedback')
   let feedback: IssueDraft['feedback']
   if (note) {
@@ -151,6 +166,7 @@ export function draftIn(id: string, texts: Texts, begins: Begins, before?: Issue
     description,
     doneMeans: linesIn(done_means, before),
     ...(feedback && { feedback }),
+    ...(github && { github }),
     ...(one('template') && { template: number(one('template') ?? '') }),
     team: team ?? begins.team,
     ...(team === undefined && begins.cycle && { cycle: begins.cycle }),

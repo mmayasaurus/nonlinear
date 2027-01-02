@@ -571,7 +571,7 @@ const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.rest run.limit claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add
-    proof.add pull.change pull.new pull.verdict repo.name repo.default_branch repo.approve room.hide room.list room.read room.say room.told
+    proof.add pull.change pull.new pull.verdict pull.comments pull.alert repo.name repo.default_branch repo.approve room.hide room.list room.read room.say room.told
     requests.forget session.clear session.continue session.end session.lapse session.run
     session.run_end session.start session.take_over session.watch status.add team.add tokens.count update.draft update.publish
     issue.reaction issue.woke trash.empty trash.finished

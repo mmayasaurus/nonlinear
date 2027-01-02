@@ -261,6 +261,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   told: null
   repo: import('../wire/RepoView.ts').RepoView
   started: null
+  check_log: string
   to_merge: import('../wire/MergeView.ts').MergeView
 }
 
@@ -718,6 +719,7 @@ const kinds = {
   told: 'once',
   repo: 'looks',
   started: 'changes',
+  check_log: 'looks',
   to_merge: 'looks',
 } as const satisfies Record<Exclude<Name<Op>, 'owner' | 'window'>, Kind>
 
@@ -1070,11 +1072,12 @@ const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
 ])
 
 /** Those that may need several minutes to answer. */
-const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back', 'pull_review', 'review_file'])
+const longOnes: ReadonlySet<string> = new Set<Name<WindowOp> | Name<Op>>(['check_log', 'look_inside', 'go_back', 'pull_review', 'review_file'])
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
-const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | Name<OwnerOp>>([
+const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | Name<OwnerOp> | Name<Op>>([
+  'check_log',
   'ask_company_key', 'forget_company_key', 'key_models', 'save_company_key', 'all_keys_limit',
   'far_picture', 'cut_out', 'ask_linear_key', 'linear_key', 'forget_linear_key',
   'practice_teams', 'practice_start', 'practice_choose', 'practice_stop', 'practice_progress', 'practice_report',

@@ -34,7 +34,7 @@ test('when an agent is retired, only what is in progress goes back to To do', ()
 
 test('a pull already shown with an issue gets its checks, and the same number elsewhere stays visible', () => {
   const pull = { repo: 'agent-a/one', number: 3, state: 'open', from_outside: false } as const
-  const checked = { ...pull, status: { verdict: 'clean' as const, reasons: [], passed: 1, failed: 0, running: 0, total: 1, checks_complete: true, looked_at: 1, valid_until: 2 } }
+  const checked = { ...pull, status: { verdict: 'clean' as const, reasons: [], passed: 1, failed: 0, running: 0, total: 1, open_conversations: 0, conversations_complete: true, checks_complete: true, looked_at: 1, valid_until: 2 } }
   const other = { ...pull, repo: 'agent-b/one' }
   const { others, onIssue } = workPulls(work({
     has: [{ ...row('TST-1'), pulls: [pull] }], pulls: [checked, other], pulls_in_all: 2,

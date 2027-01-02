@@ -54,6 +54,7 @@ export interface NotesHere {
 }
 
 export interface ThreadsHere {
+  conversation?: string
   places: readonly ReviewThread[]
   draw: (places: readonly ReviewThread[]) => ReactNode
 }
@@ -286,6 +287,11 @@ function Text({ file: { before, now, cut }, head, side, onSide, stay, path, summ
   const pieces = useMemo(() => folded(rows, effectiveOpened), [rows, effectiveOpened])
   // What somebody opened or writes is shown however far down it is.
   const last = [openRows, noted.written].map((range) => range && rows[range.end]?.id).filter(Boolean)
+  if (threads?.conversation && discussions) {
+    for (const [index, group] of discussions.at) {
+      if (group.some(({ id }) => id === threads.conversation)) last.push(rows[index]?.id)
+    }
+  }
   const least = last.length === 0 ? 0 : pieces.findLastIndex(({ id }) => last.includes(id)) + 1
   const shownPieces = Math.max(most, least)
   const rowIndexById = useMemo(() => new Map(rows.map((row, index) => [row.id, index])), [rows])

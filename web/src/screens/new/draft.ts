@@ -25,6 +25,7 @@ export interface IssueDraft {
   team: string
   fields?: readonly string[]
   template?: number | undefined
+  github?: { url: string; label: string; parents: string[] }
   feedback?: { page: number; words: string }
   title: string
   description: string
@@ -101,8 +102,8 @@ export function crewOf<C extends Pick<CrewView, 'teams' | 'teams_in_trash'>>(cre
 }
 
 /** Nothing in it would have to be written again. Then it needn't be kept. */
-export function isEmpty({ title, description, doneMeans, files, fields }: IssueDraft): boolean {
-  return [title, description, ...doneMeans.map(({ text }) => text)].every((text) => text.trim() === '') && files.length === 0 && !fields?.length
+export function isEmpty({ title, description, doneMeans, files, fields, github }: IssueDraft): boolean {
+  return !github && [title, description, ...doneMeans.map(({ text }) => text)].every((text) => text.trim() === '') && files.length === 0 && !fields?.length
 }
 
 /** The same draft in another team. A project belongs to one team. A label may belong to all of
@@ -118,6 +119,7 @@ export function intoTeam(
   const kind = statusesOf(draft.team).find(({ id }) => id === draft.status)?.kind
   return {
     ...draft,
+    ...(draft.github && { parent: null }),
     team,
     template: undefined,
     area: undefined,
@@ -183,7 +185,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[], proj
     team: draft.team,
     ...(draft.fields?.length && { fields: [...draft.fields] }),
     title: draft.title.trim(),
-    description: draft.description,
+    description: draft.github ? [draft.description, draft.github.url].filter(Boolean).join('\n\n') : draft.description,
     kind: draft.kind ?? null,
     area: draft.area ?? null,
     priority: draft.priority,
@@ -198,7 +200,7 @@ export function toNewIssue(draft: IssueDraft, labels: readonly LabelView[], proj
       .map(labelInFull),
     done_means: draft.doneMeans.map(({ text }) => text.trim()).filter((text) => text !== ''),
     touches: [],
-    outside: false,
+    outside: draft.github !== undefined,
     status: draft.status,
     owners: [...draft.owners],
     ...(draft.startsOn !== null && { starts_on: draft.startsOn }),

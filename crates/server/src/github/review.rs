@@ -135,6 +135,37 @@ impl GitHub {
         }
     }
 
+    pub(crate) async fn check_log(
+        &self,
+        app: &App,
+        repo: &str,
+        job: &str,
+    ) -> Result<String, Refusal> {
+        if app.is_only_looked_at() || app.is_practice() {
+            return Err(Refusal::forbidden("Open the check on your working board."));
+        }
+        let question = Question::job_log(repo, job).ok_or_else(refresh)?;
+        let answer = self
+            .read_page(app, question)
+            .await
+            .map_err(|why| match why {
+                No::Answer => self.why_not(app),
+                _ => Refusal::invalid(
+                    "GitHub couldn’t open this log. Check your access or open the check on GitHub.",
+                ),
+            })?;
+        let mut lines: Vec<_> = answer.body.lines().rev().take(200).collect();
+        lines.reverse();
+        let mut tail = lines.join("\n");
+        tail.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+        if tail.trim().is_empty() {
+            return Err(Refusal::invalid(
+                "GitHub returned an empty log. Open the check on GitHub.",
+            ));
+        }
+        Ok(tail)
+    }
+
     pub(crate) async fn review(
         &self,
         app: &Arc<App>,

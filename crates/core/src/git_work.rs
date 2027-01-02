@@ -652,3 +652,46 @@ impl Store {
         })
     }
 }
+
+impl Store {
+    /// Only a failed job seen on this issue, in a repository the caller
+    /// can still read. Ask again after GitHub answers in case a link changed.
+    pub fn check_job(&self, ctx: &Ctx, id: &str, job: &str) -> Result<String, CoreError> {
+        self.still_here(ctx.actor)?;
+        self.read(|conn| {
+            let issue = find_issue(conn, id)?;
+            let missing = || {
+                CoreError::NotFound(
+                    "No such failed job. Check the issue and job number again.".into(),
+                )
+            };
+            if !can_see_team(conn, ctx.actor, issue.team)? {
+                return Err(missing());
+            }
+            let crew = match ctx.actor {
+                Actor::Crew(n) => Some(n),
+                _ => None,
+            };
+            for pull in crate::pulls::pulls_on(self, conn, issue.id, crew)? {
+                let (Some(status), Some(details)) = (pull.status, pull.details) else {
+                    continue;
+                };
+                if !(status.looked_at..=status.valid_until).contains(&self.now()) {
+                    continue;
+                }
+                let prefix = format!("https://github.com/{}/actions/runs/", pull.repo);
+                if details.checks.iter().any(|check| {
+                    check.result == nonlinear_wire::CheckResult::Failed
+                        && check
+                            .job
+                            .as_ref()
+                            .is_some_and(|(n, url)| n == job && url.starts_with(&prefix))
+                }) {
+                    visible_repo(conn, ctx, &pull.repo)?;
+                    return Ok(pull.repo);
+                }
+            }
+            Err(missing())
+        })
+    }
+}

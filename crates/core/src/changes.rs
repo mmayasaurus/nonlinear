@@ -138,6 +138,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "issue.priority" | "issue.not_related" | "issue.relate" | "issue.title"
         | "issue.unrelate" | "pull.verdict" | "proof.add" => (&[], Others::None),
         "issue.wait_pull" | "issue.release_pull" => (&[], Others::AtWork),
+        "pull.comments" | "pull.alert" => (&[Part::Inbox], Others::None),
         "pull.change" | "pull.new" => (&[Part::Inbox], Others::AtWork),
         "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a

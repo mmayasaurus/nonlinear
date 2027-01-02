@@ -28,6 +28,7 @@ import { called, type Happened, type OneDay } from './happened.ts'
 import { TextInPlace } from './in-place.tsx'
 import { Attach, Face, Part, useOwnDoing, type People } from './pieces.tsx'
 import { isOnItsWay, placeOf, sentFrom, type IssuePageProps, type To, type Writing } from './props.ts'
+import { reviewHref } from './pulls.tsx'
 import { forget, SavingNote } from './saving.tsx'
 
 interface ActivityProps extends Pick<IssuePageProps, 'talkHref' | 'underReport' | 'underComment' | 'onComment' | 'onEditComment' | 'onTrashComment' | 'onOlder' | 'onShowTexts'> {
@@ -95,6 +96,13 @@ type OneProps = Omit<ActivityProps, 'days' | 'isMore'> & { one: Happened }
 function One({ one, people, to, writing, reactions, talkHref, underReport, underComment, onEditComment, onTrashComment, onShowTexts }: OneProps) {
   const under = (about: string, what: ReactsTo) => reactions && <Under about={about} what={what} reactions={reactions} />
   const { at, by } = one
+  if (one.is === 'review') {
+    return <li data-key={one.key} className="issue-change">
+      <Icon name="pr" color="rev" />
+      <TextLink href={reviewHref(one.issue, one.pull)}>{one.says}</TextLink>
+      <span className="issue-note"><When at={at} form="time" /></span>
+    </li>
+  }
   if (one.is === 'talk') {
     return (
       <li data-key={one.key}>

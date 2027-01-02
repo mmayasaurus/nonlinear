@@ -478,6 +478,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::Lately) => ("lately", Shows),
         Op::Repo { .. } => ("repo", Looks),
         Op::Started { .. } => ("started", Works),
+        Op::CheckLog { .. } => ("check log", Looks),
         Op::ToMerge { .. } => ("to merge", Works),
         Op::Owner(OwnerOp::MergeRules { .. }) => ("merge rules", Owner),
         Op::Owner(OwnerOp::WorkRepo { .. }) => ("work repo", Owner),
@@ -899,10 +900,16 @@ pub(crate) async fn answer(
         | Caller::ReadOnly
         | Caller::Companion(_) => None,
     };
+    let check = if let Ok(Op::CheckLog { id, job }) = &call.op {
+        window::takes_its_time(link);
+        Some((Arc::clone(app), id.clone(), job.clone()))
+    } else {
+        None
+    };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
     let link = link.cloned();
-    blocking(move || {
+    let mut answer = blocking(move || {
         if confirmed {
             window::still_waiting(&app, link.as_ref())?;
         }
@@ -924,7 +931,35 @@ pub(crate) async fn answer(
         drop((place, turn));
         answer
     })
-    .await?
+    .await??;
+    // Only after the ordinary checks on the call, and outside the store.
+    if let Some((app, id, job)) = check {
+        let Value::String(repo) = answer.0 else {
+            return Err(Refusal::crashed());
+        };
+        let text = app.github.check_log(&app, &repo, &job).await?;
+        blocking(move || {
+            app.in_place()?;
+            let ctx = Ctx {
+                actor: caller.actor(),
+                session: None,
+                request_id: None,
+            };
+            if app.store.check_job(&ctx, &id, &job)? != repo {
+                return Err(Refusal::invalid(
+                    "The repository changed. Check the issue again.",
+                ));
+            }
+            Ok::<_, Refusal>(())
+        })
+        .await??;
+        answer.0 = Value::String(if caller == Caller::Window {
+            text
+        } else {
+            nonlinear_wire::quoted_from(&text, true)
+        });
+    }
+    Ok(answer)
 }
 
 /// Does what a call asks for, once it is its turn.
@@ -1713,6 +1748,7 @@ impl Asked<'_> {
                 )?;
                 value(store.started_work(ctx, &id, &repo, &branch, &folder, made))
             }
+            Op::CheckLog { id, job } => value(store.check_job(ctx, &id, &job)),
             Op::ToMerge {
                 repo,
                 branch,

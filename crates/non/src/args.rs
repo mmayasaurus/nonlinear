@@ -650,6 +650,9 @@ Example:
         #[arg(long)]
         text: Option<String>,
     },
+    /// Read the last lines of a failed GitHub Actions job listed by non view
+    #[command(after_help = "Example:\n  non check-log ABC-12 123")]
+    CheckLog { id: String, job: String },
     /// Merge a clean pull request when the team's rule allows it
     #[command(after_help = "Example:\n  non merge 7")]
     Merge {

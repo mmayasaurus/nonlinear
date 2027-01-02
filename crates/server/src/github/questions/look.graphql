@@ -21,6 +21,7 @@ query Look($owner: String!, $name: String!, $open: String, $closed: String) {
           totalCount
           nodes { isResolved isOutdated path line }
         }
+        totalCommentsCount
         comments(last: 1) { totalCount nodes { updatedAt } }
         baseRefOid
         files(first: 100) { totalCount nodes { path changeType } }
@@ -60,7 +61,7 @@ fragment Pull on PullRequest {
             totalCount
             nodes {
               __typename
-              ... on CheckRun { name status conclusion startedAt completedAt }
+              ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { app { slug } } }
               ... on StatusContext { context state }
             }
           }

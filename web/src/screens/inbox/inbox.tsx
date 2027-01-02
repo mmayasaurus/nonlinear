@@ -44,6 +44,7 @@ import { roomExtras } from '../rooms/write.tsx'
 import { circleSaid, circleWhy, roomKey, saidKey, writerOf } from '../rooms/words.ts'
 import { counted } from '../said/said.ts'
 import { viewAddress } from '../yours/saved-views.tsx'
+import { reviewHref } from '../issue/pulls.tsx'
 import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
 
@@ -348,7 +349,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
+          <span className="news-about"><Title>{line.review?.[1].join(', ') ?? line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -375,6 +376,8 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'opinions_ended': return <Icon name="comment" size={17} />
     case 'automation':
     case 'triage': return <Icon name="triage" size={17} />
+    case 'pull_comments':
+    case 'pull_failed':
     case 'pull_merged': return <Icon name="pr" size={17} color="rev" />
     case 'named_you':
     case 'went_in_circles': return <Icon name="rooms" size={17} color="prog" />
@@ -414,6 +417,11 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
         : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
       {suggested && Suggestions && <Suggestions page={suggested.id} by={line.by} />}
+      {line.review && <div className="opened-acts">
+        {line.review[1].map((id) => <Button key={id} icon="pr" href={line.kind === 'pull_comments' && line.review ? reviewHref(id, line.review[0]) : hrefOf(id)}>
+          {line.kind === 'pull_comments' ? 'Review in ' : 'Open '}{id}
+        </Button>)}
+      </div>}
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
         <div className="news-said">

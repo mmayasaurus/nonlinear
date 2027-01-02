@@ -1,3 +1,6 @@
+import { useEffect, useRef } from 'react'
+import { usePaneActive } from '../../parts/panes/active.ts'
+import { useWords } from '../shell/router.tsx'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
 import { Ago } from '../../parts/ago.tsx'
@@ -43,9 +46,20 @@ export function Posts({ posts, label }: { posts: readonly ReviewPost[]; label: s
 
 function Thread({ thread, privateRepo, missing }: { thread: ReviewThread; privateRepo: boolean; missing: boolean }) {
   const { id, path, side, from, to, resolved, outdated, hunk, comments } = thread
+  const [conversation] = useWords('conversation')
+  const active = usePaneActive()
+  const article = useRef<HTMLElement>(null)
+  const visited = useRef(false)
+  useEffect(() => {
+    if (active && conversation === id && !visited.current && article.current) {
+      visited.current = true
+      if (!article.current.contains(document.activeElement)) article.current.focus()
+      article.current.scrollIntoView({ block: 'center' })
+    }
+  }, [active, conversation, id])
   const lines = to === null ? null : linesCalled({ from: from ?? to, to })
   return (
-    <article className="review-thread" data-key={id} data-outdated={outdated || undefined}>
+    <article ref={article} tabIndex={-1} className="review-thread" data-key={id} data-outdated={outdated || undefined}>
       <header>
         <Icon name="cloud" size={15} />
         <strong>On GitHub</strong>
@@ -69,11 +83,12 @@ function Thread({ thread, privateRepo, missing }: { thread: ReviewThread; privat
 }
 
 export function Threads({ threads, privateRepo, missing = false }: { threads: readonly ReviewThread[]; privateRepo: boolean; missing?: boolean }) {
+  const [conversation] = useWords('conversation')
   if (!threads.length) return null
   const draw = (thread: ReviewThread) => <Thread key={thread.id} {...{ thread, privateRepo, missing }} />
   if (threads.length === 1) return threads.map(draw)
   return (
-    <LongList rows={threads} label="Review conversations" keep={(thread) => !thread.resolved}>
+    <LongList rows={threads} label="Review conversations" chosen={(one) => one.id === conversation} keep={(thread) => !thread.resolved}>
       {(shown) => shown.map(draw)}
     </LongList>
   )

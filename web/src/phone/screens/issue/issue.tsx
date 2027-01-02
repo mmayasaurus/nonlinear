@@ -269,8 +269,8 @@ const You = () => <span className="unseen">You: </span>
 function Entry({ one, crew, around, proof, onFetch, onOpen }: { one: Happened; crew: Faces } & Pick<IssueProps, 'around' | 'proof' | 'onFetch' | 'onOpen'>) {
   const { at, by } = one
   const face = (size: number) => <Face name={by} crew={crew} owner={around.owner} size={size} />
-  if (one.is === 'change') {
-    return <div className="did">{face(26)}<span><Words>{one.says}</Words>{one.outside && <FromOutside />}</span><When at={at} /></div>
+  if (one.is === 'change' || one.is === 'review') {
+    return <div className="did">{face(26)}<span><Words>{one.says}</Words>{one.is === 'change' && one.outside && <FromOutside />}</span><When at={at} /></div>
   }
   const said = (more: string | null, inner: ReactNode, isOutside = false) => (
     <div className="said">

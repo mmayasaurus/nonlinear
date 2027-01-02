@@ -144,7 +144,7 @@ export function cardLook(row: IssueRow, { show, known, showsProject, movedOn }: 
   return JSON.stringify([
     title, project, shown('who', [claim?.crew, claim?.kind]), shown('labels', [labels.slice(0, LABELS), labels.length]), shown('due', due_on),
     shown('done_means', done_means), shown('files', files), shown('comments', comments),
-    pulls[0] ? [pulls[0].number, pulls_in_all, pulls[0].state, pulls[0].status?.verdict, pulls[0].status?.total, pulls[0].status?.reasons] : null, outside, flags,
+    pulls[0] ? [pulls[0].number, pulls_in_all, pulls[0].state, pulls[0].status?.verdict, pulls[0].status?.total, pulls[0].status?.open_conversations, pulls[0].status?.conversations_complete, pulls[0].status?.reasons] : null, outside, flags,
     movedWords(movedOn?.get(row.id)), shown('owner', row.owners), asleep?.get(row.id), scaleOf(known, row.team) && row.estimate,
   ])
 }
@@ -308,7 +308,7 @@ function Facts({ row, tinted, isCard = false }: { row: IssueRow; tinted: boolean
           <span className="issue-pull-words">Pull request </span>{firstPull.number}
           {extraPulls > 0 && <span className="issue-pull-words"> +{extraPulls}</span>}
         </span>
-        <span className="issue-pull-words"><PullBadge pull={firstPull} tinted={tinted} /></span>
+        <PullBadge pull={firstPull} tinted={tinted} />
       </span>
     ),
     moved !== null && <span key="moved" className="issue-fact"><Icon name="cycle" size={15} /><span>{moved}</span></span>,

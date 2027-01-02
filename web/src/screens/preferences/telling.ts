@@ -25,6 +25,8 @@ const all = [
   { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
   { id: 'opinions_ended', name: 'Opinion round ended', usual: false, about: 'The last round ended. Open the issue to see who answered.' },
   { id: 'page_suggested', name: 'Suggested changes', usual: false, about: 'An agent suggests changes to a page.' },
+  { id: 'pull_comments', name: 'New pull request comments', usual: false, about: 'Notify me in Inbox and on my Mac when someone comments on my agents’ pull requests.', words: ['GitHub', 'review'] },
+  { id: 'pull_failed', name: 'Failed pull request checks', usual: false, about: 'Notify me in Inbox and on my Mac when a check fails on my agents’ pull requests.', words: ['GitHub', 'checks'] },
 ] as const satisfies readonly TellingShape[]
 
 export type Telling = (typeof all)[number]['id']
@@ -41,7 +43,7 @@ export const groupsOfTellings: readonly { name: string; about: string; first: re
   {
     name: 'Issues and projects',
     about: 'Triage, snoozed issues, saved views, project updates and votes',
-    first: ['finished', 'pull_merged', 'activity'],
+    first: ['finished', 'pull_merged', 'activity', 'pull_comments', 'pull_failed'],
     more: ['sent_back', 'needs_somebody', 'triage', 'woke', 'in_view', 'update_drafted', 'vote_ended', 'opinions_ended'],
   },
   {
@@ -75,6 +77,8 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
     case 'reaction': return 'An agent reacted'
     case 'triage':
       return 'A new issue arrived in Triage'
+    case 'pull_comments': return 'New comments on a pull request'
+    case 'pull_failed': return 'A pull request check failed'
     case 'pull_merged':
       return 'A pull request was merged'
     case 'needs_your_check':

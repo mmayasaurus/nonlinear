@@ -178,7 +178,6 @@ function Row({ row, known, team, project, queue, now }: Pick<Props, 'known' | 't
         </span>
         <span className="issue-row-facts">
           <PullBadge pull={mark} tinted={false} />
-          {conversations && <span><Icon name="comment" size={15} /> {conversations}</span>}
           {current && row.conflict && <span>Conflict</span>}
           {queue && <span>Blocks {issues(holds_up)}</span>}
           <span><Icon name="pr" size={15} /><AsNamed>{mark.repo}</AsNamed> #{mark.number}</span>

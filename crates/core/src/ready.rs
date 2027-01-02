@@ -9,7 +9,7 @@ pub use nonlinear_wire::pull_facts::{HeldBack, PullFacts};
 use nonlinear_wire::{PullDetails, PullStatus, PullVerdict};
 
 use crate::store::SYSTEM;
-use crate::{CoreError, Ms, PullState, SeenPull, Store};
+use crate::{CoreError, InboxKind, Ms, PullState, SeenPull, Store};
 use rusqlite::params;
 use serde_json::json;
 
@@ -115,7 +115,16 @@ impl Store {
                 refreshed |= looks.by_pull.remove(&key).is_some();
                 continue;
             };
-            let old = looks.by_pull.remove(&key).filter(|one| {
+            let previous = looks.by_pull.remove(&key);
+            // A push doesn't start a new conversation. Compare counts even across
+            // commits, but never reuse a verdict from a different commit.
+            let previous = previous.filter(|one| one.status.looked_at <= now);
+            let (comments, failed) = previous
+                .as_ref()
+                .filter(|_| matches!(pull.state, PullState::Open | PullState::Draft))
+                .map(|one| news(&one.details, &facts.details))
+                .unwrap_or_default();
+            let old = previous.filter(|one| {
                 one.commit == pull.commit && one.state == pull.state && one.status.looked_at <= now
             });
             let mut status = facts.status(pull.state == PullState::Draft, now);
@@ -140,10 +149,12 @@ impl Store {
             } else {
                 None
             };
-            if let Some(one) = &old
-                && one.status.verdict != status.verdict
-            {
-                changed.push((pull, one.status.verdict, status.verdict));
+            let verdict = old
+                .as_ref()
+                .map(|one| one.status.verdict)
+                .filter(|v| *v != status.verdict);
+            if verdict.is_some() || comments > 0 || failed {
+                changed.push((pull, verdict, status.verdict, comments, failed));
             }
             refreshed |= old.as_ref().is_none_or(|one| {
                 one.status != status || one.details != facts.details || one.last != elapsed
@@ -185,16 +196,30 @@ impl Store {
         self.write(&SYSTEM, "saw_pulls", &(), |tx| {
             self.takes_changes()?;
             let mut linked = tx.conn.prepare_cached(
-                "SELECT repos.id, p.id, ip.issue_id FROM repos
+                "SELECT repos.id, p.id, ip.issue_id,
+                   p.viewer AND NOT p.from_outside AND NOT p.other_board AND
+                   (EXISTS(SELECT 1 FROM claims c WHERE c.issue_id=i.id AND c.kind='work'
+                         AND c.work_repo=p.repo_id AND c.branch=p.branch)
+                    OR ?5)
+                 FROM repos
                  JOIN pull_requests p ON p.repo_id = repos.id
                  JOIN issue_pulls ip ON ip.pull_id = p.id AND ip.kind <> 'not'
                  JOIN issues i ON i.id = ip.issue_id AND i.trashed_at IS NULL
                  JOIN teams t ON t.id = i.team_id AND t.trashed_at IS NULL
                  WHERE repos.github_id = ?1 AND p.number = ?2 AND p.commit_id = ?3 AND p.state = ?4"
             )?;
-            for (pull, before, after) in changed {
-                let mut rows =
-                    linked.query(params![repo, pull.number, pull.commit, pull.state.word()])?;
+            for (pull, before, after, comments, failed) in changed {
+                // SeenWork::counts already checked every marker against this board.
+                let marked = pull.body.contains("<!-- nonlinear:");
+                let mut rows = linked.query(params![
+                    repo,
+                    pull.number,
+                    pull.commit,
+                    pull.state.word(),
+                    marked
+                ])?;
+                let mut issues = Vec::new();
+                let mut agent_pull = None;
                 while let Some(row) = rows.next()? {
                     let repo: i64 = row.get(0)?;
                     let id: i64 = row.get(1)?;
@@ -203,7 +228,32 @@ impl Store {
                             "pull": id, "repo": repo, "number": pull.number, "what": verdict
                         })
                     };
-                    tx.event("pull.verdict", Some(row.get(2)?), side(before), side(after))?;
+                    let issue = row.get(2)?;
+                    issues.push(issue);
+                    if row.get::<_, bool>(3)? {
+                        agent_pull = Some(id);
+                    }
+                    if let Some(before) = before {
+                        tx.event("pull.verdict", Some(issue), side(before), side(after))?;
+                    }
+                    if comments > 0 {
+                        tx.event(
+                            "pull.comments",
+                            Some(issue),
+                            serde_json::Value::Null,
+                            json!({"pull": id, "number": pull.number, "count": comments}),
+                        )?;
+                    }
+                }
+                if let Some(id) = agent_pull {
+                    for (occurred, kind) in [
+                        (comments > 0, InboxKind::PullComments),
+                        (failed, InboxKind::PullFailed),
+                    ] {
+                        if occurred {
+                            crate::inbox::tell_pull(tx, kind, &issues, id, pull.number)?;
+                        }
+                    }
                 }
             }
             Ok(refreshed)
@@ -258,4 +308,30 @@ impl Store {
         let status = look.for_team(self.now(), self.elapsed().1, no_checks);
         (status.verdict == PullVerdict::Clean).then_some((status.total, look.text_mark))
     }
+}
+
+// A first observation is a baseline. A failure can arrive while a different
+// check is still red, leaving both the verdict and the failure count unchanged.
+fn news(before: &PullDetails, after: &PullDetails) -> (u32, bool) {
+    let comments = after
+        .comments
+        .zip(before.comments)
+        .or_else(|| after.other_comments.zip(before.other_comments))
+        .map_or(0, |(now, was)| now.saturating_sub(was));
+    let failed = |details: &PullDetails| {
+        let mut counts = HashMap::new();
+        for check in &details.checks {
+            if check.result == nonlinear_wire::CheckResult::Failed {
+                *counts.entry(check.name.clone()).or_insert(0usize) += 1;
+            }
+        }
+        counts
+    };
+    let was = failed(before);
+    (
+        comments,
+        failed(after)
+            .iter()
+            .any(|(name, count)| *count > was.get(name).copied().unwrap_or_default()),
+    )
 }

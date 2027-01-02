@@ -972,7 +972,9 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
     ]});
     one["reviewThreads"] = json!({"totalCount":2,"nodes":[{"isResolved":false,"isOutdated":true}]});
     one["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"] = json!({"totalCount":3,"nodes":[
-        {"__typename":"CheckRun","name":"Build","status":"COMPLETED","conclusion":"STALE"},
+        {"__typename":"CheckRun","name":"Build","status":"COMPLETED","conclusion":"STALE",
+         "checkSuite":{"app":{"slug":"github-actions"}},
+         "detailsUrl":format!("https://github.com/{REPO}/actions/runs/1/job/42")},
         {"__typename":"StatusContext","context":"Format","state":"PENDING"},
         {"__typename":"CheckRun","name":"Tests","status":"COMPLETED","conclusion":"NEW"}
     ]});
@@ -1001,6 +1003,25 @@ fn a_second_look_checks_the_same_head_and_uses_the_names_from_github() {
     assert_eq!(rows["rows"][0]["pulls"][0]["status"]["verdict"], "blocked");
     assert!(!rows.to_string().contains("Build"));
     assert!(!rows["rows"][0]["pulls"].to_string().contains("agent-a"));
+    let path = format!("repos/{REPO}/actions/jobs/42/logs");
+    let log = json!({"check_log":{"id":id,"job":"42"}});
+    assert!(says().contains("job 42"));
+    s.call(&s.reader_key(), &log).refused(404);
+    s.window(&json!({"check_log":{"id":id,"job":"41"}}))
+        .refused(404);
+    assert!(
+        !gh.calls()
+            .iter()
+            .any(|call| call.address().ends_with("/logs"))
+    );
+    let body = format!("not shown\n{}\nlast line\n", "line\n".repeat(198));
+    gh.prints(&path, 0, &answer(200, &[], &body));
+    let read = s.call(&s.crew_key(), &log).ok();
+    let text = read.as_str().unwrap();
+    assert!(text.contains(nonlinear_wire::OUTSIDE));
+    assert!(text.contains("> last line"));
+    assert!(!text.contains("not shown"));
+    assert!(!s.lines.all().join(" ").contains("last line"));
 }
 
 #[test]

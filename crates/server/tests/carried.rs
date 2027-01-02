@@ -70,7 +70,9 @@ fn seen_by(op: &Op) -> fn() {
         | Op::SignOff
         | Op::Heard { .. }
         | Op::LeftOut { .. } => who_and_where,
-        Op::Repo { .. } | Op::ToMerge { .. } | Op::Started { .. } => what_is_linked_to_github,
+        Op::Repo { .. } | Op::CheckLog { .. } | Op::ToMerge { .. } | Op::Started { .. } => {
+            what_is_linked_to_github
+        }
         Op::RunsOn => which_account_and_which_hooks,
         Op::AskPause { .. } | Op::Next { .. } => what_is_next,
         Op::List(_)
@@ -4631,6 +4633,15 @@ async fn what_is_linked_to_github() {
     .await;
     assert!(work.repos.is_empty());
     let id = create(&s, plain("An issue")).await;
+    refused(
+        &s,
+        &window,
+        Op::CheckLog {
+            id: id.clone(),
+            job: "1".into(),
+        },
+    )
+    .await;
     let page: nonlinear_wire::ReviewPage = ask(&s, &window, Op::Reviews { id: id.clone() }).await;
     assert_eq!(page.required, 0);
     refused(

@@ -106,6 +106,9 @@ pub struct PullView {
     /// Where it is on GitHub. Nonlinear makes this from the repository and the number, and
     /// takes no address from outside.
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub linked: Option<Vec<String>>,
 }
 
 impl PullView {
@@ -198,6 +201,8 @@ pub struct PullStatus {
     pub passed: u32,
     pub running: u32,
     pub failed: u32,
+    pub open_conversations: u32,
+    pub conversations_complete: bool,
     pub checks_complete: bool,
     pub total: u32,
     pub looked_at: Ms,
@@ -221,6 +226,9 @@ pub struct PullDetails {
     pub checks: Vec<PullCheck>,
     pub threads: Vec<PullThread>,
     pub requested_by: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub comments: Option<u32>,
     pub other_comments: Option<u32>,
     pub last_comment_at: Option<Ms>,
 }
@@ -231,6 +239,9 @@ pub struct PullCheck {
     pub name: String,
     pub result: CheckResult,
     pub duration: Option<Ms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub job: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -323,7 +334,10 @@ impl PullStatus {
                 .checks
                 .iter()
                 .filter(|check| check.result == CheckResult::Failed)
-                .map(|check| check.name.as_str())
+                .map(|check| match &check.job {
+                    Some((job, _)) => format!("{} (job {job})", check.name),
+                    None => check.name.clone(),
+                })
                 .collect();
             if !failed.is_empty() {
                 text.push_str(&format!(
@@ -571,6 +585,9 @@ pub struct ReviewThread {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ReviewPost {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub anchor: Option<String>,
     pub id: String,
     pub author: Option<String>,
     pub bot: bool,

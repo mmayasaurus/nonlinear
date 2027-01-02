@@ -73,6 +73,7 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
                 | Command::Mcp
                 | Command::Start { .. }
                 | Command::Pr { .. }
+                | Command::CheckLog { .. }
                 | Command::Merge { .. }
         )
     {
@@ -197,6 +198,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         }
         | Command::Projects { .. }
         | Command::Mine
+        | Command::CheckLog { .. }
         | Command::View { .. }
         | Command::Rooms
         | Command::Comments { .. }
@@ -1235,6 +1237,9 @@ impl Ready {
                 }
                 show.list(&issues)
             }),
+            Command::CheckLog { id, job } => self.look(
+                command, Op::CheckLog { id: id.clone(), job: job.clone() }, |_, text: String| text,
+            ),
             Command::View { id } => {
                 let op = Op::View { id: id.clone() };
                 let mut seen = 0;

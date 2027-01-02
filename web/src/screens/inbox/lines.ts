@@ -11,7 +11,7 @@ export type NewsLine = (InboxLine & { circle?: undefined }) | CircleLine
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. The
     core gives none of those either. `other`: a later version of Nonlinear wrote it, and nobody
     here can say what it is about. */
-const mayNeedALook: readonly NewsLine['kind'][] = ['activity', 'in_view', 'automation', 'vote_ended', 'opinions_ended', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other', 'page_note']
+const mayNeedALook: readonly NewsLine['kind'][] = ['pull_comments', 'pull_failed', 'activity', 'in_view', 'automation', 'vote_ended', 'opinions_ended', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other', 'page_note']
 const wentWell: readonly NewsLine['kind'][] = ['finished', 'pull_merged']
 
 
@@ -50,6 +50,8 @@ function activity({ kind, by, pull, count, checked, circle, page_suggested: page
     case 'triage': return count === 1 ? 'A new issue arrived in Triage' : `${String(count)} new issues arrived in Triage`
     case 'went_in_circles': return circle ? `Went back and forth ${circle.rounds === 1 ? 'once' : `${String(circle.rounds)} times`}` : happenedInWords({ what: kind, by })
     case 'finished': return checked ? `${who} checked it, and it passed` : happenedInWords({ what: kind, by })
+    case 'pull_comments': return pull === null ? happenedInWords({ what: kind, by }) : `New comments on pull request ${String(pull)}`
+    case 'pull_failed': return pull === null ? happenedInWords({ what: kind, by }) : `A check failed on pull request ${String(pull)}`
     case 'pull_merged': return pull === null ? happenedInWords({ what: kind, by }) : `Pull request ${String(pull)} was merged`
     case 'page_suggested': return `${who} suggested ${page?.waiting === 1 ? '1 change' : `${String(page?.waiting ?? count)} changes`}`
     case 'other': return 'This version of Nonlinear doesn’t recognize this activity.'

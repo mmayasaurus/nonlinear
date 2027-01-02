@@ -191,6 +191,8 @@ export function LiveNewIssue({ close }: ScreenProps) {
     its.change(next, preview ? saved : had)
   }
   const teamRows = useRows({ team: draft.team })
+  const parents = draft.github?.parents
+  const githubParents = useLook(parents?.length ? { window: { rows: { these: parents } } } : undefined, { issues: parents ?? [] })
   const teamView = basics.teams.find(({ prefix }) => prefix === draft.team)
   const types = useMemo(() => typesOf(teamView ? [teamView] : [], [...teamRows, { type: draft.kind ?? null }]), [teamView, teamRows, draft.kind])
   const areas = useMemo(
@@ -316,6 +318,7 @@ export function LiveNewIssue({ close }: ScreenProps) {
       templates={templates}
       onTemplate={apply}
       draft={draft}
+      githubParents={githubParents?.answer?.rows}
       onChange={change}
       basics={basics}
       kept={stateOf(Object.values(states))}
