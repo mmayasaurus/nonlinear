@@ -81,7 +81,18 @@ export function putOnto({ field, from, to }: Change, now: JsonValue): JsonValue 
     const changed = new Set([...before, ...after].map(({ project }) => project).filter((project) =>
       !same(before.find((one) => one.project === project), after.find((one) => one.project === project)),
     ))
-    const rules = [...list(now).filter((one) => !changed.has(one.project)), ...after.filter((one) => changed.has(one.project))]
+    const current = list(now)
+    const edits = after.filter((one) => changed.has(one.project)).map((rule) => {
+      const old = before.find((one) => one.project === rule.project) ?? before.find((one) => one.project === null)
+      const here = current.find((one) => one.project === rule.project)
+      if (!old || !here) return rule
+      // A reorder replaces the list as a whole. Keep independent choices from the other window.
+      return {
+        ...here,
+        ...Object.fromEntries(Object.entries(rule).filter(([key, value]) => !same(old[key as keyof typeof old], value))),
+      }
+    })
+    const rules = [...current.filter((one) => !changed.has(one.project)), ...edits]
     return rules.length ? { rules } : null
   }
   const isTable = (one: JsonValue): one is { [key in string]: JsonValue } => typeof one === 'object' && one !== null && !Array.isArray(one)

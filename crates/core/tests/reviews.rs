@@ -75,11 +75,18 @@ fn changing_project_or_filing_again_keeps_the_stricter_review() {
             &id,
             &ReviewAction::Bypass {
                 revision: page.revision,
-                target,
+                target: target.clone(),
             },
         )
         .unwrap();
-    assert_eq!(b.store.reviews(&a.ctx(), &id).unwrap().required, 0);
+    let next = ReviewTarget {
+        commit: "b".repeat(40),
+        ..target
+    };
+    b.store.review(&a.ctx(), &id, &ask(&next)).unwrap();
+    let page = b.store.reviews(&a.ctx(), &id).unwrap();
+    assert_eq!(page.required, 2);
+    assert_eq!(page.state, nonlinear_wire::ReviewState::Reading);
 }
 
 #[test]
@@ -136,6 +143,21 @@ fn an_important_one_needs_something_to_check() {
             "{header}"
         );
     }
+    for marker in ['+', ' ', '-'] {
+        let request = ReviewAction::Request {
+            target: target.clone(),
+            patch: format!(
+                "diff --git a/config.txt b/config.txt\n--- a/config.txt\n+++ b/config.txt\n@@ -1 +1 @@\n{marker}-----BEGIN PRIVATE KEY-----\n{marker}example\n{marker}-----END PRIVATE KEY-----"
+            ),
+        };
+        assert!(
+            matches!(
+                b.store.review(&a.ctx(), &id, &request),
+                Err(CoreError::Invalid(_))
+            ),
+            "{marker}"
+        );
+    }
     let request = ReviewAction::Request {
         target: target.clone(),
         patch: "+++ \"b/caf\\303\\251/file name\"\t\n@@ -1 +1 @@\n-old\n+new".into(),
@@ -169,6 +191,15 @@ fn findings_go_back_to_the_same_conversation() {
     change_it(&b,What::Team("TST".into()),Field::Reviewers,
         json!({"rules":[{"project":null,"on":true,"count":1,"take_next":true,"order":[{"agent":a.id},{"agent":other.id}]}]}),
         json!({"rules":[{"project":null,"on":true,"count":1,"take_next":true,"order":[{"model":{"place":place,"name":"model-a"}},{"agent":other.id}]}]})).unwrap();
+    let rule = nonlinear_wire::HouseRule {
+        id: 0,
+        words: "Check for empty lines".into(),
+        on: true,
+        is_for: vec![nonlinear_wire::RuleFor::Model("Model-A".into())],
+    };
+    b.store
+        .save_house_rule(&nonlinear_core::testing::owner_ctx(), None, &rule, false)
+        .unwrap();
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
     let (_, interrupted, _) = b.store.review_message(&id).unwrap().unwrap();
     b.store.chat_take(interrupted).unwrap().unwrap();
@@ -182,6 +213,11 @@ fn findings_go_back_to_the_same_conversation() {
     let page = b.store.reviews(&a.ctx(), &id).unwrap();
     let (chat, said, chosen) = b.store.review_message(&id).unwrap().unwrap();
     assert_eq!(chosen, place);
+    assert!(
+        b.store.chat(chat, None).unwrap().said[0]
+            .words
+            .contains(&rule.words)
+    );
     assert!(b.store.review_message(&id).unwrap().is_none());
     let answer = b.store.chat_take(said).unwrap().unwrap();
     let text = serde_json::to_string(&findings(page.revision)).unwrap();
@@ -201,6 +237,14 @@ fn findings_go_back_to_the_same_conversation() {
     b.store.review(&a.ctx(), &id, &answer).unwrap();
     let (again, question, _) = b.store.review_message(&id).unwrap().unwrap();
     assert_eq!(again, chat);
+    assert!(
+        b.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .iter()
+            .any(|m| m.id == question && m.words.contains(&rule.words))
+    );
     let reply = b.store.chat_take(question).unwrap().unwrap();
     let revision = b.store.reviews(&a.ctx(), &id).unwrap().revision;
     let verdict =
@@ -653,4 +697,44 @@ fn a_paid_reviewer_stops_at_its_keys_limit() {
     store.review_answer(&id, chat, question).unwrap();
     assert_eq!(store.company_key(key).unwrap().row.held, 0);
     assert!(store.reviews(&other.ctx(), &id).unwrap().task.is_some());
+}
+
+#[test]
+fn a_replacement_cannot_settle_an_unchecked_finding() {
+    use nonlinear_wire::ReviewState;
+    let (b, id, a, other, target) = example(1);
+    let place = nonlinear_wire::ChatPlace::Key { id: test_key(&b) };
+    let rules = |last| json!({"rules":[{"project":null,"on":true,"count":1,"take_next":true,"order":[{"agent":other.id},last]}]});
+    change_it(&b,What::Team("TST".into()),Field::Reviewers,
+        json!({"rules":[{"project":null,"on":true,"count":1,"take_next":true,"order":[{"agent":a.id},{"agent":other.id}]}]}),
+        rules(json!({"model":{"place":place,"name":"model-a"}}))).unwrap();
+    let page = || b.store.reviews(&a.ctx(), &id).unwrap();
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    b.store
+        .review(&other.ctx(), &id, &findings(page().revision))
+        .unwrap();
+    b.store
+        .review(
+            &a.ctx(),
+            &id,
+            &ReviewAction::Answer {
+                revision: page().revision,
+                target: target.clone(),
+                each: vec!["Keep it".into()],
+                patch: String::new(),
+                difference: String::new(),
+            },
+        )
+        .unwrap();
+    b.store.sign_off(&other.ctx()).unwrap();
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    let (chat, said, _) = b.store.review_message(&id).unwrap().unwrap();
+    let reply = b.store.chat_take(said).unwrap().unwrap();
+    let text = json!({"hand_in":{"revision":page().revision,"findings":[]}});
+    b.store.chat_add(&[(reply, text.to_string())]).unwrap();
+    b.store
+        .chat_said(reply, nonlinear_core::SaidState::Whole)
+        .unwrap();
+    b.store.review_answer(&id, chat, said).unwrap();
+    assert_eq!(page().state, ReviewState::Open);
 }

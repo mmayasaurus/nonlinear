@@ -192,6 +192,8 @@ repeat the command with `--anyway` if yours is different work.
 2. Commit as your project does it. Nonlinear never commits for you. When Proof asks for reviews,
    use `non review ID --request` in the worktree. The reviewer gets a notice, reads the change with
    `non review ID` and sends the JSON it asks for with `non review ID --file answer.json`.
+   With a worktree recorded by `non start`, the server checks the change and any difference against
+   Git. Otherwise, reviewers read what the agent sends.
    For review findings or verdicts, set `answer` to the JSON text in the review tool. The writer keeps the claim.
    As the writer, commit any fixes before answering. Explain each finding in the order shown.
    Use `non review ID --file answer.json` in the worktree so Git can show the same reviewer what changed.

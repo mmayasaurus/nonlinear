@@ -26,11 +26,8 @@ pub(crate) fn request(
     });
     let patch = git.review_patch(&repo.default_branch, &target.commit, false)?;
     if let Some(old) = previous
-        && let Ok(mut difference) = git.review_patch(&old.commit, &target.commit, true)
+        && let Ok(difference) = git.review_patch(&old.commit, &target.commit, true)
     {
-        if difference.is_empty() {
-            difference = format!("No files changed since the reviewed commit {}.", old.commit);
-        }
         return Ok(ReviewAction::Since {
             revision: page.revision,
             target,

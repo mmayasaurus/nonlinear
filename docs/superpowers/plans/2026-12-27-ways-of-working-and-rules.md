@@ -534,6 +534,10 @@ Op::StillOpen { review: i64, each: Vec<(i64, OldOne)> }                         
 
 A finding can suggest a test, never a command. Check the exact test name against the names the owner's own test command knows in this project, even for a reviewer who only reads. For a match, pass the name as one literal argument to that command in the same worktree with the same limits as Task 50. An unknown name or a name containing a command runs nothing. Say why in the finding.
 
+Count each agent or account once and each explicitly chosen model by its account and name, so two models on one account count separately but an agent and a model on that account count as one.
+
+The server checks patches and differences against Git in the worktree recorded by `non start`. Open point: when the claim has no confirmed worktree, only the writer’s `non` can read Git and the server relies on the supplied text.
+
 Record the commit that passed. Check it again before pushing and at `OpenPull`, including on retries. Push by commit, never by a moving branch name. If the tip changed, send only the difference from the last reviewed commit to a reviewer and repeat the check after every fix or conflict resolution. "Open anyway" covers only the changed commit the owner saw. Its notice on the pull request is required even when the public summary is off.
 
 If the change won't fit in one review, group related files by folder and by what calls what. Give the same reviewer all the parts and report "Read in 3 parts" with the actual count. Before an agent starts a pull request over 2,500 lines or 100 files, suggest once that it check whether the work belongs in two pull requests. Work continues. In Reviews each limit can be any number or "Never".

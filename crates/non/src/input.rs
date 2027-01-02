@@ -324,7 +324,7 @@ fn read(from: impl Read, non: &str) -> Result<String, String> {
 
 /// All bytes, or nothing if it is more than fits into a call. `place` is what a sentence
 /// calls where they come from.
-fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
     let mut all = Vec::new();
     // One more than fits, to know whether there is more.
     from.take(MAX_CALL as u64 + 1)

@@ -170,3 +170,68 @@ pub struct ReviewPage {
     /// Only for the agent whose turn it is.
     pub task: Option<String>,
 }
+
+/// Both ends ask Git exactly the same question. A fresh review starts at
+/// the merge base. A returning reviewer sees only the two named commits.
+pub fn review_patch(
+    base: &str,
+    commit: &str,
+    previous: bool,
+    mut read: impl FnMut(&[&str]) -> Result<Vec<u8>, &'static str>,
+) -> Result<String, &'static str> {
+    if crate::object_id(commit.as_bytes()).is_none()
+        || (previous && crate::object_id(base.as_bytes()).is_none())
+    {
+        return Err("Git couldn’t identify the commits. Check the branch and try again.");
+    }
+    let range = if previous {
+        format!("{base}..{commit}")
+    } else {
+        let remote = format!("refs/remotes/origin/{base}");
+        let names = read(&["for-each-ref", "--format=%(refname)", &remote])?;
+        let from = if names
+            .split(|b| *b == b'\n')
+            .any(|name| name == remote.as_bytes())
+        {
+            remote
+        } else {
+            format!("refs/heads/{base}")
+        };
+        format!("{from}...{commit}")
+    };
+    let bytes = read(&[
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
+        "--ignore-submodules=none",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+        &range,
+        "--",
+    ])?;
+    if previous && bytes.is_empty() {
+        return Ok(format!(
+            "No files changed since the reviewed commit {base}."
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|_| {
+        "Git found text that isn’t valid UTF-8. Check the changed files before requesting a review."
+    })?;
+    // Git also calls a text file binary when its attributes turn diff off.
+    if !text.contains("Binary files ") {
+        return Ok(text);
+    }
+    let mut shown = String::new();
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("Binary files ") && line.trim_end().ends_with(" differ") {
+            shown.push_str(line.trim_end());
+            shown.push_str(". The change can’t be shown.\n");
+        } else {
+            shown.push_str(line);
+        }
+    }
+    Ok(shown)
+}

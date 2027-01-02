@@ -1,6 +1,10 @@
 //! Reviews that precede a pull request. The writer keeps the claim. Only the
 //! assigned shift sees the change, and only that shift can answer its brief.
 //! Each new patch is kept once, on the issue event that introduced it.
+mod patch;
+pub use patch::ReviewSource;
+use patch::{check_patch, checked};
+
 use crate::issues::{Found, find_issue, issue_name};
 use crate::store::SYSTEM;
 use crate::{Actor, CoreError, Ctx, Ms, Store, Tx};
@@ -54,10 +58,29 @@ struct Identity {
 }
 
 impl Identity {
+    fn model(place: crate::ChatPlace, name: &str) -> Self {
+        let account = match place {
+            crate::ChatPlace::Account { program, account } => {
+                Some(crate::accounts::key(nonlinear_wire::WhichAccount {
+                    program,
+                    id: account,
+                }))
+            }
+            _ => None,
+        };
+        Self {
+            crew: None,
+            account,
+            model: Some(name.to_owned()),
+        }
+    }
+
     fn overlaps(&self, other: &Self) -> bool {
+        if self.model.is_some() && other.model.is_some() {
+            return self.account == other.account && self.model == other.model;
+        }
         self.crew.is_some() && self.crew == other.crew
             || self.account.is_some() && self.account == other.account
-            || self.model.is_some() && self.model == other.model
     }
 }
 
@@ -179,96 +202,6 @@ fn check_text(text: &str) -> Result<(), CoreError> {
         return Err(CoreError::Invalid(
             "This review may contain a key. Remove it before asking again.".into(),
         ));
-    }
-    Ok(())
-}
-
-// Git quotes a path as a C string, with octal escapes for individual
-// bytes. An unquoted name with spaces can have a tab after it.
-fn git_name(raw: &str) -> Option<String> {
-    let raw = raw.strip_suffix('\t').unwrap_or(raw);
-    let Some(inner) = raw.strip_prefix('"') else {
-        return Some(raw.to_owned());
-    };
-    let mut bytes = inner.strip_suffix('"')?.bytes();
-    let mut name = Vec::new();
-    while let Some(byte) = bytes.next() {
-        if byte != b'\\' {
-            if byte == b'"' {
-                return None;
-            }
-            name.push(byte);
-            continue;
-        }
-        name.push(match bytes.next()? {
-            c @ (b'"' | b'\\') => c,
-            b't' => b'\t',
-            b'n' => b'\n',
-            b'r' => b'\r',
-            b'a' => 7,
-            b'b' => 8,
-            b'v' => 11,
-            b'f' => 12,
-            c @ b'0'..=b'3' => {
-                let digit = |b: u8| b.checked_sub(b'0').filter(|d| *d < 8);
-                (c - b'0') * 64 + digit(bytes.next()?)? * 8 + digit(bytes.next()?)?
-            }
-            _ => return None,
-        });
-    }
-    Some(String::from_utf8_lossy(&name).into_owned())
-}
-
-fn check_patch(text: &str) -> Result<(), CoreError> {
-    check_text(text)?;
-    let inspect = |raw: &str| {
-        if git_name(raw).is_none_or(|name| crate::code::holds_passwords(&name, &[])) {
-            return Err(CoreError::Invalid(
-                "A changed file may contain passwords. Keep it out of the review and ask again."
-                    .into(),
-            ));
-        }
-        Ok(())
-    };
-    let mut hunk = false;
-    for line in text.lines() {
-        if let Some(pair) = line.strip_prefix("diff --git ") {
-            hunk = false;
-            // Spaces alone don't delimit Git names. Consider every possible
-            // split, including changes with no ---/+++ (e.g. binary files).
-            let mut found = false;
-            for (at, _) in pair.match_indices(' ') {
-                let (old, new) = (&pair[..at], &pair[at + 1..]);
-                if (new.starts_with("b/") || new.starts_with("\"b/"))
-                    && git_name(old).is_some()
-                    && git_name(new).is_some()
-                {
-                    inspect(old)?;
-                    inspect(new)?;
-                    found = true;
-                }
-            }
-            if !found {
-                return Err(CoreError::Invalid(
-                    "Git’s file names couldn’t be read. Check the change and ask again.".into(),
-                ));
-            }
-        } else if line.starts_with("@@ ") {
-            hunk = true;
-        } else if !hunk
-            && let Some(raw) = [
-                "--- ",
-                "+++ ",
-                "rename from ",
-                "rename to ",
-                "copy from ",
-                "copy to ",
-            ]
-            .iter()
-            .find_map(|prefix| line.strip_prefix(prefix))
-        {
-            inspect(raw)?;
-        }
     }
     Ok(())
 }
@@ -423,20 +356,7 @@ fn assign(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> 
                 (None, Some(crate::accounts::key(*account)), known.label)
             }
             Reviewer::Model { place, name } => {
-                let account = match place {
-                    crate::ChatPlace::Account { program, account } => {
-                        Some(crate::accounts::key(nonlinear_wire::WhichAccount {
-                            program: *program,
-                            id: *account,
-                        }))
-                    }
-                    _ => None,
-                };
-                let who = Identity {
-                    crew: None,
-                    account,
-                    model: Some(name.clone()),
-                };
+                let who = Identity::model(*place, name);
                 if record.counted(&who) {
                     continue;
                 }
@@ -592,7 +512,10 @@ fn task(conn: &Connection, ctx: &Ctx, issue: &Found, record: &Record) -> Result<
         .query_map([issue.id], |r| r.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?
         .join("\n");
-    let who = crate::house_rules::WhoGets::on_issue(conn, ctx, issue.team, project)?;
+    let mut who = crate::house_rules::WhoGets::on_issue(conn, ctx, issue.team, project)?;
+    if let Some(model) = &record.model {
+        who.reviewing_with(conn, model)?;
+    }
     let rules = crate::house_rules::in_the_brief(conn, &who)?.join("\n");
     let brief = format!(
         "Issue\n{}\nDone means\n{}",
@@ -634,59 +557,6 @@ fn task(conn: &Connection, ctx: &Ctx, issue: &Found, record: &Record) -> Result<
 }
 
 // A location must name a line actually shown on the new side of a hunk.
-fn shown(change: &str, place: &str) -> bool {
-    let Some((path, n)) = place.rsplit_once(':') else {
-        return false;
-    };
-    let Ok(n) = n.parse::<usize>() else {
-        return false;
-    };
-    let mut file = false;
-    let mut line = None;
-    for text in change.lines() {
-        if text.starts_with("diff --git ") {
-            file = false;
-            line = None;
-        } else if line.is_none()
-            && let Some(name) = text.strip_prefix("+++ ").and_then(git_name)
-        {
-            file = name.strip_prefix("b/") == Some(path);
-        } else if file && text.starts_with("@@ ") {
-            line = text
-                .split_whitespace()
-                .nth(2)
-                .and_then(|s| s.strip_prefix('+'))
-                .and_then(|s| s.split(',').next()?.parse::<usize>().ok());
-        } else if let Some(at) = line
-            && text.starts_with(['+', ' '])
-        {
-            if at == n && n != 0 {
-                return true;
-            }
-            line = at.checked_add(1);
-        }
-    }
-    false
-}
-
-fn checked(change: &str, findings: &[ReviewFinding]) -> Result<Vec<ReviewFinding>, CoreError> {
-    let mut found = findings.to_vec();
-    for one in &mut found {
-        if one.what.trim().is_empty() || one.why.trim().is_empty() {
-            return Err(CoreError::Invalid(
-                "Say what you found and why it matters.".into(),
-            ));
-        }
-        if one.weight == ReviewWeight::Must
-            && !one.place.as_deref().is_some_and(|p| shown(change, p))
-            && one.example.as_deref().is_none_or(|s| s.trim().is_empty())
-        {
-            one.weight = ReviewWeight::Should;
-        }
-    }
-    Ok(found)
-}
-
 fn save(
     tx: &Tx,
     issue: i64,
@@ -748,9 +618,8 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     let mut was: Record = serde_json::from_value(event.before["record"].clone())?;
     was.told = false;
     was.sent = before.sent.clone();
-    if before.page.state != ReviewState::Bypassed && was.page.state != ReviewState::Bypassed {
-        was.floor = before.floor.clone();
-    }
+    // A later move or merge still counts when undoing a review or a skip.
+    was.floor = before.floor.clone();
     if was.model.is_some() && matches!(was.page.state, ReviewState::Reading | ReviewState::Checking)
     {
         pause_model(&mut was);
@@ -878,7 +747,7 @@ impl Store {
         id: &str,
         change: &ReviewAction,
     ) -> Result<Vec<i64>, CoreError> {
-        self.write(ctx, "review", &(id, change), |tx| apply(tx, id, change))
+        self.review_with(ctx, id, change, |_, _, _, _| Err(invalid()))
     }
 }
 
@@ -913,8 +782,10 @@ fn retry(tx: &Tx, issue: &Found, record: &mut Record) -> Result<bool, CoreError>
             .iter()
             .position(|who| match who {
                 Reviewer::Agent(id) => Some(*id) == was.crew,
-                Reviewer::Account(a) => Some(crate::accounts::key(*a)) == was.account,
-                Reviewer::Model { name, .. } => Some(name) == was.model.as_ref(),
+                Reviewer::Account(a) => {
+                    was.model.is_none() && Some(crate::accounts::key(*a)) == was.account
+                }
+                Reviewer::Model { place, name } => Identity::model(*place, name) == was,
             })
             .unwrap_or(0);
     }
@@ -1053,52 +924,8 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
             {
                 return Err(invalid());
             }
-            let last = record.page.rounds.last_mut().ok_or_else(invalid)?;
-            if last.target.repo != target.repo || last.target.branch != target.branch {
-                return Err(invalid());
-            }
-            if each.len() != last.findings.len()
-                || each.iter().any(|answer| answer.trim().is_empty())
-            {
-                return Err(CoreError::Invalid(
-                    "Answer every finding in order, even if you disagree.".into(),
-                ));
-            }
-            check_text(&serde_json::to_string(each)?)?;
-            check_patch(patch)?;
-            check_patch(delta)?;
-            if last.target.commit != target.commit {
-                record.page.number = 1;
-                record.next = 0;
-                record.tried = 0;
-                record.page.skipped.clear();
+            if answer(tx, &issue, &mut record, target, each, patch, delta)? {
                 new_patch = Some(patch.as_str());
-            } else if !delta.is_empty() || !patch.is_empty() {
-                return Err(invalid());
-            }
-            last.answers = each.clone();
-            last.checked = Some(target.clone());
-            record.page.target = Some(target.clone());
-            if record
-                .model
-                .as_ref()
-                .is_some_and(|m| record.sent_already(m.place, &m.model))
-            {
-                record.page.state = ReviewState::Open;
-                record.page.skipped.push("This model was already asked to review this commit. Ask another reviewer or skip the remaining reviews.".into());
-                record.recipient = writer(tx.conn, &issue)?;
-            } else if let Some(reader) = &record.reader
-                && !still_reading(tx.conn, tx.now, &issue, &record)?
-            {
-                record.page.state = ReviewState::Open;
-                record
-                    .page
-                    .skipped
-                    .push(format!("{} left before checking the answers.", reader.name));
-                record.recipient = writer(tx.conn, &issue)?;
-            } else {
-                record.page.state = ReviewState::Checking;
-                record.recipient = record.reader.clone();
             }
             difference = Some(delta.as_str());
         }
@@ -1134,8 +961,6 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
             {
                 return Err(invalid());
             }
-            record.floor = None;
-            record.rule = configured(tx.conn, issue.id)?;
             record.page.state = ReviewState::Bypassed;
             record.recipient = writer(tx.conn, &issue)?;
             record.message = None;
@@ -1214,6 +1039,65 @@ fn hand_in(
     Ok(())
 }
 
+/// Send each answer back to the original reader. A new commit needs
+/// fresh reviews even when only one finding led to the change.
+fn answer(
+    tx: &Tx,
+    issue: &Found,
+    record: &mut Record,
+    target: &ReviewTarget,
+    each: &[String],
+    patch: &str,
+    delta: &str,
+) -> Result<bool, CoreError> {
+    let last = record.page.rounds.last_mut().ok_or_else(invalid)?;
+    if last.target.repo != target.repo || last.target.branch != target.branch {
+        return Err(invalid());
+    }
+    if each.len() != last.findings.len() || each.iter().any(|answer| answer.trim().is_empty()) {
+        return Err(CoreError::Invalid(
+            "Answer every finding in order, even if you disagree.".into(),
+        ));
+    }
+    check_text(&serde_json::to_string(each)?)?;
+    check_patch(patch)?;
+    check_patch(delta)?;
+    let changed = last.target.commit != target.commit;
+    if changed {
+        record.page.number = 1;
+        record.next = 0;
+        record.tried = 0;
+        record.page.skipped.clear();
+    } else if !delta.is_empty() || !patch.is_empty() {
+        return Err(invalid());
+    }
+    last.answers = each.to_vec();
+    last.checked = Some(target.clone());
+    record.page.target = Some(target.clone());
+    if record
+        .model
+        .as_ref()
+        .is_some_and(|m| record.sent_already(m.place, &m.model))
+    {
+        record.page.state = ReviewState::Open;
+        record.page.skipped.push("This model was already asked to review this commit. Ask another reviewer or skip the remaining reviews.".into());
+        record.recipient = writer(tx.conn, issue)?;
+    } else if let Some(reader) = &record.reader
+        && !still_reading(tx.conn, tx.now, issue, record)?
+    {
+        record.page.state = ReviewState::Open;
+        record
+            .page
+            .skipped
+            .push(format!("{} left before checking the answers.", reader.name));
+        record.recipient = writer(tx.conn, issue)?;
+    } else {
+        record.page.state = ReviewState::Checking;
+        record.recipient = record.reader.clone();
+    }
+    Ok(changed)
+}
+
 fn judge(
     tx: &Tx,
     issue: &Found,
@@ -1263,6 +1147,15 @@ fn unavailable(tx: &Tx, issue: &Found, record: &mut Record, why: &str) -> Result
 // In the same transaction as Trash. Restoring the item cannot restart a
 // conversation, even if its answer arrives after it comes back.
 pub(crate) fn removing(tx: &Tx, kind: crate::TrashKind, id: i64) -> Result<(), CoreError> {
+    // Upgrade tests move issues to Trash before reviews existed.
+    #[cfg(test)]
+    if !tx.conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('issues') WHERE name='commit_reviews')",
+        [],
+        |row| row.get::<_, bool>(0),
+    )? {
+        return Ok(());
+    }
     use crate::TrashKind;
     let column = match kind {
         TrashKind::Issue => "id",
@@ -1354,13 +1247,13 @@ fn advance(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError>
     }
     record.recipient = writer(tx.conn, issue)?;
     let unresolved = record.page.rounds[record.first..].iter().any(|round| {
-        round
-            .findings
-            .iter()
-            .zip(&round.verdicts)
-            .any(|(finding, verdict)| {
-                finding.weight == ReviewWeight::Must && *verdict == ReviewVerdict::StillThere
-            })
+        round.findings.iter().enumerate().any(|(i, finding)| {
+            finding.weight == ReviewWeight::Must
+                && matches!(
+                    round.verdicts.get(i),
+                    None | Some(ReviewVerdict::StillThere)
+                )
+        })
     });
     record.page.state = if unresolved {
         ReviewState::Open
@@ -1600,4 +1493,30 @@ impl Store {
             Ok(())
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn two_models_on_one_account_count_separately_but_an_agent_on_it_does_not() {
+    let agent = Identity {
+        crew: Some(1),
+        account: Some("account".into()),
+        model: None,
+    };
+    let first = Identity {
+        crew: None,
+        account: agent.account.clone(),
+        model: Some("model-a".into()),
+    };
+    let second = Identity {
+        model: Some("model-b".into()),
+        ..first.clone()
+    };
+    assert!(!first.overlaps(&second));
+    assert!(first.overlaps(&first));
+    assert!(agent.overlaps(&first) && second.overlaps(&agent));
+    assert!(!first.overlaps(&Identity {
+        account: Some("other".into()),
+        ..first.clone()
+    }));
 }

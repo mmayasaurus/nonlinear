@@ -63,49 +63,34 @@ impl Git {
     /// conversion program, or fetch missing objects from a partial clone.
     pub fn review_patch(&self, base: &str, commit: &str, previous: bool) -> Result<String, Failed> {
         self.check_origin(false)?;
-        let range = if previous {
-            if object_id(base.as_bytes()).is_none() {
-                return Err(Failed::new(CHANGED));
+        nonlinear_wire::review_patch(base, commit, previous, |args| {
+            const FAILED: &str = "Git couldn’t read the change. Check the base branch and both commits in this worktree.";
+            // As in the server, deny every transport even on Git before 2.45.
+            let mut child = command(&self.top)
+                .env("GIT_NO_LAZY_FETCH", "1")
+                .env("GIT_ALLOW_PROTOCOL", "none")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_SYSTEM", "/dev/null")
+                .env("LC_ALL", "C")
+                .args(["--no-replace-objects", "-c", "core.hooksPath=/dev/null"])
+                .args(args)
+                .stdout(Stdio::piped())
+                .spawn().map_err(|_| FAILED)?;
+            let read = child.stdout.take().ok_or(FAILED).and_then(|out| {
+                crate::input::all_of(out, "Git’s answer").map_err(|_| FAILED)?
+                    .ok_or("This change is too large for one review. Split it into smaller changes and try again.")
+            });
+            if read.is_err() {
+                // The reader stopped before EOF. Git may still be writing.
+                let _ = child.kill();
             }
-            format!("{base}..{commit}")
-        } else {
-            let remote = format!("refs/remotes/origin/{base}");
-            let base = if self.has(&remote)? {
-                remote
-            } else {
-                format!("refs/heads/{base}")
-            };
-            format!("{base}...{commit}")
-        };
-        if object_id(commit.as_bytes()).is_none() {
-            return Err(Failed::new(CHANGED));
-        }
-        let diff = run(
-            &self.top,
-            &[
-                "--no-lazy-fetch",
-                "-c",
-                "core.quotePath=false",
-                "diff",
-                "--no-ext-diff",
-                "--no-textconv",
-                "--no-color",
-                "--src-prefix=a/",
-                "--dst-prefix=b/",
-                &range,
-                "--",
-            ],
-        )?;
-        if !diff.status.success() {
-            return Err(Failed::new(
-                "Git couldn’t read the change. Check the base branch and both commits in this worktree.",
-            ));
-        }
-        String::from_utf8(diff.stdout).map_err(|_| {
-            Failed::new(
-                "Git found text that isn’t valid UTF-8. Check the changed files before requesting a review.",
-            )
-        })
+            let ended = child.wait().map_err(|_| FAILED)?;
+            let bytes = read?;
+            if !ended.success() {
+                return Err(FAILED);
+            }
+            Ok(bytes)
+        }).map_err(Failed::new)
     }
 
     fn check_origin(&self, pushing: bool) -> Result<(), Failed> {
@@ -270,7 +255,7 @@ fn origin(folder: &Path, pushing: bool) -> Result<String, Failed> {
 }
 
 /// No raw output from Git reaches the terminal. It can contain a private remote URL.
-fn run(folder: &Path, args: &[&str]) -> Result<Output, Failed> {
+fn command(folder: &Path) -> Command {
     let mut git = Command::new("git");
     for name in GH_TAKEN_OUT {
         git.env_remove(name);
@@ -283,14 +268,16 @@ fn run(folder: &Path, args: &[&str]) -> Result<Output, Failed> {
     git.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .args(["-c", "core.fsmonitor=", "-c", "remote.origin.mirror=false"])
-        .args(args)
         .current_dir(folder)
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| {
-            Failed::new(
-                "Git couldn’t run here. Check that Git is installed and this folder still exists.",
-            )
-        })
+        .stderr(Stdio::null());
+    git
+}
+
+fn run(folder: &Path, args: &[&str]) -> Result<Output, Failed> {
+    command(folder).args(args).output().map_err(|_| {
+        Failed::new(
+            "Git couldn’t run here. Check that Git is installed and this folder still exists.",
+        )
+    })
 }

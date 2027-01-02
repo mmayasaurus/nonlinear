@@ -1466,7 +1466,19 @@ impl Asked<'_> {
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
             Op::Reviews { id } => value(store.reviews(ctx, &id)),
-            Op::Review { id, change } => value(store.review(ctx, &id, &change)),
+            Op::Review { id, change } => {
+                value(
+                    store.review_with(ctx, &id, &change, |source, target, patch, delta| {
+                        crate::worktrees::verify_review(
+                            &self.app.settings.watching,
+                            source,
+                            target,
+                            patch,
+                            delta,
+                        )
+                    }),
+                )
+            }
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))
             }
