@@ -74,7 +74,7 @@ fn changes_many_files(store: &Store, answer: i64) {
         usage: TurnUse {
             place: ChatPlace::Account {
                 program: AiProgram::Claude,
-                account: 1,
+                account: Some(1),
             },
             project: None,
             agent: None,
@@ -144,7 +144,7 @@ fn some_chats(place: &Place) {
         .chat_add(&[(answer, "Café and 漢字.".into())])
         .unwrap();
     assert!(refused.is_empty());
-    changes_many_files(store, answer);
+    changes_many_files(&store, answer);
 
     let copy = OldTalk {
         source: BroughtFrom::File,
