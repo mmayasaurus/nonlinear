@@ -146,6 +146,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
+            | OwnerOp::CanvasBack { .. }
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
@@ -299,7 +300,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
-            WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
+            WindowOp::PullReview { .. } | WindowOp::ReviewFile { .. } | WindowOp::SendReview(_) | WindowOp::ReviewQueue { .. } | WindowOp::IssueForPull { .. } | WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
             WindowOp::Fit { .. }
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
@@ -2126,6 +2127,7 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
         reviews: Vec::new(),
         votes: Vec::new(),
@@ -3230,6 +3232,10 @@ async fn a_drawing_in_two_places() {
     let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
     assert_eq!((read.version, read.versions.len()), (3, 3));
     assert!(read.html.contains(">Hi</p>") && !read.html.contains("script"));
+    // For a file it is checked once more, whatever else is asked for.
+    let file = json!({"canvas_html":{"canvas":canvas,"thing":name,"to_save":true,"beside":[saved.thing,1]}});
+    let file: nonlinear_wire::ScreenView = ask(&s, &a, op(file)).await;
+    assert_eq!(file.beside, None);
     let look: Option<nonlinear_wire::ProjectLook> =
         ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
     assert_eq!(look, None);

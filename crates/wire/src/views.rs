@@ -403,6 +403,9 @@ pub struct Notice {
     /// Screen versions the owner changed by hand, for their designer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screens: Vec<i64>,
+    /// What the owner picked on a canvas, by the event, for whoever made one of the ideas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<i64>,
     /// Claim and the change that brought a shared path to its attention.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<(i64, i64)>,

@@ -1435,6 +1435,14 @@ When you build a screen:
   `frames.ts`, from a real frame: only there the styles are worked out, and the page's own policy refuses
   them elsewhere. A screen that is pasted, on the same canvas too, is one of its own: `bring` copies its HTML,
   and its history starts there.
+- **A version is the same screen later, and an alternative is another idea,** which is a screen of its own. A pick
+  (`CanvasPick`) keeps in `kept` what the owner saw: the version, the size, the mode and the styles. Only the
+  owner moves it. Whether the canvas shows something else by now is worked out in `since` in `canvas/pick.rs` and
+  nowhere else, and a pick from before `kept` says that its version is unknown. `tell` there says which agents
+  hear of it. Two of anything side by side is `compare.tsx`. Which part is which comes from the core
+  (`ScreenView::beside`), and what looks different is measured in `differences.ts`. The name and the star of
+  a version stand in the shape (`customData.versions`), so history and undo have them already. Bringing back
+  an earlier canvas (`canvas_back`) never takes away what was added since.
 - **The map of what waits for what** (`web/src/screens/map/`) draws only what is in sight, so what
   a key leads to may not be on the page yet. `goTo` draws it, `reveal` moves the map to it, and
   then it gets the focus. `docs/notes/map-trial.md` says what React Flow and dagre can do and what

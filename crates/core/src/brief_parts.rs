@@ -622,23 +622,36 @@ impl About<'_> {
                     "The owner linked {these} on canvas {id} to this issue."
                 ));
             }
-            let Some(pick) = canvas.picked else {
+            let Some(pick) = &canvas.picked else {
                 continue;
             };
-            let label = format!("Design the owner picked on canvas {id} (#{})", pick.thing);
+            let label = format!(
+                "Design the owner picked on canvas {id} ({})",
+                pick.in_numbers()
+            );
             lines.push(field(&label, &pick.name, canvas.outside));
+            lines.extend(canvas.moved_on());
+            lines.extend(canvas.picked_as());
+            let version = pick.kept.as_ref().and_then(|kept| kept.version);
             let is_html: bool = self.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
                      AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
                 params![id, pick.thing],
                 |r| r.get(0),
             )?;
-            if is_html {
+            // A drawing that became a screen since has HTML, but not that of what was picked.
+            if version.is_some() || (is_html && pick.kept.is_none()) {
+                let version = version.map_or_else(String::new, |v| format!(" --version {v}"));
                 lines.push(format!(
-                    "To read its HTML: non canvas html {id} '#{}' --to FILE. The colors and fonts \
-                     it uses: non canvas look {id}",
+                    "Save the design’s HTML with non canvas html {id} '#{}'{version} --to FILE.",
                     pick.thing
                 ));
+                // With `kept`, the styles are those of the pick. Today's would be others.
+                if pick.kept.is_none() {
+                    lines.push(format!(
+                        "For the project’s current colors and fonts, run non canvas look {id}."
+                    ));
+                }
             }
             if !pick.why.is_empty() {
                 lines.push(field("Why", &pick.why, canvas.outside));
