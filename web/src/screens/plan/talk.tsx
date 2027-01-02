@@ -17,7 +17,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import {
-  AfterMessage, Fine, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useChatTools, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
+  AfterMessage, ContextUsed, Fine, useHandoff, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useChatTools, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
   type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
@@ -115,11 +115,16 @@ function One(props: TalkProps | Panel) {
     const line = field()
     return line && isShown(line) ? line : toTalk()
   }
+  const drop = useThrowAway(writing)
+  const handoff = useHandoff({ page, does, saving, writing, drop, off: off ?? props.chat.sendOff, box, reveal: tools.reveal, returnTo: toLine })
+  const menu = <>
+    {tools.menu}
+    {does.onRefresh && <MenuItem off={handoff.off} onAction={handoff.now}>Refresh context…</MenuItem>}
+  </>
   const issue = writing.drafts[ABOUT]?.text ?? null
   const other = useWish(aModel, model, String(chat.id), saving.model, does.onOtherModel)
   /** Another model that the server doesn't have yet. */
   const chosen = other.open
-  const drop = useThrowAway(writing)
   const tuner = useTuner({ page, writing, drop, saving: saving.tune, onTune: does.onTune })
   const paid = paidSays(model, about, page.tuning)
   /** What was typed for a question that is over, or for a setting that this model doesn't have. */
@@ -187,7 +192,7 @@ function One(props: TalkProps | Panel) {
         <span className="lead-panes">
           {place.is === 'plan' ? (
             <>
-              <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>{tools.menu}</Menu>
+              <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>{menu}</Menu>
               <PageHeadTabs label={`Pages of ${lead.name}`} tabs={place.tabs ?? []} tab={place.tab} />
               <IconButton icon="comment" label="Open in Chats" size={28} onPress={onChats} />
             </>
@@ -195,7 +200,7 @@ function One(props: TalkProps | Panel) {
             <>
               <IconButton icon="whole" label="Open in Chats" size={28} onPress={onChats} />
               <Menu label={`More about ${lead.name}`} width={272} button={<IconButton icon="more" label={`More about ${lead.name}`} size={28} />}>
-                {tools.menu}
+                {menu}
                 {does.onAskToo && <MenuItem icon="comment" off={off} onAction={() => { setOpens('too') }}>Ask another model too…</MenuItem>}
                 <MenuItem icon="todo" onAction={() => { does.onMakeIssue(issueFrom(page)) }}>Create issue from reply</MenuItem>
               </Menu>
@@ -205,6 +210,8 @@ function One(props: TalkProps | Panel) {
         </span>
       </header>
 
+      <div className="handoff-layout">
+      <div className="chat-main">
       {tools.search}
       <div ref={box} className="chat-said" role="group" aria-label="Conversation" tabIndex={0}>
         <div>
@@ -216,11 +223,13 @@ function One(props: TalkProps | Panel) {
           )}
           <ol>
             {said.flatMap((one, i) => {
+              if (one.by === 'note' && page.refresh?.note === one.id) return []
               const its = below[one.id]
               const card = { lead, face, off, returnTo: toLine }
               return [
                 tools.day(i, one.at),
-                <Said key={one.id} one={one} {...tools.message(one.id)} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === tools.last} pictureOf={pictureOf} />,
+                <Said key={one.id} one={one} {...tools.message(one.id)}
+                  onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === tools.last} pictureOf={pictureOf} />,
                 afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={toLine} />,
                 ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
                 ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
@@ -260,6 +269,7 @@ function One(props: TalkProps | Panel) {
 
       <div className="chat-nos">
         {tools.workQuestion}
+        {handoff.notice}
         {props.chat.projectFoot}
         {nos.map(([what, no], i) => <Refused key={i} what={what}>{no}</Refused>)}
       </div>
@@ -300,6 +310,7 @@ function One(props: TalkProps | Panel) {
               }
               foot={
                 <>
+                  <ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />
                   <div>{foot}</div>
                   {tools.workFoot ?? (afterMessage && ('key' in chat.place
                     ? <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
@@ -312,6 +323,9 @@ function One(props: TalkProps | Panel) {
         </AboutIssue>
       </AllOff>
 
+      </div>
+      {handoff.panel}
+      </div>
       {opens === 'fine' && model && (
         <Fine {...{ model, tuner, saving, off }} more={about} onUsual={does.onUsual} onMoney={does.onMoney} onClose={() => { setOpens(null) }} returnTo={toLine} />
       )}

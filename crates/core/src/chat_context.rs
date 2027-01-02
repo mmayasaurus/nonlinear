@@ -48,34 +48,13 @@ impl ChatContext {
         };
         let works = project.is_some();
         let mode = if works { "work" } else { "talk" };
-        let agent = pref(conn, &format!("chat-context.agent.{}", row.id))?
-            .and_then(|id| id.as_i64())
-            .or(row.lead_crew)
-            .filter(|&id| id != 0);
-        // Losing a stricter agent must not uncover a wider grant.
-        for (scope, id) in [("agent", agent), ("project", project)] {
-            if let Some(id) = id
-                && !active(conn, scope, id)?
-            {
-                return Ok(Self::default());
-            }
-        }
-        let scopes = [
-            Some(format!("chat.{}", row.id)),
-            agent.map(|id| format!("agent.{id}")),
-            project.map(|id| format!("project.{id}")),
-            Some("all".to_owned()),
-        ];
+        let Some(scopes) = scopes(conn, row, project)? else {
+            return Ok(Self::default());
+        };
         let resolve = |field: &str| -> Result<String, CoreError> {
-            for scope in scopes.iter().flatten() {
-                let key = format!("chat-context.{mode}.{field}.{scope}");
-                if let Some(value) = pref(conn, &key)?
-                    && value != "above"
-                {
-                    return Ok(value.as_str().unwrap_or("off").to_owned());
-                }
-            }
-            Ok(first(mode, field).into())
+            Ok(nearest(conn, &scopes, mode, field)?
+                .map(|value| value.as_str().unwrap_or("off").to_owned())
+                .unwrap_or_else(|| first(mode, field).into()))
         };
         let memory = resolve("memory")?;
         let read_only = memory == "read" && (!works || program == AiProgram::Codex);
@@ -95,6 +74,56 @@ impl ChatContext {
             },
         })
     }
+}
+
+type Scopes = [Option<String>; 4];
+
+pub(crate) fn agent(conn: &Connection, row: &ChatRow) -> Result<Option<i64>, CoreError> {
+    Ok(pref(conn, &format!("chat-context.agent.{}", row.id))?
+        .and_then(|id| id.as_i64())
+        .or(row.lead_crew)
+        .filter(|&id| id != 0))
+}
+
+pub(crate) fn scopes(
+    conn: &Connection,
+    row: &ChatRow,
+    project: Option<i64>,
+) -> Result<Option<Scopes>, CoreError> {
+    let agent = agent(conn, row)?;
+    // Losing a stricter agent must not uncover a wider grant.
+    for (scope, id) in [("agent", agent), ("project", project)] {
+        if let Some(id) = id
+            && !active(conn, scope, id)?
+        {
+            return Ok(None);
+        }
+    }
+    let scopes = [
+        Some(format!("chat.{}", row.id)),
+        agent.map(|id| format!("agent.{id}")),
+        project.map(|id| format!("project.{id}")),
+        Some("all".to_owned()),
+    ];
+    Ok(Some(scopes))
+}
+
+pub(crate) fn nearest(
+    conn: &Connection,
+    scopes: &Scopes,
+    mode: &str,
+    field: &str,
+) -> Result<Option<Value>, CoreError> {
+    for scope in scopes.iter().flatten() {
+        let key = format!("chat-context.{mode}.{field}.{scope}");
+        if let Some(value) = pref(conn, &key)?
+            && value != "above"
+            && (mode != "long" || !value.is_null())
+        {
+            return Ok(Some(value));
+        }
+    }
+    Ok(None)
 }
 
 fn first(mode: &str, field: &str) -> &'static str {
@@ -151,9 +180,16 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
                 Some(id) => active(conn, "agent", id)?,
                 None => to.is_null(),
             }),
-        ["chat-context", mode @ ("work" | "talk"), field, scope @ ..] => {
-            if !matches!(*field, "memory" | "rules" | "ask") || (*mode == "talk" && *field == "ask")
-            {
+        [
+            "chat-context",
+            mode @ ("work" | "talk" | "long"),
+            field,
+            scope @ ..,
+        ] => {
+            if !matches!(
+                (*mode, *field),
+                ("long", "at") | ("work" | "talk", "memory" | "rules") | ("work", "ask")
+            ) {
                 return Ok(false);
             }
             let all = scope == ["all"];
@@ -166,6 +202,7 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
             Ok(to.is_null()
                 || (!all && to == "above")
                 || match *field {
+                    "at" => crate::fill::valid(to),
                     "memory" => to == "off" || to == "read" || (*mode == "work" && to == "app"),
                     "rules" => to == "off" || to == "app",
                     "ask" => {
@@ -182,7 +219,7 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
 fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> {
     if !valid(tx.conn, key, to)? {
         return Err(CoreError::Invalid(
-            "This setting is no longer available. Open Memory and rules again.".into(),
+            "This setting is no longer available. Open the chat settings again.".into(),
         ));
     }
     let now = pref(tx.conn, key)?.unwrap_or(Value::Null);
@@ -236,6 +273,10 @@ pub(crate) fn describe(side: &Value) -> String {
     } else {
         "above"
     };
+    if *mode == "long" {
+        let choice = crate::fill::describe(value, scope == ["all"]);
+        return format!("When a conversation gets long · {who} · {choice}");
+    }
     let choice = match value.as_str().unwrap_or(fallback) {
         "app" => "As in its own app",
         "read" => "Read only",
