@@ -47,8 +47,20 @@ impl Store {
                 (issue, url, title, ctx.actor.author()?, tx.now),
             )? == 0
             {
+                let (id, title, trashed): (i64, String, bool) = tx.conn.query_row(
+                    "SELECT id, title, trashed_at IS NOT NULL FROM links
+                     WHERE issue_id=?1 AND url=?2 AND emptied_at IS NULL",
+                    (issue, url),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )?;
+                if trashed {
+                    let event = crate::trash_list::who_put_it_there(tx.conn)?
+                        .get(&(crate::TrashKind::Link, id))
+                        .map_or(0, |(event, _)| *event);
+                    return Err(CoreError::LinkInTrash { id, event, title });
+                }
                 return Err(CoreError::Invalid(
-                    "That link is already on the issue or in Trash. Check both places.".into(),
+                    "This link is already on the issue. Look under Web links.".into(),
                 ));
             }
             let id = tx.conn.last_insert_rowid();

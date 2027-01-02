@@ -392,7 +392,10 @@ async fn output_stays_in_memory_until_what_was_shown_is_sent() {
     let of =
         json!({"id": code.id, "run": last["id"], "shown": shown["shown"], "say": "Look at this."});
     let of = json!({"window": {"code_run_send": of}});
-    let first = code.s.repeat(&code.window, number, of.clone()).await.ok();
+    let sent = code.s.repeat(&code.window, number, of.clone()).await;
+    // ⌘Z goes by this, and the answer itself is the number of the comment.
+    assert!(sent.body["undo_event"].is_i64());
+    let first = sent.ok();
     code.of("code_run_last").await;
     assert_eq!(code.s.repeat(&code.window, number, of).await.ok(), first);
     // The words of the program are in the file alone, and agents hear that it is from outside.

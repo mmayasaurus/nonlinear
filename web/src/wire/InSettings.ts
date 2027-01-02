@@ -16,6 +16,10 @@ templates: Array<HowMany>,
  */
 statuses: Array<HowMany>, 
 /**
+ * Added statuses that no issue has ever used, including issues since removed.
+ */
+unused_statuses: Array<number>, 
+/**
  * The same of each label that the team can use. One for every team is counted on all of
  * them.
  */

@@ -806,7 +806,7 @@ fn words(
                 }),
         ),
         "automation.stop" | "automation.tell" => return its(text("reason"), Text::Own),
-        "automation.skip" => {
+        "automation.skip" | "automation.unskip" => {
             number("at").map(|ms| format!("Next run {}", nonlinear_wire::Times::here().at(ms)))
         }
         "automation.undo" => side["runs"].as_array().map(|runs| match runs.len() {
@@ -1181,6 +1181,14 @@ fn words(
         "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.filed" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
+        "note.state" => number("note").map(|id| {
+            let state = match side["state"].as_str() {
+                Some("settled") => "Resolved",
+                Some("did") => "Done",
+                _ => "Open",
+            };
+            format!("Note {id} · {state}")
+        }),
         "note.add" | "note.answer" | "note.issue" | "note.line" | "note.give" | "note.pin"
         | "note.place" | "note.settle" | "note.seen" => {
             number("note").map(|id| format!("Note {id}"))

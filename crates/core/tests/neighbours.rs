@@ -291,6 +291,7 @@ fn events_about(before: &All, changed: &BTreeMap<&Row, Vec<&str>>) -> Vec<String
         let name = match table.as_str() {
             "attachment_versions" => continue,
             "canvases" => "canvas",
+            "statuses" => "status",
             "saved_views" => "view",
             "brain" => "brain",
             table => &table[..table.len() - 1],
@@ -375,6 +376,14 @@ fn only_what_was_chosen_goes() {
             TrashKind::File => one.files[0].to_string(),
             TrashKind::Project => one.project.to_string(),
             TrashKind::Label => one.label.to_string(),
+            TrashKind::Status => {
+                let [first, _] = [one.team, two.team].map(|team| {
+                    b.store
+                        .add_status(&owner_ctx(), team, SAID, "review")
+                        .unwrap()
+                });
+                first.to_string()
+            }
             TrashKind::Fact => one.fact.to_string(),
             TrashKind::Team => one.team.into(),
             TrashKind::Crew => panic!("nobody of the crew is ever removed"),
@@ -680,7 +689,7 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "projects 1: emptied emptied_at goal name trashed_at",
             "relations 1 2 blocks, 1 4 blocks, 2 4 blocks: gone",
             "search comment 1, comment 10, comment 2, comment 3, comment 4, comment 5, comment 6, comment 7, comment 8, comment 9, decision 4, decision 5, file 1, file 2, file 3, file 4, issue 1, issue 2, issue 3, issue 4, rule 2: gone",
-            "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: name",
+            "statuses 10, 11, 12, 13, 14, 15, 16, 17, 18: emptied_at name trashed_at",
             "teams 2: emptied_at name proof_rules trashed_at",
             "templates 1: body emptied_at name trashed_at",
         ],
@@ -732,5 +741,9 @@ const GOES: &[(TrashKind, &[&str])] = &[
             "font_files 1: gone",
             "fonts 1: emptied_at family name trashed_at",
         ],
+    ),
+    (
+        TrashKind::Status,
+        &["statuses 28: emptied_at name trashed_at"],
     ),
 ];

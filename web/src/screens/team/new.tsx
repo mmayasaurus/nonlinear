@@ -21,7 +21,7 @@ export interface TeamNewProps extends Pick<FromStore, 'useSend' | 'useUnsaved' |
       like one of them. */
   teams: readonly Pick<TeamView, 'prefix' | 'name'>[]
   /** The server has it. `made` is given when the team was started like another. */
-  onMade: (prefix: string, name: string, made: MadeLike | undefined, visit: boolean) => void
+  onMade: (prefix: string, name: string, made: MadeLike | undefined, visit: boolean, event?: number) => void
   /** It is made, and the window doesn't know the new team yet. */
   isMade: boolean
   onClose: () => void
@@ -67,13 +67,13 @@ export function TeamNew({ teams, onMade, isMade, onClose, off, useSend, useUnsav
   const add = () => {
     if (!canAdd || isBusy || off !== undefined) return
     const trimmed = name.trim()
-    sending.send(op, (answer) => {
+    sending.send(op, (answer, _saved, event) => {
       const visit = isUnchanged()
       writing.putAway(NAME, name)
       if (own !== undefined) writing.putAway(PREFIX, own)
       if (like !== NONE) writing.putAway(LIKE, like)
       const made = typeof answer === 'object' && answer !== null && 'took' in answer ? (answer as MadeLike) : undefined
-      onMade(prefix, trimmed, made, visit)
+      onMade(prefix, trimmed, made, visit, event)
     })
   }
   return (

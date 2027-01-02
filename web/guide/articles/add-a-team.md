@@ -22,4 +22,4 @@ A team groups related projects, statuses, labels, review rules, and GitHub links
 - The prefix cannot be changed later because issues, `word:branch|branches`, and `word:pull request|pull requests` carry those letters in their names.
 - Closing the dialog with `button:Cancel` or `key:back` saves your typed name and prefix as a draft in `screen:/drafts`.
 - To reuse another team’s settings, select it under **Copy settings from**. This copies statuses, labels, estimates, issue link settings, review rules, and reviewers by work type. Projects, repositories, people, and permissions aren’t copied.
-- Adding a team from scratch cannot be undone with `key:undo`, while a team started with **Copy settings from** can be taken back right after adding it. To remove any team later, [move it to Trash](guide:change-a-team) from `screen:/team/:team/settings/general`.
+- Press `key:undo` to move a new team to `screen:/trash` before anyone changes or uses it. Later, you can [move the team to Trash](guide:change-a-team) from its settings.

@@ -7,6 +7,7 @@ import { dayAt, later } from '../src/parts/days.ts'
 import { tone } from '../src/gallery/samples.ts'
 import { worktreeSamples } from '../src/gallery/crew-samples.ts'
 import type { PullView } from '../src/wire/PullView.ts'
+import type { TrashKind } from '../src/wire/TrashKind.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { attach, column, hold, inThePast, moveTo } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
@@ -592,7 +593,7 @@ test.describe('projects', () => {
     await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
   })
 
-  test('the trash says what goes along, waits for whoever works there, and one press brings all back', async ({ nonlinear, openWindow }) => {
+  test('the trash shows the claims it ends and Undo brings the project back without restarting them', async ({ nonlinear, openWindow }) => {
     const id = await project(nonlinear, 'Look and feel')
     const agent = await nonlinear.asAgent('agent-a')
     const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
@@ -601,22 +602,19 @@ test.describe('projects', () => {
     // What goes along is asked once more in the moment when it is gone already.
     const page = await openWindow({ path: `/project/${String(id)}/settings`, mayComplain: true })
     await button(page, 'Move project to Trash…').click()
-    const held = page.getByRole('dialog', { name: 'Can’t move Look and feel to Trash yet' })
-    await expect(held).toContainText('agent-a')
-    await expect(held).toContainText(issue)
-    // The agent lets go while the owner reads that: now it can be asked.
-    await agent.call({ unclaim: { id: issue, reason: 'It has to dry first.' } })
     const ask = page.getByRole('dialog', { name: 'Move Look and feel to Trash?' })
+    await expect(ask).toContainText('agent-a')
+    await expect(ask).toContainText(issue)
     await expect(ask).toContainText('1 issue: open')
     await expect(ask).toContainText('1 decision, rule or thing that an agent learned')
     await away(page)
-    await ask.getByRole('button', { name: 'Move to Trash' }).click()
+    await ask.getByRole('button', { name: 'End claims and move to Trash' }).click()
     await expect(ask).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Look and feel' })).toHaveCount(0)
     expect((await basics(nonlinear)).projects).toHaveLength(0)
     await message(page, 'Moved Look and feel to Trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(page.getByRole('link', { name: 'Look and feel' })).toBeVisible()
-    expect((await nonlinear.call({ view: { id: issue } })).project).toBe(id)
+    expect(await nonlinear.call({ view: { id: issue } })).toMatchObject({ project: id, claim: null })
   })
 
   test('its page has only its own issues, leads to its shared brain and back, and its trash leaves the page', async ({ nonlinear, openWindow }) => {
@@ -867,7 +865,7 @@ test.describe('the shared brain', () => {
   })
 })
 
-test.describe('⌘Z after something that can’t be taken back', () => {
+test.describe('⌘Z after adding something or answering', () => {
   const said = (page: Page) => message(page, 'Couldn’t undo this change.')
   const line = (page: Page, issue: string) => page.locator(`[data-issue="${issue}"]`)
   const priorityOf = async (nonlinear: Nonlinear, issue: string) => (await nonlinear.call({ view: { id: issue } })).priority
@@ -890,8 +888,8 @@ test.describe('⌘Z after something that can’t be taken back', () => {
     await inMenu(page, 'Team settings').click()
     await page.getByRole('link', { name, exact: true }).click()
   }
-  const things: [string, string, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
-    ['a comment', 'A comment on TST-1 was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear, issue) => {
+  const things: [string, string | { kind: TrashKind }, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
+    ['a comment', { kind: 'comment' }, async (page, nonlinear, issue) => {
       await line(page, issue).focus()
       await page.keyboard.press('Enter')
       await field(page, 'Comment').fill('The vat is warm.')
@@ -899,7 +897,13 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).comments.length).toBe(1)
       await toList(page)
     }],
-    ['two files', 'A file for TST-1 was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear, issue) => {
+    ['a page', { kind: 'page' }, async (page) => {
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Docs', exact: true }).click()
+      await page.getByRole('main').getByRole('button', { name: 'New page', exact: true }).click()
+      await field(page, 'Page name').press('Escape')
+      await toList(page)
+    }],
+    ['two files', { kind: 'file' }, async (page, nonlinear, issue) => {
       await line(page, issue).focus()
       await page.keyboard.press('Enter')
       const both = ['warp.txt', 'weft.txt'].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) }))
@@ -915,7 +919,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).labels.map(({ name }) => name)).toContain('Wool')
       await toList(page)
     }],
-    ['a status', 'A new status was added last. You can’t undo creating it. Hide it instead.', async (page, nonlinear) => {
+    ['a status', { kind: 'status' }, async (page, nonlinear) => {
       await inSettings(page, 'Issue fields')
       await button(page, 'Add a status').click()
       await field(page, 'Name').fill('Drying')
@@ -924,7 +928,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.map(({ name }) => name)).toContain('Drying')
       await toList(page)
     }],
-    ['a team', 'A new team was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
+    ['a team', { kind: 'team' }, async (page, nonlinear) => {
       await button(page, 'Test, go to another team').click()
       await away(page)
       await inMenu(page, 'Add a team').click()
@@ -933,7 +937,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).teams.length).toBe(2)
       await expect(page).toHaveURL(/\/team\/(?!TST)[A-Z]+\/issues/)
     }],
-    ['a project', 'A new project was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
+    ['a project', { kind: 'project' }, async (page, nonlinear) => {
       await page.getByRole('link', { name: 'Add a project' }).click()
       await field(page, 'Name').fill('Garden')
       await page.keyboard.press('Enter')
@@ -958,8 +962,8 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await toList(page)
     }],
   ]
-  for (const [what, words, make] of things) {
-    test(`${what}: it says so once, and the change before it stays`, async ({ nonlinear, openWindow }) => {
+  for (const [what, result, make] of things) {
+    test(`${what}: the change before it stays until the next undo`, async ({ nonlinear, openWindow }) => {
       const issue = await file(nonlinear.call, 'Dye the wool')
       const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
       await expect(line(page, issue)).toBeVisible()
@@ -971,7 +975,15 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
       await make(page, nonlinear, issue)
       await undo(page)
-      await expect(said(page)).toContainText(words)
+      if (typeof result === 'string') await expect(said(page)).toContainText(result)
+      else {
+        const moved = async () => (await nonlinear.call({ window: 'trash' })).items.filter(({ kind }) => kind === result.kind)
+        await expect.poll(moved).toHaveLength(1)
+        if (result.kind === 'file') {
+          await undo(page)
+          await expect.poll(moved).toHaveLength(2)
+        }
+      }
       expect(await priorityOf(nonlinear, issue)).toBe(2)
       // Said once. The next one goes on to the change before.
       await undo(page)
@@ -1462,6 +1474,18 @@ test.describe('teams', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(line(page, 'Trying it out')).toContainText('Its pull request is open')
     expect((await team(nonlinear))?.statuses.find(({ name }) => name === 'Trying it out')?.kind).toBe('review')
+    await button(page, 'More about Trying it out').click()
+    await inMenu(page, 'Change type').click()
+    await away(page)
+    await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+    await expect(line(page, 'Trying it out')).toContainText('Available to claim')
+    await button(page, 'More about Trying it out').click()
+    await inMenu(page, 'Move to Trash…').click()
+    const ask = page.getByRole('dialog', { name: 'Move Trying it out to Trash?' })
+    await ask.getByRole('button', { name: 'Move to Trash' }).click()
+    await expect(line(page, 'Trying it out')).toHaveCount(0)
+    await message(page, 'Moved Trying it out to Trash.').getByRole('button', { name: 'Undo' }).click()
+    await expect(line(page, 'Trying it out')).toContainText('Available to claim')
   })
 
   test('a new status that is refused stays with its words, and the no goes with the next letter', async ({ openWindow }) => {

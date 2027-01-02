@@ -1054,7 +1054,7 @@ impl Copying<'_> {
             let mut old = old;
             if old.is_none() {
                 let mut candidates = self.tx.conn.prepare_cached(
-                    "SELECT id FROM statuses WHERE team_id=?1 AND kind=?2
+                    "SELECT id FROM statuses WHERE trashed_at IS NULL AND team_id=?1 AND kind=?2
                      AND NOT EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id)
                      ORDER BY id")?;
                 for id in candidates.query_map((team, &s.kind), |r| r.get::<_,i64>(0))? {

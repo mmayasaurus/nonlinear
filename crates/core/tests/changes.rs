@@ -1154,7 +1154,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     says(
         &|| b.store.settle_note(&owner(), 1, true).unwrap(),
-        &[("owner", "note.settle", "", "Note 1")],
+        &[("owner", "note.state", "Note 1 · Done", "Note 1 · Resolved")],
     );
     says(
         &|| {
@@ -2378,6 +2378,15 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         .next_at
         .unwrap();
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    let skipped = newest_event(b);
+    record(&|| done(b.store.undo(&owner(), skipped, None).unwrap()));
+    let status = b
+        .store
+        .add_status(&owner(), "TST", "Waiting", "todo")
+        .unwrap()
+        .to_string();
+    record(&|| trash(b, TrashKind::Status, &status));
+    record(&|| put_back(b, TrashKind::Status, &status));
     record(&|| drop(common::edited::house_rule(b, "Explain new words")));
     let folder = b.dir.path().join("crew-1");
     std::fs::create_dir_all(&folder).unwrap();
@@ -2745,6 +2754,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .unwrap();
     });
     let mut visible = all_kinds();
+    visible.remove("note.settle"); // Older decisions have no before state.
     visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
@@ -3150,7 +3160,7 @@ fn the_history_comes_in_pieces_newest_first() {
     assert!(
         first
             .iter()
-            .all(|line| !line.can_undo && !line.undone && line.by == "owner")
+            .all(|line| line.can_undo && !line.undone && line.by == "owner")
     );
     let next = read(Some(&id), Some(first[1].event), 3);
     assert_eq!(text(&next), ["2", "1", "0"]);
