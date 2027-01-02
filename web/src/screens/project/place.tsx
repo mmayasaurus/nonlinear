@@ -6,7 +6,7 @@ import type { ProjectView } from '../../wire/ProjectView.ts'
 import { copyLater } from '../copying.ts'
 import { rulesPageOf } from '../house-rules/live.tsx'
 import { Ask } from '../plan/panel.tsx'
-import { useNewIssues } from '../new/live.tsx'
+import { useNewBelongsTo, useNewIssues } from '../new/live.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { entryNow, isAt, useAddress, useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
@@ -14,11 +14,11 @@ import { PuttingInTrash } from '../trash/putting.tsx'
 import { ProjectScreen } from './top.tsx'
 
 // The button at the head and the one in an empty list begin in the same place.
-export function useNewIssueIn(project?: ProjectView) {
+function useNewIssueIn(project: ProjectView) {
   const go = useGo()
   const newIssues = useNewIssues()
   return () => {
-    if (project) newIssues.opens(null, { team: project.team, project: project.id })
+    newIssues.opens(null, { team: project.team, project: project.id })
     go.to('/new')
   }
 }
@@ -41,6 +41,7 @@ export function useProjectLinks(project: ProjectView) {
 /** A page of a project below its head, which is the same on all of them. */
 export function ProjectPlace({ project, page, action, extra, isQuiet = false, children }: { project: ProjectView; page: 'plan' | 'issues' | 'brain' | 'room' | 'pages' | 'canvases'; action?: ReactNode; extra?: ReactNode; isQuiet?: boolean; children: ReactNode }) {
   const links = useProjectLinks(project)
+  useNewBelongsTo({ team: project.team, project: project.id })
   const { crew } = useBasics()
   const rows = useRows(project.partner_teams?.length ? {} : { team: project.team })
   const [isAsking, setAsking] = useState(false)

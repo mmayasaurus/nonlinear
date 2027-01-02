@@ -720,6 +720,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             Op::Wait { .. }
             | Op::Review { .. }
             | Op::Reviews { .. }
+            | Op::Opinions { .. }
+            | Op::Opinion { .. }
             | Op::Votes { .. }
             | Op::Vote { .. }
             | Op::Canvas { .. }
@@ -886,6 +888,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::AddFont { .. }
                 | OwnerOp::RenameFont { .. }
                 | OwnerOp::SetSecondBackupFolder { .. }
+                | OwnerOp::BuildOpinion(_)
+                | OwnerOp::AskAboutIdea(_)
+                | OwnerOp::RequestOpinions { .. }
+                | OwnerOp::EndOpinions { .. }
+                | OwnerOp::ChooseSummaryWriter { .. }
                 | OwnerOp::AskForVote { .. }
                 | OwnerOp::EndVote { .. }
                 | OwnerOp::SettleVote { .. }
@@ -1093,6 +1100,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Model { .. }
                     | ChatOp::Rename { .. }
                     | ChatOp::Usual { .. }
+                    | ChatOp::Permissions
                     | ChatOp::WhoWorks
                     | ChatOp::BringLook { .. }
                     | ChatOp::MacDismiss { .. }

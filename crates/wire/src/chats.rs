@@ -90,6 +90,10 @@ pub struct ChatRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub lead_crew: Option<i64>,
+    // The model's family, independent of the account or connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub ai: Option<String>,
     #[serde(default)]
     pub has_open_ask: bool,
 }
@@ -332,6 +336,14 @@ pub struct ChatWork {
     pub folder: String,
     pub asking: bool,
     pub mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub until: Option<crate::Ms>,
+    #[serde(default)]
+    pub expired: bool,
 }
 
 /// How a model is set: each setting by its name. Which ones a model has is its program's
@@ -443,6 +455,8 @@ pub enum ChatOp {
     },
     /// The numbers of the chats with a program, even a quiet one.
     WhoWorks,
+    // The families and the availability of project work, without starting a program.
+    Permissions,
     /// The programs that run the owner's own models. Answers a list of `EngineView`.
     MacEngines,
     /// Answers `MacModels`.
@@ -563,6 +577,13 @@ pub enum ChatOp {
         last: i64,
         action: RefreshAction,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PermissionSettings {
+    pub ais: Vec<String>,
+    pub can_work: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

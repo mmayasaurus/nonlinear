@@ -49,8 +49,8 @@ const PUT_BACK: About = About {
     quiet: None,
 };
 
-const MEMORY_NOTICE: &str =
-    " Memory and rule files are off in chats. To turn them back on, open Memory and rules in Crew.";
+const MEMORY_NOTICE: &str = " Memory and rule files are off in chats. To turn them back on, open Memory and rules in Crew. \
+     Project permissions are reset to “Ask me before anything”.";
 /// Shared with `go_back.rs` so both restore notices say the same about AI accounts.
 pub(crate) const ACCOUNTS_NOTICE: &str = " The backup brought back the list of AI accounts and who \
     uses them. It didn't bring back sign-ins or account folders. Check each agent's account before \

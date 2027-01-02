@@ -644,6 +644,21 @@ pub enum Op {
         name: Option<String>,
         all: bool,
     },
+    /// The newest requests first, with both rounds of each together. Answers `OpinionsPage`.
+    Opinions {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        offset: Option<u32>,
+    },
+    Opinion {
+        id: String,
+        round: i64,
+        reply: crate::OpinionReply,
+    },
 }
 
 /// The list as shown in the trash. If unsent drafts would go, the server answers
@@ -1094,6 +1109,21 @@ pub enum OwnerOp {
         first: String,
         then: String,
         pull: Option<i64>,
+    },
+    BuildOpinion(crate::OpinionPlan),
+    AskAboutIdea(crate::OpinionIdea),
+    RequestOpinions {
+        id: String,
+        who: Vec<String>,
+        until: Option<Ms>,
+        options: crate::OpinionOptions,
+    },
+    EndOpinions {
+        round: i64,
+    },
+    ChooseSummaryWriter {
+        round: i64,
+        name: String,
     },
 }
 

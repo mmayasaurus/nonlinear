@@ -118,6 +118,13 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
         Op::Reviews { .. } => ("reviews", Looks),
         Op::Review { .. } => ("review", Works),
+        Op::Opinions { .. } => ("opinions", Looks),
+        Op::Opinion { .. } => ("opinion", Works),
+        Op::Owner(OwnerOp::BuildOpinion(_)) => ("build opinion", Owner),
+        Op::Owner(OwnerOp::AskAboutIdea(_)) => ("ask about idea", Owner),
+        Op::Owner(OwnerOp::RequestOpinions { .. }) => ("request opinions", Owner),
+        Op::Owner(OwnerOp::EndOpinions { .. }) => ("end opinions", Owner),
+        Op::Owner(OwnerOp::ChooseSummaryWriter { .. }) => ("choose summary writer", Owner),
         Op::Votes { .. } => ("votes", Looks),
         Op::Vote { .. } => ("vote", Works),
         Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
@@ -270,6 +277,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Models => ("chat models", Shows),
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::Permissions => ("chat permissions", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
             ChatOp::MacEngines => ("own engines", Shows),
             ChatOp::MacModels | ChatOp::MacRefresh => ("own models", Shows),
@@ -791,6 +799,31 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Wait for the owner before taking a place among calls using the store.
+    let confirmed = if let Ok(Op::Owner(OwnerOp::Undo { event, .. })) = &call.op {
+        allowed(caller, call.needs)?;
+        window::takes_its_time(link);
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let event = *event;
+        let app = Arc::clone(app);
+        blocking(move || {
+            app.in_place()?;
+            if !app.store.has_answered(&ctx)?
+                && let Some(question) = app.store.permission_undo_question(event)?
+            {
+                crate::chats::runner::confirm_permissions(&app, question, false)?;
+                return Ok::<_, Refusal>(true);
+            }
+            Ok(false)
+        })
+        .await??
+    } else {
+        false
+    };
     // Neither must one that waits for a window.
     let seen = match &call.op {
         Ok(op) if allowed(caller, call.needs).is_ok() => {
@@ -847,7 +880,11 @@ pub(crate) async fn answer(
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
+    let link = link.cloned();
     blocking(move || {
+        if confirmed {
+            window::still_waiting(&app, link.as_ref())?;
+        }
         let review = match &call.op {
             Ok(Op::Review { id, .. }) => Some(id.clone()),
             _ => None,
@@ -1479,6 +1516,10 @@ impl Asked<'_> {
                     }),
                 )
             }
+            Op::Opinions { id, limit, offset } => {
+                value(store.opinions(ctx.actor, &id, limit, offset))
+            }
+            Op::Opinion { id, round, reply } => value(store.opinion(ctx, &id, round, &reply)),
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))
             }
@@ -1952,6 +1993,18 @@ impl Asked<'_> {
             } => value(store.link_pull(ctx, &issue, &repo, number, kind)),
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
+            }
+            OwnerOp::BuildOpinion(plan) => value(store.build_opinion(ctx, &plan)),
+            OwnerOp::AskAboutIdea(ask) => value(store.ask_about_idea(ctx, &ask)),
+            OwnerOp::RequestOpinions {
+                id,
+                who,
+                until,
+                options,
+            } => value(store.request_opinions(ctx, &id, &who, until, &options)),
+            OwnerOp::EndOpinions { round } => value(store.end_opinions(ctx, round)),
+            OwnerOp::ChooseSummaryWriter { round, name } => {
+                value(store.choose_summary_writer(ctx, round, &name))
             }
             OwnerOp::AskForVote { ids, who, until } => {
                 value(store.ask_for_vote(ctx, &ids, &who, until))

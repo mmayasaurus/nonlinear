@@ -27,6 +27,8 @@ Find and work on issues:
   list         List open issues
   areas        List areas with open issues
   cycles       Show a team's cycles with --team PREFIX
+  opinions     Read opinion requests and the answers from closed rounds
+  opinion      Give an opinion or write a summary. Use - to read JSON from stdin
   votes        List issues awaiting your vote or show voting results for one issue
   vote         Vote on an issue’s estimate when you were asked. No claim needed
   roadmap      List initiatives and project dates
@@ -67,12 +69,10 @@ Find and work on issues:
   rules        Read the owner's rules that apply to you
   templates    List issue templates for non create --template NAME
   create       File a new issue
-Canvases and notes:
   canvas       List, read, create or edit canvases, look at screens and check them
   notes        Read notes on pages, canvases and code
   note         Add a note or reply to one
   wait         Wait for a note, reply or drawing change
-Ask and tell:
   rooms        List rooms and unread counts
   read new     Read new messages. Use non read ROOM for one room
   say          Send a message to everyone, an issue, a project or an agent

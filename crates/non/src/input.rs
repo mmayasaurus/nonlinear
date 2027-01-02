@@ -243,6 +243,9 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             (None, given.into_iter().flatten().collect())
         }
         Command::Review { answer, .. } => (None, answer.iter_mut().collect()),
+        Command::Opinion {
+            answer, summary, ..
+        } => (None, answer.iter_mut().chain(summary).collect()),
         Command::Vote { why, skip, .. } => (None, why.iter_mut().chain(skip).collect()),
         Command::Learn { fact, source, .. } => (Some(fact), vec![source]),
         Command::Handoff {
@@ -274,6 +277,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
         | Command::Whoami
         | Command::Next { .. }
         | Command::Cycles { .. }
+        | Command::Opinions { .. }
         | Command::Votes { .. }
         | Command::Roadmap
         | Command::Automations { .. }

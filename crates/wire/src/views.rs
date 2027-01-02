@@ -418,7 +418,7 @@ pub struct Notice {
     /// Issue and revision of each review waiting for this agent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reviews: Vec<(i64, i64)>,
-    /// The votes that it asks the agent for.
+    /// Positive numbers acknowledge invitations, negative numbers summary requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub votes: Vec<i64>,
     /// The owner's rules that it tells, each with its version. Zero if the rule doesn't

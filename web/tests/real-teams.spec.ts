@@ -2,11 +2,13 @@ import type { Locator, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { dayInWords } from '../src/parts/ago.tsx'
+import { dayAt, later } from '../src/parts/days.ts'
 import { tone } from '../src/gallery/samples.ts'
 import { worktreeSamples } from '../src/gallery/crew-samples.ts'
 import type { PullView } from '../src/wire/PullView.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { attach, column, hold } from './real-parts.ts'
+import { attach, column, hold, inThePast, moveTo } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
@@ -1711,6 +1713,98 @@ async function expectOverWellMade(page: Page) {
   await expectNothingCutOff(page)
   await expectBigEnough(page, '.dialog')
 }
+
+test.describe('cycles', () => {
+  const DAY = 24 * 60 * 60_000
+  const form = (page: Page) => page.getByRole('dialog', { name: 'New issue' })
+  const issueRow = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
+  /** What has just opened or closed rests the keys for a moment. */
+  const settled = (page: Page) => page.waitForTimeout(500)
+  const begin = (nonlinear: Nonlinear) =>
+    nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'cycles', from: null, to: { weeks: 2, weekday: 1, ahead: 2, carry: true } }] }] })
+
+  test('on the board of a cycle the key, the sidebar and the command menu do what the button there does', async ({ nonlinear, openWindow }) => {
+    await begin(nonlinear)
+    const page = await openWindow({ path: '/team/TST/cycles?view=board' })
+    await expect(page.getByText('Nothing here yet')).toBeVisible()
+    const viaButton = page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).last()
+    const inCycle = form(page).getByRole('button', { name: /Cycle 1/ }).first()
+    await settled(page)
+    await viaButton.click()
+    await expect(inCycle).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(form(page)).toHaveCount(0)
+    await settled(page)
+    await page.keyboard.press('c')
+    await expect(form(page).getByRole('textbox', { name: 'Title' })).toBeVisible()
+    await expect(inCycle).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(form(page)).toHaveCount(0)
+    await settled(page)
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'New issue', exact: true }).press('Enter')
+    await expect(inCycle).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(form(page)).toHaveCount(0)
+    await settled(page)
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type('Dye the wool')
+    await page.getByRole('dialog', { name: 'Command menu' }).getByRole('menuitem', { name: /New issue called/ }).click()
+    await expect(form(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Dye the wool')
+    await expect(inCycle).toBeVisible()
+  })
+
+  test('a finished cycle goes on saying on which day an issue was reopened', async ({ nonlinear, openWindow }) => {
+    const today = dayAt(Date.now())
+    const reopened = later(today, { days: -3 })
+    await begin(nonlinear)
+    const [first, second] = await nonlinear.call({ cycles: { team: 'TST' } })
+    if (!first || !second) throw new Error('Expected two cycles.')
+    const id = await file(nonlinear.call, 'Dye the wool', { cycle: first.id })
+    await moveTo(nonlinear, id, 'done')
+    await inThePast(nonlinear, (database) => { database.prepare('UPDATE cycles SET starts_on = ? WHERE id = ?').run(later(today, { days: -5 }), first.id) })
+    await nonlinear.call({ owner: { cycle_dates: { cycle: second.id, from: [second.starts_on, second.ends_on], starts_on: today, ends_on: second.ends_on } } })
+    await moveTo(nonlinear, id, 'todo')
+    // Three days go by after that. Nothing can change the history, so its guard goes for a moment.
+    await inThePast(nonlinear, (database) => {
+      const guard = database.prepare("SELECT sql FROM sqlite_master WHERE name = 'events_no_update'").get()?.['sql'] as string
+      database.exec('DROP TRIGGER events_no_update')
+      database.prepare("UPDATE events SET at = at - ? WHERE id = (SELECT MAX(id) FROM events WHERE kind = 'issue.status')").run(3 * DAY)
+      database.exec(guard)
+      database.prepare('UPDATE issues SET status_since = status_since - ?').run(3 * DAY)
+    })
+    const page = await openWindow({ path: `/team/TST/cycles?cycle=${String(first.id)}`, mayComplain: true })
+    const says = page.getByText(`${id} was reopened on ${dayInWords(reopened, today, 'plain')}.`)
+    await expect(says).toBeVisible()
+    // Somebody begins it again. It was reopened on the same day as before.
+    await moveTo(nonlinear, id, 'progress')
+    await expect.poll(async () => (await nonlinear.call({ view: { id } })).status_kind).toBe('progress')
+    await settled(page)
+    await expect(says).toBeVisible()
+  })
+
+  test('“Reset” in Display brings back what the page of a cycle began with', async ({ nonlinear, openWindow }) => {
+    const today = dayAt(Date.now())
+    await begin(nonlinear)
+    const [first] = await nonlinear.call({ cycles: { team: 'TST' } })
+    if (!first) throw new Error('Expected a cycle.')
+    const id = await file(nonlinear.call, 'Dye the wool', { cycle: first.id })
+    await moveTo(nonlinear, id, 'done')
+    // A cycle of four weeks, and the issue was finished in its first one.
+    await inThePast(nonlinear, (database) => {
+      database.prepare('UPDATE cycles SET starts_on = ? WHERE id = ?').run(later(today, { days: -17 }), first.id)
+      database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * DAY)
+    })
+    const page = await openWindow({ path: '/team/TST/cycles?view=list', mayComplain: true })
+    await expect(issueRow(page, id)).toBeVisible()
+    await settled(page)
+    await page.getByRole('button', { name: 'Display', exact: true }).click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('dialog', { name: 'Display' }).getByRole('button', { name: /^Reset/ }).click()
+    await page.keyboard.press('Escape')
+    await settled(page)
+    await expect(issueRow(page, id)).toBeVisible()
+  })
+})
 
 test.describe('how they look', () => {
   for (const { name, ...look } of looks) {
