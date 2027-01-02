@@ -2350,6 +2350,16 @@ fn every_column_with_a_text_is_thought_of() {
     b.store
         .publish_update(&owner_ctx(), project, Some(draft), fine, WORD)
         .unwrap();
+    let revision = b
+        .store
+        .project_plan(&owner_ctx(), &shop)
+        .unwrap()
+        .updates
+        .updates[0]
+        .revision;
+    b.store
+        .edit_update(&a.ctx(), &shop, revision, fine, &format!("{WORD} again"))
+        .unwrap();
     b.store
         .draft_update(&a.ctx(), &shop, None, fine, WORD)
         .unwrap();

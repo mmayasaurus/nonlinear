@@ -872,17 +872,34 @@ impl Ready {
                     },
                 )
             }
-            Command::Cycles { team } => self.look(
+            Command::Cycles { team, after } => self.look(
                 command,
-                Op::Cycles {
+                Op::CyclesPage {
                     team: team.clone(),
-                    show: None,
+                    after: *after,
                 },
-                |_, all: Vec<nonlinear_wire::Cycle>| {
-                    if all.is_empty() {
-                        return "No cycles to show. Only cycles on your teams appear here.".into();
+                |_, page: nonlinear_wire::CyclesPage| {
+                    if page.cycles.is_empty() {
+                        return if page.total > 0 {
+                            format!("No later cycles. From the first: {non} cycles --team {team} --after 0")
+                        } else {
+                            "No cycles to show. Only cycles on your teams appear here.".into()
+                        };
                     }
-                    all.into_iter()
+                    let mut more = String::new();
+                    if let (Some(first), Some(last)) = (page.cycles.first(), page.cycles.last())
+                        && (page.before > 0 || page.next.is_some())
+                    {
+                        more = format!("\n\nCycles {} to {} of {}.", first.number, last.number, page.total);
+                        if let Some(next) = page.next {
+                            more.push_str(&format!(" Later: {non} cycles --team {team} --after {next}."));
+                        }
+                        if page.before > 0 {
+                            more.push_str(&format!(" From the first: {non} cycles --team {team} --after 0."));
+                        }
+                    }
+                    page.cycles
+                        .into_iter()
                         .map(|c| {
                             let state = match c.state {
                                 nonlinear_wire::CycleState::Next => "Upcoming",
@@ -903,6 +920,7 @@ impl Ready {
                         })
                         .collect::<Vec<_>>()
                         .join("\n")
+                        + &more
                 },
             ),
             Command::Roadmap => {
@@ -1191,8 +1209,9 @@ impl Ready {
             | Command::Pages { .. }
             | Command::Page { .. }
             | Command::Suggestion { .. } => self.pages(command),
-            Command::Projects { name } if !name.is_empty() => {
+            Command::Projects { name, before } if !name.is_empty() => {
                 let op = Op::ProjectPlan {
+                    before: *before,
                     project: name.join(" "),
                 };
                 self.look(command, op, |show, plan: nonlinear_wire::ProjectPlan| {
@@ -1203,21 +1222,28 @@ impl Ready {
                 project,
                 health,
                 text,
+                correct,
+                over,
             } => {
                 use nonlinear_wire::ProjectHealth;
-                let op = Op::DraftUpdate {
-                    project: project.clone(),
-                    over: None,
-                    health: match health {
-                        args::Health::OnTrack => ProjectHealth::OnTrack,
-                        args::Health::AtRisk => ProjectHealth::AtRisk,
-                        args::Health::OffTrack => ProjectHealth::OffTrack,
-                    },
-                    text: text.join(" "),
+                let project = project.clone();
+                let health = match health {
+                    args::Health::OnTrack => ProjectHealth::OnTrack,
+                    args::Health::AtRisk => ProjectHealth::AtRisk,
+                    args::Health::OffTrack => ProjectHealth::OffTrack,
                 };
-                self.change(command, op, |_, _: i64| {
-                    "Draft saved for the owner to review and publish. Continue working.".into()
-                })
+                let text = text.join(" ");
+                let (op, answer) = match correct {
+                    Some(revision) => (
+                        Op::EditUpdate { project, revision: *revision, health, text },
+                        "Update corrected. Continue working.",
+                    ),
+                    None => (
+                        Op::DraftUpdate { project, over: *over, health, text },
+                        "Draft saved for the owner to review and publish. Continue working.",
+                    ),
+                };
+                self.change(command, op, |_, _: i64| answer.into())
             }
             Command::Projects { .. } => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {

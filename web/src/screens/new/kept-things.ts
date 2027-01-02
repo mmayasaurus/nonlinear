@@ -38,6 +38,10 @@ export interface KeptThing {
   at: number | null
 }
 
+function updateField(name: string) {
+  return /^(?:update(?: health)?(?: \d+)?|correction \d+(?: health)?)$/u.test(name) ? name.replace(' health', '') : undefined
+}
+
 /** The form that a draft is a part of. Nothing if it stands for itself. */
 function formOf({ about, name }: Kept): string | undefined {
   if (/^page-\d+$/.test(about) && name.startsWith('page note ')) return name.replace(/ for$/, '')
@@ -54,7 +58,7 @@ function formOf({ about, name }: Kept): string | undefined {
   if (about.startsWith('team-') && name.startsWith('new project ')) return 'new project'
   if (about.startsWith('team-') && name.startsWith('new status ')) return 'new status'
   if (about.startsWith('team-') && name.startsWith('new label ')) return 'new label'
-  if (about.startsWith('project-')) return name.startsWith('update') ? 'update' : /^(new milestone|milestone \d+) /.exec(name)?.[1]
+  if (about.startsWith('project-')) return updateField(name) ?? /^(new milestone|milestone \d+) /.exec(name)?.[1]
   if (about === 'crew' && name.startsWith('account ')) return 'account'
   if (/^chat-\d+$/.test(about) && (name === 'words' || name === 'picks' || name === CODE_QUOTES_DRAFT)) return 'message'
   const agent = about === 'crew' ? agentOfDraft(name) : undefined
@@ -382,11 +386,21 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     const [, kind] = /^new (rule|learned|decision)$/.exec(name) ?? []
     const called = its?.name ?? 'a project'
     const [milestone] = /^(new milestone|milestone \d+) /.exec(name) ?? []
-    if (milestone !== undefined || name.startsWith('update')) return {
-      title: milestone === undefined ? `An update of ${called}` : `${milestone.startsWith('new') ? 'A new milestone' : 'A milestone'} of ${called}`,
-      words: milestone === undefined ? textOf('update') : all([`${milestone}name`, `${milestone}note`]),
-      at: { screen: '/project/:project/:page?', parts: { project: what.project }, ...(milestone === undefined && { choices: { way: 'updates' } }) },
-      ...((!its || (milestone?.startsWith('milestone ') === true && !its.milestones?.some(({ id }) => milestone === `milestone ${String(id)} `))) && { isGone: true }),
+    const update = updateField(name)
+    if (update) {
+      const [kind, id] = update.split(' ')
+      return {
+        title: kind === 'correction' ? `Changes to a project update for ${called}` : `A project update for ${called}`,
+        words: textOf(update),
+        at: { screen: '/project/:project/:page?', parts: { project: what.project }, choices: { way: 'updates', [kind === 'correction' ? 'correction' : 'draft']: id ?? '0' } },
+        ...(!its && { isGone: true }),
+      }
+    }
+    if (milestone !== undefined) return {
+      title: `${milestone.startsWith('new') ? 'A new milestone' : 'A milestone'} of ${called}`,
+      words: all([`${milestone}name`, `${milestone}note`]),
+      at: { screen: '/project/:project/:page?', parts: { project: what.project } },
+      ...((!its || (milestone.startsWith('milestone ') && !its.milestones?.some(({ id }) => milestone === `milestone ${String(id)} `))) && { isGone: true }),
     }
     const at: Said['at'] =
       name === 'agreement' || kind !== undefined

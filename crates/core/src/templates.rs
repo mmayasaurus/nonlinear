@@ -35,12 +35,27 @@ impl Store {
         from: Option<&IssueTemplate>,
         to: &IssueTemplate,
     ) -> Result<SavedTemplate, CoreError> {
+        self.save_template_replacing(ctx, from, to, &[])
+    }
+
+    pub fn save_template_replacing(
+        &self,
+        ctx: &Ctx,
+        from: Option<&IssueTemplate>,
+        to: &IssueTemplate,
+        replace: &[(i64, String, DefaultFor)],
+    ) -> Result<SavedTemplate, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can edit templates.".into(),
             ));
         }
-        self.write(ctx, "save_template", &(from, to), |tx| {
+        let request = if replace.is_empty() {
+            json!([from, to])
+        } else {
+            json!([from, to, replace])
+        };
+        self.write(ctx, "save_template", &request, |tx| {
             let before = crate::store::newest_event(tx.conn)?;
             let keep = |form: &IssueTemplate| -> Result<_, CoreError> {
                 let mut form = form.clone();
@@ -49,6 +64,29 @@ impl Store {
                 }
                 Ok(form)
             };
+            if !replace.is_empty() {
+                let all = list(tx.conn, None, None)?;
+                let displaced: Vec<_> = all
+                    .iter()
+                    .filter(|other| other.id != to.id && other.team == to.team)
+                    .filter_map(|other| {
+                        remaining(other.shape.default_for, to.shape.default_for)
+                            .map(|left| (other, left))
+                    })
+                    .collect();
+                if displaced.len() != replace.len()
+                    || displaced.iter().any(|(other, _)| {
+                        !replace.contains(&(other.id, other.name.clone(), other.shape.default_for))
+                    })
+                {
+                    return Err(stale());
+                }
+                for (other, left) in displaced {
+                    let mut changed = other.clone();
+                    changed.shape.default_for = left;
+                    save(tx, Some(other), &changed)?;
+                }
+            }
             let id = save(tx, from.map(keep).transpose()?.as_ref(), &keep(to)?)?;
             Ok(SavedTemplate {
                 id,
@@ -92,8 +130,18 @@ fn stale() -> CoreError {
     CoreError::Invalid("The template changed. Review it and try again.".into())
 }
 
-fn available(all: &[IssueTemplate], to: &IssueTemplate) -> Result<(), CoreError> {
+// None means the two audiences don't overlap.
+fn remaining(was: DefaultFor, takes: DefaultFor) -> Option<DefaultFor> {
     use DefaultFor::*;
+    match (was, takes) {
+        (Nobody, _) | (_, Nobody) | (Agents, Owner) | (Owner, Agents) => None,
+        (Both, Owner) => Some(Agents),
+        (Both, Agents) => Some(Owner),
+        _ => Some(Nobody),
+    }
+}
+
+fn available(all: &[IssueTemplate], to: &IssueTemplate) -> Result<(), CoreError> {
     for other in all
         .iter()
         .filter(|one| one.id != to.id && one.team == to.team)
@@ -103,12 +151,9 @@ fn available(all: &[IssueTemplate], to: &IssueTemplate) -> Result<(), CoreError>
                 "A template already has that name. Choose a different name.".into(),
             ));
         }
-        if !matches!(
-            (other.shape.default_for, to.shape.default_for),
-            (Nobody, _) | (_, Nobody) | (Agents, Owner) | (Owner, Agents)
-        ) {
+        if remaining(other.shape.default_for, to.shape.default_for).is_some() {
             return Err(CoreError::Invalid(format!(
-                "“{}” is already a default. Change who uses it first.",
+                "“{}” is already a default. Review the defaults in Templates and try again.",
                 other.name
             )));
         }
