@@ -1339,17 +1339,13 @@ fn is_the_same(old: &Look, new: &Look) {
             off.sort_by_key(|row| format!("{row:?}"));
             let text = |one: &str| Cell::Text(one.into());
             let expected = [
-                ("match", "strict"),
-                ("work.ask.all", "always"),
-                ("work.memory.all", "off"),
-                ("work.rules.all", "off"),
+                ("ask-switch", "true"),
+                ("match", r#""strict""#),
+                ("work.ask.all", r#""always""#),
+                ("work.memory.all", r#""off""#),
+                ("work.rules.all", r#""off""#),
             ]
-            .map(|(key, value)| {
-                vec![
-                    text(&format!("chat-context.{key}")),
-                    text(&format!("\"{value}\"")),
-                ]
-            });
+            .map(|(key, value)| vec![text(&format!("chat-context.{key}")), text(value)]);
             assert_eq!(off, expected, "prefs");
         }
     }
