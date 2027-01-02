@@ -894,6 +894,8 @@ fn history(
 fn reopened(conn: &Connection, done: &[String]) -> Result<Vec<(String, Ms)>, CoreError> {
     let mut changes = conn.prepare_cached(
         "SELECT e.issue_id,e.at,
+            CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.before->>'status')
+                 ELSE e.before->>'kind' END,
             CASE WHEN e.kind='issue.team' THEN (SELECT kind FROM statuses WHERE id=e.after->>'status')
                  ELSE e.after->>'kind' END
          FROM issues i JOIN statuses s ON s.id=i.status_id JOIN events e ON e.issue_id=i.id
@@ -904,21 +906,21 @@ fn reopened(conn: &Connection, done: &[String]) -> Result<Vec<(String, Ms)>, Cor
     )?;
     let mut rows = changes.query([serde_json::to_string(done)?])?;
     let mut all: Vec<(String, Ms)> = Vec::new();
-    let mut before: Option<(i64, bool)> = None;
+    let finished = |kind: Option<String>| {
+        kind.map(|kind| matches!(kind.as_str(), "done" | "canceled" | "duplicate"))
+    };
     while let Some(row) = rows.next()? {
         let (issue, at): (i64, Ms) = (row.get(0)?, row.get(1)?);
-        // A status of another team can be gone. Then nobody knows, and the day is left out.
-        let kind: Option<String> = row.get(2)?;
-        let finished = kind
-            .as_deref()
-            .map(|kind| matches!(kind, "done" | "canceled" | "duplicate"));
         let name = issue.to_string();
-        if finished != Some(false) {
-            all.retain(|(id, _)| *id != name);
-        } else if before == Some((issue, true)) {
-            all.push((name, at));
+        // A status of another team can be gone. Then nobody knows, and the day is left out.
+        match (finished(row.get(2)?), finished(row.get(3)?)) {
+            (Some(true), Some(false)) => all.push((name, at)),
+            (Some(false), Some(false)) => {}
+            _ => {
+                // The changes come issue by issue, so only the last one can be this one's.
+                all.pop_if(|(id, _)| *id == name);
+            }
         }
-        before = finished.map(|is| (issue, is));
     }
     Ok(all)
 }

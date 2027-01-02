@@ -636,3 +636,36 @@ fn switched_on_again_the_same_day_the_next_cycles_follow_the_new_settings() {
         assert_eq!(begins.until(day(&pair[1].ends_on)).unwrap().get_days(), 13);
     }
 }
+
+/// As an import leaves one: no event says when it became done.
+#[test]
+fn what_was_done_from_the_start_says_when_it_was_reopened() {
+    let b = Bench::quick();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        json!(null),
+        json!({"weeks":1,"weekday":1,"ahead":2,"carry":true}),
+    )
+    .unwrap();
+    let first = b.store.cycles(Actor::Owner, "TST").unwrap()[0].id;
+    let id = b.issue("Done from the start");
+    let (done, now) = (status(&b, "TST", "done"), b.clock.now());
+    b.store
+        .write(&owner_ctx(), "seed", &(), |tx| {
+            tx.conn
+                .execute("UPDATE issues SET status_id=?1,finished_at=?2", [done, now])?;
+            tx.event("seed", None, Value::Null, Value::Null)
+        })
+        .unwrap();
+    set(&b, &id, Field::Cycle, json!(null), json!(first)).unwrap();
+    b.clock.sleep(8 * common::DAY);
+    b.store.tick().unwrap();
+    let at = b.clock.now();
+    drag(&b, &id, status(&b, "TST", "todo"), None).unwrap();
+    b.clock.sleep(common::DAY);
+    drag(&b, &id, status(&b, "TST", "progress"), None).unwrap();
+    let now = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(now[0].reopened, [(id, at)]);
+}

@@ -17,7 +17,7 @@ import { same } from '../../store/shown.ts'
 import type { SavedView } from '../../wire/SavedView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { copyLater } from '../copying.ts'
-import { changedFrom, keepChangedFrom, newerView, viewFrom } from '../issues/kept-view.ts'
+import { changedFrom, changesOf, keepChangedFrom, newerView, viewFrom } from '../issues/kept-view.ts'
 import type { View } from '../issues/view.ts'
 import { Around } from '../shell/around.ts'
 import { entryNow, useAddress, useGo, useWords } from '../shell/router.tsx'
@@ -132,6 +132,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       id: old?.id ?? 0, revision: old?.revision ?? 0, name: name.trim(), icon,
       team: scope || null, project, view: view as View & JsonValue, table: table as TableChoice & JsonValue,
     }
+    const sent = changesOf(place, data)
     sending.send({ owner: { save_view: next } }, (reply) => {
       writing.putAway('view-name', name, next.name)
       setSaving(false)
@@ -143,8 +144,9 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
       setFolder('skip')
       if (old) setBase({ ...next, revision: next.revision + 1 })
       else {
-        // The changes have a view of their own now. This one is as it was saved.
-        if (saved) keepChangedFrom(place, data, undefined)
+        // The changes have a view of their own now. This one is as it was saved, unless somebody
+        // has changed more meanwhile.
+        if (saved && same(changesOf(place, data), sent)) keepChangedFrom(place, data, undefined)
         if (entryNow() === entry) go.to(viewAddress(id))
       }
     })

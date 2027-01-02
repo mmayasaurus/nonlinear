@@ -51,7 +51,8 @@ function Calendar({ team }: { team: TeamView }) {
   const [choice] = useWords('cycle')
   const selected = Number(choice)
   const requested = Number.isSafeInteger(selected) ? selected : 0
-  const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, parts: ['teams', 'trash'] })
+  // An issue of an earlier cycle can be reopened in another team by now.
+  const { answer, problem } = useAnswer({ cycles: { team: prefix, show: requested } }, { team: prefix, anyIssue: requested > 0, parts: ['teams', 'trash'] })
   const path = addressOf('/team/:team/cycles', { team: prefix })
   const cycleHref = (id: number) => `${path}?cycle=${String(id)}`
   const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn, reopened } = useMemo(() => {

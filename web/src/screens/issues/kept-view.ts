@@ -95,6 +95,11 @@ export function keepChangedFrom(place: string, data: number, base: SavedView | u
   else if (keys.some((key) => views.has(key))) views.set(changed(place), base)
 }
 
+/** What this window has changed in a saved view by now, to see later whether it is still the same. */
+export function changesOf(place: string, data: number): readonly unknown[] {
+  return [`view.${place}`, `table.${place}`].map((key) => viewsFor(data).get(key))
+}
+
 /** With `snapshot`, as a saved view has one: that is what it begins with, and only this window
     keeps what is changed. */
 export function useViewPref<T>(key: string, read: (value: JsonValue) => T, snapshot?: JsonValue): [T, (next: T) => void] {
