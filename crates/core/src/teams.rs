@@ -181,13 +181,11 @@ pub(crate) fn listed<T>(
     Ok(rows)
 }
 
-/// The one team that whoever asks can work in. With several nobody can tell
-/// which is meant, so this never guesses.
-pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
-    let crew = match actor {
-        Actor::Crew(id) => Some(id),
-        _ => None,
-    };
+/// All active teams open to the agent, including an agent with no team restriction.
+pub(crate) fn available(
+    conn: &Connection,
+    crew: Option<i64>,
+) -> Result<Vec<(i64, String)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, prefix FROM teams
          WHERE trashed_at IS NULL
@@ -198,6 +196,17 @@ pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreErro
     let teams: Vec<(i64, String)> = statement
         .query_map([crew], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    Ok(teams)
+}
+
+/// The one team that whoever asks can work in. With several nobody can tell
+/// which is meant, so this never guesses.
+pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
+    let crew = match actor {
+        Actor::Crew(id) => Some(id),
+        _ => None,
+    };
+    let teams = available(conn, crew)?;
     let why = match teams.as_slice() {
         [(only, _)] => return Ok(*only),
         [] => {

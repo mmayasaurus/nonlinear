@@ -1716,7 +1716,17 @@ pub(crate) async fn answer(
             }
         }
         WindowOp::SetChatContext { key, from, to } => {
-            at_the_store(app, move |app| value(app.store.set_chat_context(&ctx, &key, &from, &to))).await
+            takes_its_time(link);
+            let link = link.cloned();
+            blocking(move || {
+                app.in_place()?;
+                if !app.store.has_answered(&ctx)? && let Some(question) = app.store.permission_question(&key, &from, &to)? {
+                    crate::chats::runner::confirm_permissions(&app, question, key == nonlinear_core::permissions::APPLY)?;
+                    still_waiting(&app, link.as_ref())?;
+                }
+                app.in_place()?;
+                value(app.store.set_chat_context(&ctx, &key, &from, &to))
+            }).await?
         }
         WindowOp::SameTool { pair, same } => {
             at_the_store(app, move |app| value(app.store.same_tool(&ctx, &pair, same))).await
@@ -1814,10 +1824,22 @@ async fn confirm_save(
 }
 
 /// The owner may take as long as they like, and the connection stays for that.
-fn takes_its_time(link: Option<&Link>) {
+pub(crate) fn takes_its_time(link: Option<&Link>) {
     if let Some(link) = link {
         link.takes_its_time();
     }
+}
+
+// The call runs on after a disconnected window, including while the Mac
+// waits for the owner. A late yes cannot authorize a change in that case.
+pub(crate) fn still_waiting(app: &App, link: Option<&Link>) -> Result<(), Refusal> {
+    if app.live.is_over() {
+        return Err(CoreError::Stopping.into());
+    }
+    if link.is_some_and(Link::disconnected) {
+        return Err(Refusal::cut_off());
+    }
+    Ok(())
 }
 
 pub(crate) async fn ask_pause(

@@ -203,7 +203,7 @@ test.describe('Work', () => {
     const { teams } = await nonlinear.call({ window: 'basics' })
     const status = teams[0]?.statuses.find(({ name }) => name === 'To do')?.id ?? null
     const first = await file(nonlinear, 'Dye the wool', { status })
-    await file(nonlinear, 'Card the fleece', { status })
+    const second = await file(nonlinear, 'Card the fleece', { status })
     const page = await openWindow({ path: '/usage/work' })
     const other = await openWindow({ path: '/usage/work' })
     await expect(page.locator('.pile-sums')).toContainText('0finished2new')
@@ -219,6 +219,12 @@ test.describe('Work', () => {
     for (const window of [page, other]) await expect(window.locator('.usage-now').first()).toContainText(`agent-a is stuck on ${first}`)
     await agent.call({ ask: { issue: first, question: 'Which color?', choices: [], pick: null, reason: null, meanwhile: null } as never })
     await expect(top).toContainText('1 thing waits for you')
+    // What the owner put out of sight waits for nobody, here as little as in the sidebar.
+    await agent.call({ ask: { issue: second, question: 'Which wheel?', choices: [], pick: null, reason: null, meanwhile: null } })
+    await expect(top).toContainText('2 things wait for you')
+    await nonlinear.call({ owner: { snooze: { id: second, until: null, end_claim: null, wake: false } } })
+    await expect(top).toContainText('1 thing waits for you')
+    expect((await nonlinear.call({ window: 'numbers' })).waiting).toBe(1)
     await nonlinear.call({ owner: { mark_done: { id: first, text: 'Good.', had: { crew: 'agent-a', since: (await nonlinear.call({ view: { id: first } })).claim?.since ?? 0 } } } })
     for (const window of [page, other]) await expect(window.locator('.pile-sums')).toContainText('1finished2new')
     await button(page, /^1 finished, show/).first().focus()

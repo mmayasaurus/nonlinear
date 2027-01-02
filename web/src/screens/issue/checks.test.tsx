@@ -50,6 +50,15 @@ const base: IssueView = samples['page']?.issue ?? (() => { throw new Error('miss
 
 const text = (markup: string) => markup.replace(/<[^>]*>/g, '')
 
+test('an owner who isn’t in the crew of its team any more is named, and can be taken off', () => {
+  const html = renderFacts({ ...base, owners: ['owner', 'agent-away'] })
+  expect(captured.get('Owner')?.map(({ name }) => name)).toEqual(['You', ...crew.map(({ name }) => name), 'agent-away'])
+  expect(text(html)).not.toContain('not in the list')
+  // Nobody stands there twice.
+  renderFacts({ ...base, owners: [crew[0]?.name ?? ''] })
+  expect(captured.get('Owner')).toHaveLength(crew.length + 1)
+})
+
 function renderFacts(issue: IssueView) {
   captured.clear()
   const { row, known } = asRow(issue, [], choices, crew)

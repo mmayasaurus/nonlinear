@@ -30,6 +30,14 @@ pub(crate) fn room_id(project: Option<i64>, a: Option<i64>, b: Option<i64>) -> R
     }
 }
 
+/// The messages that an event names, if they are few enough. Whoever finds none there takes it
+/// that any may have changed.
+fn few(mut said: Vec<SaidId>) -> Option<Vec<SaidId>> {
+    said.sort_unstable();
+    said.dedup();
+    (said.len() <= 100).then_some(said)
+}
+
 fn missing() -> CoreError {
     CoreError::NotFound("This room isn’t available. Choose another room.".into())
 }
@@ -514,12 +522,12 @@ impl Store {
             let n = place.check(tx.conn, upto)?;
             let seen = place.seen(tx, n, 0)?;
             let read = told::mark_read(tx, &place, n, true)?;
-            if seen || read {
+            if seen || !read.is_empty() {
                 tx.event(
                     "room.read",
                     place.issue(),
                     Value::Null,
-                    json!({"room":place.room(),"upto":upto.to_string()}),
+                    json!({"room":place.room(),"upto":upto.to_string(),"said":few(read)}),
                 )?;
             }
             Ok(())

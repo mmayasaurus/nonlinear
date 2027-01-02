@@ -648,6 +648,8 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 
 ### Task 54: Web: "Ways of working", rules, and the steps on an issue
 
+**The first paragraph below, "what agents may change", comes earlier:** it is Task 13 of [Needless rules](2027-01-01-needless-rules.md), where it is described with its costs and dangers.
+
 Settings > Permissions > “What agents may change in Nonlinear” shows the fixed defaults from `edit_rules.rs`, `access.rs` and the individual action checks in plain words. Keep those defaults until the owner changes them. One core decision covers every way in, including undo and `non`. Start with all agents, then a project or one agent. The nearest setting counts. Show its source, Default and Reset. Only giving rights and answering a Mac window always stay with the owner. **Whatever makes more rights count for an agent is giving rights**, whoever does it and in whatever way: adding it to a team or a project, changing its kind of work, its AI or its model, taking back an exception, saving or replacing a team, and undoing any of these. An agent that may change “Project and team settings” or “Crew settings” can prepare such a change, and it waits for the owner’s yes. Use the shared “For” picker. All thirteen links open this section with their project or agent selected. Test granting, withdrawing, resetting, both exceptions and direct calls, and `an_agent_that_may_change_teams_or_the_crew_never_gets_more_rights_by_it`. See `AgentsChange`.
 
 For ways of working, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.

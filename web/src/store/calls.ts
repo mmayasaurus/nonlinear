@@ -1,3 +1,4 @@
+import type { PermissionSettings } from '../wire/PermissionSettings.ts'
 import type { WorkStop } from '../wire/WorkStop.ts'
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
@@ -352,6 +353,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   model: null
   rename: null
   usual: null
+  permissions: PermissionSettings
   who_works: number[]
   mac_engines: EngineView[]
   bring_look: BringPreview | null
@@ -800,6 +802,7 @@ const windowKinds = {
     model: 'changes',
     rename: 'changes',
     usual: 'changes',
+    permissions: 'looks',
     who_works: 'looks',
     mac_engines: 'looks',
     bring_look: 'once',
@@ -1120,6 +1123,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'
+  if (name === 'set_chat_context' || name === 'undo') return 'maybe'
   if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open

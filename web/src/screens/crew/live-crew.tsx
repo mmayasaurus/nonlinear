@@ -37,7 +37,7 @@ import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithIts
 import { byAsks, useFoldersCard } from './live-folders.tsx'
 import { LivePause, LiveTakeBack } from './live-pause.tsx'
 import { Profile } from './profile.tsx'
-import { programIds, programs, runningAs } from './words.ts'
+import { fromNextStart, programIds, programs, runningAs } from './words.ts'
 import { WorkStrip } from './work-strip.tsx'
 
 // The page "Crew" with what the store has.
@@ -166,7 +166,7 @@ export function LiveCrew() {
       {open?.what === 'pause' && <LivePause returnTo={open.returnTo} start={open.crew ? { crew: open.crew.id } : 'all'} onClose={close} />}
       {open?.what === 'undo' && <LiveTakeBack returnTo={open.returnTo} crew={open.crew} onClose={close} />}
       {member ? (
-        <Profile key={member.crew.id} crew={runningAs(member)}
+        <Profile key={member.crew.id} crew={runningAs(member)} next={fromNextStart(member)}
           contextSettings={<><ContextDefaults agent={member.crew.id} program={program} /><LongChat level={{ agent: member.crew.id }} /></>}
           onPause={() => { setOpen({ what: 'pause', crew: member.crew, returnTo: undefined }) }}
           onSignOn={() => { setOpen({ what: 'sign-on', crew: member.crew }) }}
@@ -270,10 +270,10 @@ export function Beside({ member, onClose, extra, running, profile = false }: { p
     : { ...member, work: answer?.work ?? member.work }
   const names = useMemo(() => new Map(teams.flatMap(({ statuses }) => statuses).map(({ id, name }) => [id, name])), [teams])
   const isBuilt = useIsBuilt()
-  const { answer: asks } = useAnswer(shown.work.waiting_on_you > 0 ? 'ask_list' : undefined, byAsks)
+  const { answer: waiting } = useAnswer(shown.work.waiting_on_you > 0 ? { window: 'waiting' } as const : undefined, byAsks)
   const [room] = useWords('room')
   const direct = { one: shown.crew.id }
-  const links = useCrewLinks(asks)
+  const links = useCrewLinks(waiting?.asks)
   const questions = profile && links.askedBy(shown.crew).map(({ href, question }) =>
     <TextLink key={href} href={href}><Words>{question}</Words></TextLink>)
   return (

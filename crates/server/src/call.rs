@@ -275,6 +275,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Models => ("chat models", Shows),
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::Permissions => ("chat permissions", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
             ChatOp::MacEngines => ("own engines", Shows),
             ChatOp::MacModels | ChatOp::MacRefresh => ("own models", Shows),
@@ -801,6 +802,31 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Wait for the owner before taking a place among calls using the store.
+    let confirmed = if let Ok(Op::Owner(OwnerOp::Undo { event, .. })) = &call.op {
+        allowed(caller, call.needs)?;
+        window::takes_its_time(link);
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let event = *event;
+        let app = Arc::clone(app);
+        blocking(move || {
+            app.in_place()?;
+            if !app.store.has_answered(&ctx)?
+                && let Some(question) = app.store.permission_undo_question(event)?
+            {
+                crate::chats::runner::confirm_permissions(&app, question, false)?;
+                return Ok::<_, Refusal>(true);
+            }
+            Ok(false)
+        })
+        .await??
+    } else {
+        false
+    };
     // Neither must one that waits for a window.
     let seen = match &call.op {
         Ok(op) if allowed(caller, call.needs).is_ok() => {
@@ -857,7 +883,11 @@ pub(crate) async fn answer(
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
+    let link = link.cloned();
     blocking(move || {
+        if confirmed {
+            window::still_waiting(&app, link.as_ref())?;
+        }
         let answer = work_on(&app, caller, call, visitor, seen);
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
