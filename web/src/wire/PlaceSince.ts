@@ -8,7 +8,11 @@ export type PlaceSince = {
 /**
  * What it was and what it is, so the same place with other words is another one.
  */
-key: string, by: string, at: number, 
+key: string, 
+/**
+ * Everybody else who wrote in it since, the last one first.
+ */
+by: Array<string>, at: number, 
 /**
  * The reader wrote it, and now it is gone.
  */

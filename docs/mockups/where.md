@@ -645,7 +645,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PageSlash`, `PageSlashDark`, `PageSlashSmall` | Slash `/` block insertion menu on page | `begun` | `/docs`, insert-menu.tsx | Diagram is under More. Mockups are missing. |
 | `PageChosen` | Floating formatting bar over selected page text | `built` | `/docs`, format-bar.tsx | |
 | `PagesEmpty` | Empty project Pages state with New page | `built` | `/project/:project/pages`, pages.tsx | |
-| `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `built` | change-strip.tsx, changed-text.tsx, since.ts, in-front.ts | Marks what others changed since the owner last had the page in front of them. |
+| `PageChanged`, `PageChangedDark` | Strip and inline marks of agent edits | `built` | change-strip.tsx, marks.ts, changed-passages.tsx, since.ts, in-front.ts | Marks what others changed since the owner last had the page in front of them. The page can be written in meanwhile. Shown as text, the changes stand above it. |
 | `PageTable` | Table row/column handles and two-column menu | `built` | `/docs`, table-grips.tsx | |
 | `PageAbout`, `PageAboutSmall` | "About this page" panel with live reader | `built` | `/project/:project/pages`, about-page.tsx, live.tsx | Links from rooms are missing. |
 | `PageBoth`, `PageBothDark`, `PageBothSmall` | Inline side-by-side conflict card for paragraph | `built` | `/project/:project/pages`, both.tsx, live.tsx | |

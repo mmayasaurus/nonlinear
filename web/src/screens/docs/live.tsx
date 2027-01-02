@@ -54,7 +54,7 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const issues = named?.flatMap((one) => ('status_kind' in one ? [one] : []))
   const rows = useRows()
   const go = useGo()
-  const files = usePageFiles({ id: page, project: answer?.line.project ?? null }, answer?.files ?? noFiles)
+  const files = usePageFiles({ id: page, project: answer?.line.project ?? null }, answer?.files ?? noFiles, suggesting.isOn)
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
   const inEditor = (text: OpenPage['text']): OpenPage['text'] => ({

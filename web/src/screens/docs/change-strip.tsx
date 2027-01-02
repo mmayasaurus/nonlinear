@@ -22,7 +22,8 @@ interface ChangeStripProps {
   onNext?: (() => void) | undefined
   /** Says that they know all of it. */
   onRead?: (() => void) | undefined
-  onTakeBack: (version: number) => Promise<TakenBack>
+  /** Nothing as long as what it would take back isn't in sight. */
+  onTakeBack: ((version: number) => Promise<TakenBack>) | undefined
   /** Somebody here has words in the page that the server doesn't have. */
   isWritten: boolean
   returnTo: ReturnTo
@@ -57,8 +58,8 @@ export function ChangeStrip({ change: { by, at, version, places, people = [by], 
                 {isShown ? 'Hide changes' : 'Show changes'}
               </Button>
             )}
-            {onRead && <Quietly><Button look="text" onPress={onRead}>Mark as read</Button></Quietly>}
-            <Quietly>
+            {onRead && <Quietly><Button look="text" off={off} onPress={onRead}>Mark as read</Button></Quietly>}
+            {onTakeBack && <Quietly>
               <Button
                 look="text"
                 off={off}
@@ -82,12 +83,12 @@ export function ChangeStrip({ change: { by, at, version, places, people = [by], 
               >
                 Undo
               </Button>
-            </Quietly>
+            </Quietly>}
           </>
         }
       >
         <strong><Words>{`${names} changed ${placesInWords(places.length)}`}</Words></strong>
-        {people.length > 1 && readAt !== undefined ? <> since you were here, <Ago at={readAt} />.</> : <>, <Ago at={at} />.</>}
+        {people.length > 1 && readAt !== undefined ? <> since you last read this page <Ago at={readAt} />.</> : <>, <Ago at={at} />.</>}
       </Strip>
       {problem !== undefined && <Refused what="Nothing was undone.">{problem}</Refused>}
       {isShown && (

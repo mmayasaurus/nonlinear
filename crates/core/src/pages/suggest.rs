@@ -830,6 +830,7 @@ fn accept(tx: &Tx, of: Kept, why: Option<&str>) -> Result<Option<SuggestionSkipp
             (how.as_str(), of.author.as_str()),
             0,
         )?;
+        credit(tx.conn, &of, &now, n)?;
         write::becomes_current(tx, of.page, n, &it.text, &of.author)?;
         files::keep(tx.conn, of.page, &of.pin.files)?;
         write::told(tx, of.page, Some(&now), n, "accepted")?;
@@ -837,6 +838,45 @@ fn accept(tx: &Tx, of: Kept, why: Option<&str>) -> Result<Option<SuggestionSkipp
     }
     end(tx, of, SuggestionEnd::Accepted, why, number)?;
     Ok(None)
+}
+
+/// Whoever gave a suggestion other words wrote those, and not its author.
+fn credit(c: &Connection, of: &Kept, now: &Version, n: u32) -> Result<(), CoreError> {
+    if of.pin.helped.is_empty() {
+        return Ok(());
+    }
+    let suggested = version(c, of.page, Some(of.pin.text))?;
+    let by: BTreeMap<String, String> = (Side::of(&suggested.text).parts.iter())
+        .zip(&suggested.writers)
+        .map(|(part, by)| (part.words.to_owned(), by.clone()))
+        .collect();
+    let there: BTreeSet<String> = (Side::of(&now.text).parts.iter())
+        .map(|part| part.words.to_owned())
+        .collect();
+    let new = version(c, of.page, Some(n))?;
+    let writers: Vec<String> = (Side::of(&new.text).parts.iter().zip(new.writers))
+        .map(|(part, was)| match by.get(part.words) {
+            Some(by) if !there.contains(part.words) => by.clone(),
+            _ => was,
+        })
+        .collect();
+    c.execute(
+        "UPDATE page_versions SET writers=?3 WHERE page_id=?1 AND version=?2",
+        params![of.page, n, serde_json::to_string(&writers)?],
+    )?;
+    Ok(())
+}
+
+/// Everybody who wrote in this suggestion: its author, and whoever gave it other words.
+pub(super) fn writers_of(c: &Connection, id: i64) -> Result<Vec<String>, CoreError> {
+    let sql = format!("{COLUMNS} WHERE id=?1 AND {IS_ONE}");
+    let mut statement = c.prepare_cached(&sql)?;
+    let mut rows = statement.query([id])?;
+    let Some(row) = rows.next()? else {
+        return Ok(Vec::new());
+    };
+    let of = kept(row)?;
+    Ok(std::iter::once(of.author).chain(of.pin.helped).collect())
 }
 
 /// Opens it again. What was accepted goes out of the page, if nobody wrote there since.
@@ -869,7 +909,7 @@ fn edit(tx: &Tx, mut of: Kept, texts: &[String]) -> Result<(), CoreError> {
     let other =
         || CoreError::Invalid("This suggestion changed. Open it again, then edit it.".into());
     // What it said before stays in its thread, where everybody can read it.
-    let before = (both(&it, &now.text)
+    let said_before = (both(&it, &now.text)
         .into_iter()
         .filter_map(|place| place.text))
     .collect::<Vec<_>>()
@@ -913,14 +953,16 @@ fn edit(tx: &Tx, mut of: Kept, texts: &[String]) -> Result<(), CoreError> {
             of.pin.files.push(file);
         }
     }
-    of.pin.text = write::record(tx, of.page, Some(&now), &text, (SUGGESTED, &me), 0)?;
+    // Beside its words from before, so that whoever wrote the others still stands at them.
+    let before = version(tx.conn, of.page, Some(of.pin.text))?;
+    of.pin.text = write::record(tx, of.page, Some(&before), &text, (SUGGESTED, &me), 0)?;
     of.pin.base = now.number;
     if me != of.author && !of.pin.helped.contains(&me) {
         of.pin.helped.push(me);
     }
     of.pin.sessions.extend(tx.ctx.session.iter().cloned());
     of.pin.refused = false;
-    becomes(tx, &of, "edited", Some(&before))
+    becomes(tx, &of, "edited", Some(&said_before))
 }
 
 impl Store {
@@ -1213,16 +1255,24 @@ fn preview(page: &str, mut all: Vec<(i64, Range<usize>, String)>) -> (String, Ve
     };
     let marks = marks_between(page, &text, of)
         .into_iter()
-        .map(
-            |(suggestion, PageMark { line, was, now }, _)| SuggestedMark {
-                suggestion,
-                line,
-                was,
-                now,
-            },
-        )
+        .map(|Marked { of, mark, .. }| SuggestedMark {
+            suggestion: of,
+            line: mark.line,
+            was: mark.was,
+            now: mark.now,
+        })
         .collect();
     (text, marks)
+}
+
+/// A piece that differs between two texts.
+pub(super) struct Marked<T> {
+    pub of: T,
+    pub mark: PageMark,
+    /// Which part of the newer text it is, unless it is gone.
+    pub part: Option<usize>,
+    /// It is gone here and stands in another place.
+    pub moved: bool,
 }
 
 /// Each piece that differs between two texts, in the order of the newer one: whose it is, by the byte
@@ -1231,7 +1281,7 @@ pub(super) fn marks_between<T>(
     was: &str,
     text: &str,
     of: impl Fn(usize, bool) -> Option<T>,
-) -> Vec<(T, PageMark, Option<usize>)> {
+) -> Vec<Marked<T>> {
     let cuts = [pieces(was), pieces(text)];
     let (old, new) = (
         Side::from_pieces(was, &cuts[0]),
@@ -1255,7 +1305,12 @@ pub(super) fn marks_between<T>(
             was,
             now: Some(new.parts[j].words.to_owned()),
         };
-        marks.extend(of(at, true).map(|of| (of, mark, Some(j))));
+        marks.extend(of(at, true).map(|of| Marked {
+            of,
+            mark,
+            part: Some(j),
+            moved: false,
+        }));
     }
     for (i, fate) in diff.fates.iter().enumerate() {
         let stays = match fate {
@@ -1274,9 +1329,14 @@ pub(super) fn marks_between<T>(
             was: Some(old.parts[i].words.to_owned()),
             now: None,
         };
-        marks.extend(of(at, false).map(|of| (of, mark, None)));
+        marks.extend(of(at, false).map(|of| Marked {
+            of,
+            mark,
+            part: None,
+            moved: matches!(fate, Fate::Moved(_)),
+        }));
     }
-    marks.sort_by_key(|(_, mark, _)| mark.line);
+    marks.sort_by_key(|one| one.mark.line);
     marks
 }
 

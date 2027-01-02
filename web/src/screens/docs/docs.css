@@ -579,6 +579,9 @@
     max-height: 240px;
     overflow: auto;
   }
+  .docs-suggest-says:empty {
+    display: none;
+  }
   .docs-suggest-acts {
     display: flex;
     align-items: center;

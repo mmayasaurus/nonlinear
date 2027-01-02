@@ -130,5 +130,6 @@ test('a page without suggestions looks as before, and what is being written is n
   const other = await nonlinear.call({ new_page: { project: null, parent: null, private: false, name: 'Plain', text: 'Words.' } })
   const plain = await openWindow({ path: `/docs?doc=${String(other)}` })
   await expect(plain.getByRole('textbox', { name: 'Plain, the text' })).toBeVisible()
-  await expect(plain.getByText('uggest')).toHaveCount(0)
+  // Only the switch names them: nothing waits here, and nothing says that something did.
+  await expect(plain.getByText(/uggest(?!ing$)/)).toHaveCount(0)
 })

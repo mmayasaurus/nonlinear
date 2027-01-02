@@ -2,15 +2,17 @@
 //! since then that they have seen, under `page.read.NUMBER` in the settings. Everything else is worked
 //! out when somebody asks, and never stands in the page.
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
-use nonlinear_wire::{PageHow, PageReading, PageSince, PlaceSince, hex};
+use nonlinear_wire::{PageHow, PageMark, PageReading, PageSince, PlaceSince, hex};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
+use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 use super::compare::Side;
-use super::suggest::{Hunk, hunks, marks_between, set, setting, with};
-use super::write::{Version, version};
-use super::{join, tree::find};
+use super::suggest::{Hunk, Marked, hunks, marks_between, set, setting, with, writers_of};
+use super::write::{Version, conflicts, put_in, version};
+use super::{join, pieces, tree::find};
 use crate::{Actor, CoreError, Ctx, Store, Tx, views::shown};
 
 /// The owner, as they stand in the history.
@@ -25,17 +27,20 @@ fn only_the_owner(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner’s window keeps what was read.".into(),
+        "Only the owner’s window can track which changes the owner has read.".into(),
     ))
 }
 
 /// A version on the way to the page, without its text.
 struct Step {
     version: u32,
-    author: String,
+    /// Who wrote in it besides the owner.
+    others: Vec<String>,
     at: i64,
-    /// The owner wrote it, or accepted what it says, so they had it in front of them.
+    /// Nobody else did, or the owner accepted what it says. So none of it is news to them.
     is_mine: bool,
+    /// The owner made this version, and had the page in front of them then.
+    was_there: bool,
 }
 
 /// From this version back to `since`, without those that only gave the page another name. Suggestions
@@ -53,15 +58,26 @@ fn steps(c: &Connection, page: i64, since: u32, to: u32) -> Result<Vec<Step>, Co
     let mut all = Vec::new();
     while let Some(r) = rows.next()? {
         let (author, how): (String, String) = (r.get(1)?, r.get(3)?);
-        let accepted_by = match how.starts_with('{').then(|| serde_json::from_str(&how)) {
+        let (writers, accepted_by) = match how.starts_with('{').then(|| serde_json::from_str(&how))
+        {
             Some(Ok(PageHow::Renamed { .. })) => continue,
-            Some(Ok(PageHow::Accepted { by, .. })) => Some(by),
-            _ => None,
+            // Its author stands at it, and somebody else can have given it other words.
+            Some(Ok(PageHow::Accepted { by, suggestion })) => {
+                (writers_of(c, suggestion)?, Some(by))
+            }
+            _ => (Vec::new(), None),
         };
+        let mut others: Vec<String> = std::iter::once(author).chain(writers).collect();
+        others.retain(|who| who != ME);
+        others.sort_unstable();
+        others.dedup();
         all.push(Step {
             version: r.get(0)?,
-            is_mine: author == ME || accepted_by.as_deref() == Some(ME),
-            author,
+            is_mine: others.is_empty() || accepted_by.as_deref() == Some(ME),
+            was_there: accepted_by
+                .as_deref()
+                .map_or(others.is_empty(), |by| by == ME),
+            others,
             at: r.get(2)?,
         });
     }
@@ -82,7 +98,7 @@ fn reading(c: &Connection, page: i64) -> Result<Option<PageReading>, CoreError> 
     )?;
     let mine = (steps(c, page, 0, now)?.iter())
         .rev()
-        .find(|step| step.is_mine)
+        .find(|step| step.was_there)
         .map(|step| step.version);
     let Some(number) = mine.max(checked) else {
         return Ok(None);
@@ -108,6 +124,8 @@ pub(super) fn keep_reading(tx: &Tx, page: i64) -> Result<(), CoreError> {
 
 struct Place {
     hunk: Hunk,
+    /// One of several new ones side by side: which passage, and where its own pieces begin and end.
+    beside: Option<(usize, Range<usize>)>,
     says: PlaceSince,
 }
 
@@ -118,9 +136,142 @@ struct Changed {
     places: Vec<Place>,
 }
 
+/// What one of them, or the owner, changed in one go.
+struct Run<'s> {
+    step: &'s Step,
+    /// By passage, what each of its pieces was and what it became.
+    passages: Vec<Vec<PageMark>>,
+}
+
+/// Everybody else who wrote in a passage, the last one first, and when that was.
+type Who<'s> = (Vec<&'s str>, i64);
+
+/// The passages that differ, with the pieces in them.
+fn passages(was: &str, now: &str) -> Vec<(Hunk, Vec<Marked<usize>>)> {
+    let found = hunks(was, now).0;
+    let near = |at: usize, in_new: bool| {
+        let far = |(_, hunk): &(usize, &Hunk)| {
+            let range = if in_new { &hunk.now } else { &hunk.was };
+            range.start.saturating_sub(at) + at.saturating_sub(range.end)
+        };
+        found.iter().enumerate().min_by_key(far).map(|(i, _)| i)
+    };
+    let mut marks: Vec<Vec<_>> = found.iter().map(|_| Vec::new()).collect();
+    for one in marks_between(was, now, near) {
+        marks[one.of].push(one);
+    }
+    // One without a piece is only blank lines.
+    (found.into_iter().zip(marks))
+        .filter(|(_, marks)| !marks.is_empty())
+        .collect()
+}
+
+/// Everybody else who wrote in some pieces, the last one first, and when that was. From what stands
+/// there now back through each change of it. Where that leads nowhere, it can have been any of them.
+fn who_wrote<'s>(runs: &[Run<'s>], marks: &[&PageMark]) -> Who<'s> {
+    let mut words: BTreeSet<&str> = (marks.iter())
+        .filter_map(|mark| mark.now.as_deref().or(mark.was.as_deref()))
+        .collect();
+    let mut found: Vec<&Step> = Vec::new();
+    for run in runs.iter().rev() {
+        for marks in &run.passages {
+            let is_it = |mark: &PageMark| {
+                let said = mark.now.as_deref().or(mark.was.as_deref());
+                said.is_some_and(|said| words.contains(said))
+            };
+            if marks.iter().any(is_it) {
+                words.extend(marks.iter().filter_map(|mark| mark.was.as_deref()));
+                found.push(run.step);
+            }
+        }
+    }
+    found.retain(|step| !step.is_mine);
+    if found.is_empty() {
+        found = (runs.iter().rev().map(|run| run.step))
+            .filter(|step| !step.is_mine)
+            .collect();
+    }
+    let mut who: Vec<&str> = Vec::new();
+    for one in found.iter().flat_map(|step| &step.others) {
+        if !who.contains(&one.as_str()) {
+            who.push(one);
+        }
+    }
+    (who, found.first().map_or(0, |step| step.at))
+}
+
+/// What a passage was as somebody read it, with what the owner changed in it since. Where the owner
+/// wrote in the very words that are new to them, it stays as it was read: then all of it is marked.
+fn read_with_mine(was: &str, mine: &str, read: &str) -> String {
+    let cut = |text: &str| -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        let mut last = None;
+        for letter in text.chars() {
+            let kind = (letter.is_alphanumeric(), letter.is_whitespace());
+            match all.last_mut() {
+                Some(word) if last == Some(kind) && kind.0 => word.push(letter),
+                _ => all.push(letter.into()),
+            }
+            last = Some(kind);
+        }
+        all
+    };
+    let [was, mine, read] = [was, mine, read].map(cut);
+    let ops = |to: &[String]| {
+        capture_diff_slices(Algorithm::Myers, &was, to)
+            .into_iter()
+            .filter(|op| !matches!(op, DiffOp::Equal { .. }))
+            .map(|op| (op.old_range(), op.new_range()))
+            .collect::<Vec<_>>()
+    };
+    let theirs = ops(&read);
+    let meets =
+        |a: &Range<usize>| (theirs.iter()).any(|(b, _)| a.start <= b.end && b.start <= a.end);
+    let mut all: Vec<(Range<usize>, &[String])> = (ops(&mine).into_iter())
+        .filter(|(at, _)| !meets(at))
+        .map(|(at, to)| (at, &mine[to]))
+        .chain(
+            theirs
+                .iter()
+                .map(|(at, to)| (at.clone(), &read[to.clone()])),
+        )
+        .collect();
+    all.sort_by_key(|(at, _)| at.start);
+    let (mut text, mut from) = (String::new(), 0);
+    for (at, to) in all {
+        text.extend(was[from..at.start].iter().chain(to).map(String::as_str));
+        from = at.end;
+    }
+    text.extend(was[from..].iter().map(String::as_str));
+    text
+}
+
+/// The text that was read, after the owner has changed `before` to `mine`. `None`: where both wrote,
+/// nobody can say what of it is whose.
+fn goes_on(before: &str, mine: &str, read: &str) -> Option<String> {
+    if read == before {
+        return Some(mine.to_owned());
+    }
+    let joined = join(before, mine, read);
+    let mut text = joined.text;
+    let mut places = conflicts(&text, joined.places, read);
+    // From below, so that the lines above stay right.
+    places.sort_by_key(|place| std::cmp::Reverse(place.line));
+    for place in places {
+        // What the owner took out as a whole is out.
+        let Some(now) = &place.now else { continue };
+        let to = place.text.map_or_else(String::new, |read| {
+            read_with_mine(place.was.as_deref().unwrap_or_default(), now, &read)
+        });
+        if !put_in(&mut text, place.line, now, &to) {
+            return None;
+        }
+    }
+    Some(text)
+}
+
 /// What others changed between two versions. What the owner changed meanwhile goes into the text that
-/// was read, by the join of every save. So it is never among the places, and where both wrote, the
-/// owner has seen what stood there.
+/// was read, so it is never among the places. When in doubt a change is marked.
 fn changed(c: &Connection, page: i64, since: u32, to: u32) -> Result<Changed, CoreError> {
     let now = version(c, page, Some(to))?;
     let steps = steps(c, page, since, to)?;
@@ -135,97 +286,155 @@ fn changed(c: &Connection, page: i64, since: u32, to: u32) -> Result<Changed, Co
     }
     let base = version(c, page, Some(since))?;
     let mut was = base.text.clone();
-    let mut before = base.text.clone();
-    // The ends of each run of the owner or of the others, and who it was.
     let mut loaded = vec![base];
-    let mut by_others: Vec<(usize, &Step)> = Vec::new();
-    for (i, step) in steps.iter().enumerate() {
-        if (steps.get(i + 1)).is_some_and(|next| {
-            next.is_mine == step.is_mine && (step.is_mine || next.author == step.author)
-        }) {
-            continue;
-        }
+    // One after the other of the same people is one run.
+    let ends: Vec<&Step> = (steps.iter().enumerate())
+        .filter(|(i, step)| {
+            (steps.get(i + 1)).is_none_or(|next| {
+                next.is_mine != step.is_mine || (!step.is_mine && next.others != step.others)
+            })
+        })
+        .map(|(_, step)| step)
+        .collect();
+    let of_others = || ends.iter().filter(|step| !step.is_mine);
+    let is_one = of_others().all(|step| {
+        step.others.len() == 1 && Some(&step.others) == of_others().next().map(|one| &one.others)
+    });
+    let mut runs = Vec::new();
+    for &step in &ends {
         let end = version(c, page, Some(step.version))?;
-        if step.is_mine {
-            was = if was == before {
-                end.text.clone()
-            } else {
-                join(&before, &end.text, &was).text
-            };
-        } else {
-            by_others.push((loaded.len(), step));
+        let before = loaded.last().map_or("", |v| v.text.as_str());
+        if step.is_mine
+            && let Some(text) = goes_on(before, &end.text, &was)
+        {
+            was = text;
         }
-        before = end.text.clone();
+        // Only if there are several of them anybody has to ask who it was.
+        let passages = if is_one {
+            Vec::new()
+        } else {
+            (passages(before, &end.text).into_iter())
+                .map(|(_, marks)| marks.into_iter().map(|one| one.mark).collect())
+                .collect()
+        };
+        runs.push(Run { step, passages });
         loaded.push(end);
     }
     if was == now.text {
         return Ok(nothing(now));
     }
-    let found = hunks(&was, &now.text).0;
-    let near = |at: usize, in_new: bool| {
-        let far = |(_, hunk): &(usize, &Hunk)| {
-            let range = if in_new { &hunk.now } else { &hunk.was };
-            range.start.saturating_sub(at) + at.saturating_sub(range.end)
-        };
-        found.iter().enumerate().min_by_key(far).map(|(i, _)| i)
-    };
-    let mut marks: BTreeMap<usize, Vec<_>> = BTreeMap::new();
-    for (i, mark, part) in marks_between(&was, &now.text, near) {
-        marks.entry(i).or_default().push((mark, part));
-    }
-    let last_of = |author: &str| {
-        by_others
-            .iter()
-            .rev()
-            .find(|(_, step)| step.author == author)
-    };
-    // Who took it out: the first of them whose version hasn't got it any more.
-    let took = |words: &str| {
-        let words = words.trim();
-        (by_others.iter())
-            .find(|(i, _)| loaded[i - 1].text.contains(words) && !loaded[*i].text.contains(words))
-    };
     let was_mine = |words: &str| {
         loaded.iter().rev().any(|v| {
             (Side::of(&v.text).parts.iter().zip(&v.writers))
                 .any(|(part, by)| part.words == words && by == ME)
         })
     };
-    let mut places = Vec::new();
-    let mut keys: BTreeMap<String, u32> = BTreeMap::new();
-    for (i, hunk) in found.iter().enumerate() {
-        let (old, new) = (&was[hunk.was.clone()], &now.text[hunk.now.clone()]);
-        let its = marks.remove(&i).unwrap_or_default();
-        let wrote = (its.iter())
-            .filter_map(|(_, part)| now.writers.get((*part)?))
-            .find_map(|by| last_of(by));
-        let Some((_, step)) = wrote.or_else(|| took(old)).or(by_others.last()) else {
-            continue;
-        };
-        let sum = hex(&Sha256::digest(format!("{old}\0{new}").as_bytes()));
-        let sum = &sum[..16];
-        let count = keys.entry(sum.to_owned()).or_default();
-        *count += 1;
-        let is_gone = !its.is_empty() && its.iter().all(|(mark, _)| mark.now.is_none());
-        places.push(Place {
-            hunk: hunk.clone(),
-            says: PlaceSince {
-                key: if *count == 1 {
-                    sum.to_owned()
-                } else {
-                    format!("{sum}-{count}")
-                },
-                by: shown(c, step.author.clone())?,
-                at: step.at,
-                // What was only carried to another place is still there.
-                took_out: is_gone
-                    && !now.text.contains(old.trim())
-                    && (its.iter()).any(|(mark, _)| mark.was.as_deref().is_some_and(was_mine)),
-                marks: its.into_iter().map(|(mark, _)| mark).collect(),
-            },
-        });
+    let cuts = pieces(&now.text);
+    let parts: Vec<Range<usize>> = (Side::from_pieces(&now.text, &cuts).parts.iter())
+        .map(|part| {
+            let from = cuts[part.piece as usize].from;
+            from..from + part.words.len()
+        })
+        .collect();
+    let mut found = Vec::new();
+    for (hunk, marks) in passages(&was, &now.text) {
+        let gone = marks.iter().all(|one| one.mark.now.is_none());
+        let took_out = gone
+            && (marks.iter())
+                .any(|one| !one.moved && one.mark.was.as_deref().is_some_and(was_mine));
+        // New pieces side by side can be of several people, and then each has a place of its own.
+        let is_new =
+            was[hunk.was.clone()].trim().is_empty() && marks.iter().all(|one| one.part.is_some());
+        let mut each: Vec<(Range<usize>, Vec<PageMark>, Who)> = Vec::new();
+        if is_new && !is_one {
+            for Marked { mark, part, .. } in &marks {
+                let who = who_wrote(&runs, &[mark]);
+                let part = part.map_or(hunk.now.clone(), |part| parts[part].clone());
+                match each.last_mut() {
+                    Some((at, marks, by)) if by.0 == who.0 => {
+                        at.end = part.end;
+                        marks.push(mark.clone());
+                    }
+                    _ => each.push((part, vec![mark.clone()], who)),
+                }
+            }
+        }
+        if each.len() > 1 {
+            let group = found.len();
+            found.extend(
+                (each.into_iter()).map(|(at, marks, who)| {
+                    (hunk.clone(), Some((group, at)), marks, who, took_out)
+                }),
+            );
+        } else {
+            let marks: Vec<_> = marks.into_iter().map(|one| one.mark).collect();
+            let who = who_wrote(&runs, &marks.iter().collect::<Vec<_>>());
+            found.push((hunk, None, marks, who, took_out));
+        }
     }
+    // What it was and is, and what stands beside it: the same change elsewhere is another one.
+    let keys = (found.iter())
+        .map(|(Hunk { was: old, now: all }, beside, ..)| {
+            let new = beside.as_ref().map_or(all, |(_, at)| at);
+            let line = |text: &str| text.trim().to_owned();
+            let above = now.text[..new.start].trim_end().lines().next_back();
+            let below = now.text[new.end..].trim_start().lines().next();
+            let says = [
+                &was[old.clone()],
+                &now.text[new.clone()],
+                &above.map(line).unwrap_or_default(),
+                &below.map(line).unwrap_or_default(),
+            ]
+            .join("\0");
+            hex(&Sha256::digest(says.as_bytes()))[..16].to_owned()
+        })
+        .collect();
+    let places = (found.into_iter().zip(numbered(keys)))
+        .map(|((hunk, beside, marks, (by, at), took_out), key)| {
+            Ok(Place {
+                hunk,
+                beside,
+                says: PlaceSince {
+                    key,
+                    by: by
+                        .into_iter()
+                        .map(|who| shown(c, who.to_owned()))
+                        .collect::<Result<_, _>>()?,
+                    at,
+                    took_out,
+                    marks,
+                },
+            })
+        })
+        .collect::<Result<Vec<_>, CoreError>>()?;
     Ok(Changed { was, now, places })
+}
+
+/// Two that nobody can tell from each other count together: `1/2` and `2/2`.
+fn numbered(keys: Vec<String>) -> Vec<String> {
+    let mut all: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for key in &keys {
+        all.entry(key.clone()).or_default().1 += 1;
+    }
+    (keys.into_iter())
+        .map(|key| match all.get_mut(&key) {
+            Some((nth, count)) if *count > 1 => {
+                *nth += 1;
+                format!("{key}-{nth}/{count}")
+            }
+            _ => key,
+        })
+        .collect()
+}
+
+/// Whether this one was seen. Of several that are the same each has to be: which of them it was that
+/// stood there, nobody can say any more.
+fn is_seen(seen: &[String], key: &str) -> bool {
+    let Some((sum, count)) = key.split_once('-') else {
+        return seen.iter().any(|one| one == key);
+    };
+    let all: usize = (count.split_once('/').and_then(|(_, all)| all.parse().ok())).unwrap_or(1);
+    (1..=all).all(|nth| seen.contains(&format!("{sum}-{nth}/{all}")))
 }
 
 /// Puts these places back as they were, and leaves everything else. Nothing if one of them isn't there
@@ -244,9 +453,50 @@ pub(super) fn without(
     if these.len() != places.iter().collect::<BTreeSet<_>>().len() {
         return Ok(None);
     }
-    let back = these
-        .iter()
-        .map(|p| (&p.hunk.now, &all.was[p.hunk.was.clone()]));
+    let mut back: Vec<(Range<usize>, &str)> = Vec::new();
+    for place in &these {
+        let Some((group, at)) = &place.beside else {
+            back.push((place.hunk.now.clone(), &all.was[place.hunk.was.clone()]));
+            continue;
+        };
+        // Of several new ones side by side, with the blank lines that only these need.
+        let beside: Vec<_> = (all.places.iter())
+            .filter_map(|other| {
+                let (its, range) = other.beside.as_ref()?;
+                (its == group).then_some((range, places.contains(&other.says.key)))
+            })
+            .collect();
+        let stays = |(_, goes): &&(&Range<usize>, bool)| !goes;
+        let above = beside
+            .iter()
+            .filter(stays)
+            .rfind(|(other, _)| other.start < at.start);
+        let below = beside
+            .iter()
+            .filter(stays)
+            .find(|(other, _)| other.start > at.start);
+        let mut was = "";
+        let from = match (above, below) {
+            (None, None) => {
+                was = &all.was[place.hunk.was.clone()];
+                place.hunk.now.clone()
+            }
+            (Some((above, _)), None) => {
+                above.end..beside.last().map_or(at.end, |(last, _)| last.end)
+            }
+            (_, Some((below, _))) => {
+                let first = (beside.iter()).find(|(other, goes)| {
+                    *goes && above.is_none_or(|(above, _)| other.start > above.start)
+                });
+                first.map_or(at.start, |(first, _)| first.start)..below.start
+            }
+        };
+        // Those that go together are one stretch, and the first of them says it.
+        if back.last().is_none_or(|(last, _)| *last != from) {
+            back.push((from, was));
+        }
+    }
+    let back = back.iter().map(|(at, was)| (at, *was));
     Ok(Some(with(&all.now.text, back)))
 }
 
@@ -273,7 +523,7 @@ impl Store {
                     .places
                     .into_iter())
                 .map(|place| place.says)
-                .filter(|place| !read.seen.contains(&place.key))
+                .filter(|place| !is_seen(&read.seen, &place.key))
                 .collect(),
             };
             Ok(PageSince {
@@ -305,7 +555,7 @@ fn saw(tx: &Tx, ctx: &Ctx, page: i64, number: u32, places: &[String]) -> Result<
     let shown = version(c, page, Some(number))?;
     if matches!(shown.how.as_str(), "not_taken" | super::suggest::SUGGESTED) {
         return Err(CoreError::Invalid(
-            "That version was never the page.".into(),
+            "That version was never the current version of the page.".into(),
         ));
     }
     let all = PageReading {
@@ -323,7 +573,7 @@ fn saw(tx: &Tx, ctx: &Ctx, page: i64, number: u32, places: &[String]) -> Result<
                 .filter(|key| read.seen.contains(key) || places.contains(key))
                 .cloned()
                 .collect();
-            if seen.len() == keys.len() {
+            if keys.iter().all(|key| is_seen(&seen, key)) {
                 all
             } else {
                 PageReading { seen, ..read }

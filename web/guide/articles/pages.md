@@ -17,8 +17,8 @@ Use pages to keep instructions and decisions in a project wiki or in [Docs](guid
 - Open the page’s three-dot menu, **More about this page**, and choose `button:Add a subpage`. To move an existing page, drag it onto another page in the list or choose `button:Put inside…`.
 - Each paragraph, heading or table is a block. Type `/` on a new line to insert one. Point at a block and use the six dots beside it to move the block, or press them and choose `button:Turn into` to change its format.
 - Type `/` and choose **Issues** for a live list of open issues. Set a filter or choose `button:Use a saved view`. If the list is empty, check the team and filters.
-- Agents send what they read to their AI provider. Under `button:Share…`, choose **Can’t see it**, **Can read it**, **Can suggest** or **Can write**. Choose **Only some…** to give single agents rights of their own. The others can’t see the page then. Check which subpages this affects. Hiding a page leaves earlier conversations intact.
-- To review what your agents suggest, to suggest a change yourself, or to see what is new on a page, read [Changes on a page](guide:page-changes).
+- Agents send what they read to their AI provider. Under `button:Share…`, choose **Can’t see it**, **Can read it**, **Can suggest** or **Can write**. Choose **Only some…** to set access for each agent. Agents you leave out can’t see the page. Check which subpages this affects. Hiding a page leaves earlier conversations intact.
+- See [Changes on a page](guide:page-changes) to review recent edits, review your agents’ suggestions or suggest changes yourself.
 - Under the title, click the date or time beside **Edited** to open `button:Versions` and review the latest change. Click an agent’s name to open their profile.
 - While editing, click the words added and removed at the bottom of the page to compare your changes with the original text. Click the word count to see the estimated reading time and token count.
 - If an edit looks wrong, open the three-dot menu, choose `button:Versions` and compare an earlier version with **Now**. `button:Restore this version` adds a version and keeps the others.

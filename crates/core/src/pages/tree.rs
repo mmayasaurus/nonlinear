@@ -7,6 +7,7 @@ use nonlinear_wire::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
+use super::place::all_rights;
 use super::write::{self, version};
 use crate::views::{VISIBLE_TEAMS, shown};
 use crate::{Actor, CoreError, Ctx, Store, Tx, days, issues::clean_title, store::newest_event};
@@ -554,14 +555,14 @@ impl Store {
                     let mut only = Vec::new();
                     for PageFor { agent, access } in agents {
                         let Some(crew) = active(c, agent)? else { continue };
-                        if let Some(id) = p.parent && rights_of(c, crew, id)?.as_str() < word(*access) {
+                        if let Some(id) = p.parent && all_rights(c, id)?.of(crew) < word(*access) {
                             let parent = find(c, ctx, id, tx.now, false)?;
                             return Err(CoreError::Invalid(format!("Change access to “{}” first. A subpage can’t give agents more access than its parent.", parent.name)));
                         }
                         only.push((crew, *access));
                     }
                     if only.is_empty() {
-                        return Err(CoreError::Invalid("Choose at least one agent, or “Can’t see it” for all of them.".into()));
+                        return Err(CoreError::Invalid("Give at least one agent access. To hide the page from everyone else, choose “Can’t see it” under “Your agents”.".into()));
                     }
                     c.execute("UPDATE pages SET access='none' WHERE id=?1", [page])?;
                     super::suggest::set(c, &super::suggest::suggest_key(page), None)?;
@@ -618,14 +619,6 @@ pub(super) fn word(access: PageAccess) -> &'static str {
         PageAccess::Read => "read",
         PageAccess::Suggest => "suggest",
         PageAccess::Write => "write",
-    }
-}
-
-/// What this agent can do with a page where it is, in the words of `LIVE`.
-pub(super) fn rights_of(c: &Connection, crew: i64, page: i64) -> Result<String, CoreError> {
-    match with_page(c, Actor::Crew(crew), page, |row| Ok(row.get(5)?)) {
-        Err(CoreError::NotFound(_)) => Ok("none".into()),
-        rights => rights,
     }
 }
 

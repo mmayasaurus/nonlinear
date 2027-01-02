@@ -330,7 +330,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
-          gone={(where) => (where === 'name' ? 'the name of a page that’s no longer available' : where === 'text' ? 'on a page that’s no longer available' : isSuggestion(where) ? 'as a suggestion for a page that’s no longer available' : 'about a page that’s no longer available')}
+          gone={(where) => (where === 'name' ? 'the name of a page that’s no longer available' : where === 'text' ? 'on a page that’s no longer available' : isSuggestion(where) ? 'Suggestion for a page that’s no longer available' : 'about a page that’s no longer available')}
           write={write}
           throwAway={throwAway}
           drop={drop}

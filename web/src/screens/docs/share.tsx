@@ -21,10 +21,10 @@ const levels: readonly { id: Access; name: string; note: (agents: string, what: 
   { id: 'suggest', name: 'Can suggest', note: (agents) => `${agents} can read it and suggest changes for you to review.`, done: 'Your agents can suggest changes to this page now' },
   { id: 'write', name: 'Can write', note: (agents) => `${agents} can read it and change it.`, done: 'Your agents can now edit this page' },
 ]
-const some = { id: 'some', name: 'Only some…', note: 'Only the agents you choose can see this page.' } as const
+const some = { id: 'some', name: 'Only some…', note: 'Only the agents you choose can see this page. This can affect subpages too. Agents send what they read to their AI provider.' } as const
 
 export const accessOf = (page: Pick<PageLine, 'private' | 'only_owner_writes' | 'suggests' | 'only_some'>): Access => (page.private ? 'none' : page.only_some ? 'some' : !page.only_owner_writes ? 'write' : page.suggests ? 'suggest' : 'read')
-export const accessInWords = (access: Access) => (access === 'some' ? 'Only some can see it' : '') || (levels.find(({ id }) => id === access)?.name ?? '')
+export const accessInWords = (access: Access) => (access === 'some' ? 'Only selected agents have access' : '') || (levels.find(({ id }) => id === access)?.name ?? '')
 
 const COMPANY = 'Agents send what they read to their AI provider.'
 
@@ -118,7 +118,7 @@ export function YourAgents({ page, what, inside, onAccess, only, returnTo, off, 
   )
 }
 
-const rights = [{ id: 'none', name: 'Can’t see it' }, { id: 'read', name: 'Can read' }, { id: 'suggest', name: 'Can suggest' }, { id: 'write', name: 'Can write' }] as const
+const rights = [{ id: 'none', name: 'Can’t see it' }, { id: 'read', name: 'Can read it' }, { id: 'suggest', name: 'Can suggest' }, { id: 'write', name: 'Can write' }] as const
 
 /** Each agent with what it can do. Nothing changes before it is saved: what an agent has read once can't be
     taken back. */
@@ -134,7 +134,7 @@ function OnlySome({ crew, agents, onSet, onSaved, onCancel, returnTo, off }: Non
   const of = (name: string) => chosen.find(({ agent }) => agent === name)?.access ?? 'none'
   const isNew = crew.some((name) => of(name) !== (before.find(({ agent }) => agent === name)?.access ?? 'none'))
   return (
-    <div ref={box} className="docs-only-some" role="group" aria-label="Agents who can see this page" tabIndex={-1}>
+    <div ref={box} className="docs-only-some" role="group" aria-label="Page access by agent" tabIndex={-1}>
       <LongList label="Agents" rows={crew} keep={(name) => of(name) !== 'none'}>
         {(shown) => <ul>
           {shown.map((name) => (
@@ -150,7 +150,7 @@ function OnlySome({ crew, agents, onSet, onSaved, onCancel, returnTo, off }: Non
       {(isNew || onCancel) && <Answers
         sending={isSending ? 'set' : undefined}
         answers={[
-          { id: 'set', name: 'Save access', off: off ?? (chosen.length === 0 ? 'Choose at least one agent, or “Can’t see it” for all of them.' : undefined), onPress: () => {
+          { id: 'set', name: 'Save access', off: off ?? (chosen.length === 0 ? 'Give at least one agent access. To hide the page from everyone else, choose “Can’t see it” under “Your agents”.' : undefined), onPress: () => {
             sent()
             send('some', () => onSet([...chosen]), () => {
               taken()
@@ -165,7 +165,7 @@ function OnlySome({ crew, agents, onSet, onSaved, onCancel, returnTo, off }: Non
           } },
         ]}
       />}
-      {problem !== undefined && <Refused what="Access wasn’t changed.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="Check who has access before trying again.">{problem}</Refused>}
     </div>
   )
 }
@@ -218,7 +218,7 @@ function Question({ title, says, name, onSet, onSaved, onCancel, returnTo, off }
           },
         ]}
       />
-      {problem !== undefined && <Refused what="Access wasn’t changed.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="Check who has access before trying again.">{problem}</Refused>}
     </div>
   )
 }

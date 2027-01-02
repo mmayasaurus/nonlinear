@@ -333,7 +333,8 @@ pub struct PageSince {
 pub struct PlaceSince {
     /// What it was and what it is, so the same place with other words is another one.
     pub key: String,
-    pub by: String,
+    /// Everybody else who wrote in it since, the last one first.
+    pub by: Vec<String>,
     pub at: crate::Ms,
     /// The reader wrote it, and now it is gone.
     pub took_out: bool,

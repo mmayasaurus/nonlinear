@@ -8,9 +8,12 @@ const ENOUGH = 0.6
 /** Nobody sees a page behind another window, or below a question or the search. */
 const isAt = () => document.visibilityState === 'visible' && document.hasFocus() && !document.querySelector('.veil:not([data-exiting])')
 
+/** The text of a page, as it can be written, read or seen as text. Nothing that stands around it. */
+const TEXT = ':scope > .page-text .page-write, :scope > .page-text .markdown, .page-plain textarea'
+
 /** Says which of the marked places (`data-changed`) somebody had in front of them: in sight for a
     moment, in a window that they were at. With `marks` off it says so once of the text itself, with no
-    place. A page that was only opened is never said. `of`: another one begins anew. */
+    place: what stands around that, such as the line about suggestions, is no text. A page that was only opened is never said. `of`: another one begins anew. */
 export function useInFront(root: RefObject<HTMLElement | null>, { isOn, marks, of, onSeen }: { isOn: boolean; marks: boolean; of: string; onSeen: (places: readonly number[]) => void }) {
   const seen = useEffectEvent(onSeen)
   useEffect(() => {
@@ -49,7 +52,7 @@ export function useInFront(root: RefObject<HTMLElement | null>, { isOn, marks, o
     }, { threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, ENOUGH, 0.8, 1] })
     const watched = new Set<Element>()
     const watch = () => {
-      const now = new Set<Element>(marks ? box.querySelectorAll('[data-changed]') : [box])
+      const now = new Set<Element>(box.querySelectorAll(marks ? '[data-changed]' : TEXT))
       for (const one of watched) {
         if (now.has(one)) continue
         look.unobserve(one)
@@ -63,9 +66,9 @@ export function useInFront(root: RefObject<HTMLElement | null>, { isOn, marks, o
         look.observe(one)
       }
     }
-    // A long text is drawn piece by piece.
+    // A long text is drawn piece by piece, and the editor comes a moment after the page.
     const drawn = new MutationObserver(watch)
-    if (marks) drawn.observe(box, { childList: true, subtree: true })
+    drawn.observe(box, { childList: true, subtree: true, ...(marks && { attributes: true, attributeFilter: ['data-changed'] }) })
     watch()
     const turn = () => {
       for (const one of inSight) {

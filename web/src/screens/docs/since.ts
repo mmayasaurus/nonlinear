@@ -52,8 +52,12 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
       .then(() => store.askAgain(ask(page, null)))
       .catch(() => { /* It stays unread, and is marked again the next time. */ })
   }
+  const isCurrent = view !== undefined && view.version === now?.version
+  /** Nobody decides on what they haven't seen. */
+  const notYet = () => Promise.reject(new Error('The page is still loading the latest changes. Try again in a moment.'))
   const change = (keys: readonly string[]) => {
-    if (!now?.read) return Promise.resolve()
+    if (!isCurrent) return notYet()
+    if (!now.read) return Promise.resolve()
     return onChange({ take_back_since: { since: now.read.version, places: [...keys], from: now.sha } })
   }
   const marked = places.filter((place) => !place.took_out)
@@ -66,33 +70,34 @@ export function usePageSince(page: number, view: PageView | undefined, onChange:
   const version = now?.version ?? view?.version ?? 0
   return {
     changed: first ? {
-      by: first.by, at: first.at, version,
-      people: [...new Set(newest(marked).map(({ by }) => by))],
+      by: first.by[0] ?? '', at: first.at, version,
+      people: [...new Set(newest(marked).flatMap(({ by }) => by))],
       ...(now?.read && { readAt: now.read.at }),
       places: marked.flatMap(({ key, by, marks }) => marks.map((mark) => ({ ...mark, key, by }))),
       isRead: !marked.some(isNews),
     } : null,
     left_out: gone ? {
-      by: gone.by, at: gone.at, version,
+      by: gone.by[0] ?? '', at: gone.at, version,
       pieces: out.flatMap(({ marks }) => marks.map(({ line, was }) => ({ line, text: was ?? '' }))),
     } : null,
     since: {
+      isCurrent,
       onSaw: (keys) => {
-        // The page and its places are two answers, and one can be there before the other.
-        if (view?.version !== now?.version) return
+        if (!isCurrent) return
         const news = keys.filter((key) => !seen.includes(key))
         // The page itself counts once for each version, and only if that says something new.
-        if (news.length > 0 || (keys.length === 0 && places.length === 0 && now && now.read?.version !== now.version)) saw(news)
+        if (news.length > 0 || (keys.length === 0 && places.length === 0 && now.read?.version !== now.version)) saw(news)
       },
       onRead: () => {
+        if (!isCurrent) return
         saw(keysOf(marked))
         const at = Date.now()
-        if (now) keep((was) => (was?.of === of ? after(was, now, at, keysOf(marked)) : was))
+        keep((was) => (was?.of === of ? after(was, now, at, keysOf(marked)) : was))
       },
       onTakeBack: () => change(keysOf(marked)),
       onPutBack: () => change(keysOf(out)),
       onLeaveOut: async () => {
-        if (!now) return
+        if (!isCurrent) return notYet()
         await store.call({ window: { saw_page: { page, version: now.version, places: keysOf(out) } } })
         keep((was) => (was?.of === of ? { ...was, seen: [...was.seen, ...keysOf(out)] } : was))
         store.askAgain(ask(page, null)).catch(() => { /* The next visit asks anyway. */ })

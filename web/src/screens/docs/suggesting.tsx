@@ -39,10 +39,10 @@ export function SuggestFoot({ suggesting, edit: { foot, root }, onSent, onDiscar
   return (
     <section aria-label="Suggesting" className="page-foot" ref={foot}>
       <div className="page-foot-line docs-suggest-foot">
-        <span role="status">{state ?? (text.isWritten ? 'Your suggestion isn’t sent yet.' : 'What you write becomes a suggestion. The page stays as it is.')}</span>
+        <span role="status">{state ?? (text.isWritten ? 'You haven’t sent your suggestion yet.' : 'You’re suggesting changes. The page won’t change until they’re accepted.')}</span>
         {text.isWritten && (
           <Goes returnTo={toText}>
-            <Button look="quiet" onPress={onDiscard}>Discard</Button>
+            <Button look="quiet" onPress={onDiscard}>Discard draft</Button>
             <Popup label="Suggest a change" width={340} side="top end" isOpen={isOpen} onOpenChange={setOpen} returnTo={toText}
               button={<Button look="primary" size="small">Suggest…</Button>}>
               <Ready {...{ suggesting, off }} onClose={() => { setOpen(false) }} onSent={onSent} />
@@ -54,23 +54,32 @@ export function SuggestFoot({ suggesting, edit: { foot, root }, onSent, onDiscar
   )
 }
 
-/** What was changed, why, and the press that sends it. The two texts are compared once, when it opens. */
-function Ready({ suggesting: { text, from, why, onWhy, onSuggest }, onClose, onSent, off }: Pick<SuggestFootProps, 'suggesting' | 'onSent' | 'off'> & { onClose: () => void }) {
-  const [places] = useState(() => {
-    const [was, now] = [from.split('\n'), text.value.split('\n')]
-    return changedLines(was, now).map(({ a0, a1, b0, b1 }) => ({ was: was.slice(a0, a1).join('\n').trim(), now: now.slice(b0, b1).join('\n').trim() }))
-      .filter((place) => place.was !== '' || place.now !== '')
-  })
+const passagesOf = (from: string, text: string) => {
+  const [was, now] = [from.split('\n'), text.split('\n')]
+  return changedLines(was, now).map(({ a0, a1, b0, b1 }) => ({ was: was.slice(a0, a1).join('\n').trim(), now: now.slice(b0, b1).join('\n').trim() }))
+    .filter((place) => place.was !== '' || place.now !== '')
+}
+
+/** What was changed, why, and the press that sends it. Only what shows here is sent: if the draft
+    changes meanwhile, in another window, somebody has to look at it again first. */
+export function Ready({ suggesting: { text, from, why, onWhy, onSuggest }, onClose, onSent, off }: Pick<SuggestFootProps, 'suggesting' | 'onSent' | 'off'> & { onClose: () => void }) {
+  const [shown, show] = useState(() => ({ from, text: text.value, places: passagesOf(from, text.value) }))
+  const isOld = shown.text !== text.value || shown.from !== from
+  /** These words were sent, and the page had them already. */
+  const [said, setSaid] = useState<string>()
+  const { places } = shown
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf('suggest')
   const suggest = () => {
-    send('suggest', { no: 'Your suggestion wasn’t sent. Your text is still in the page’s draft.' }, async () => {
-      const count = await onSuggest()
-      toast(count === 0
-        ? { text: 'Nothing to suggest', note: 'The page already says this.' }
-        : { text: `Suggested ${counted(count, 'change')}`, icon: 'check', note: 'The page changes once somebody accepts.' })
+    send('suggest', { no: 'Your suggestion is still in drafts. Check the page before sending it again.' }, async () => {
+      const count = await onSuggest(shown)
+      if (count === 0) {
+        setSaid(shown.text)
+        return
+      }
+      toast({ text: `Suggested ${counted(count, 'change')}`, icon: 'check', note: 'Each change takes effect when it’s accepted.' })
       onClose()
-      if (count > 0) onSent()
+      onSent()
     })
   }
   return (
@@ -81,12 +90,17 @@ function Ready({ suggesting: { text, from, why, onWhy, onSuggest }, onClose, onS
         {places.length > SHOWN && <p>And {counted(places.length - SHOWN, 'more passage')}.</p>}
       </div>
       <Field label="Why? (optional)" value={why} onChange={onWhy} autoFocus onKeyDown={(event) => {
-        if (event.key === 'Enter' && off === undefined && !isSending) suggest()
+        if (event.key === 'Enter' && off === undefined && !isSending && !isOld) suggest()
       }} />
-      {problem !== undefined && <Refused what="Your suggestion wasn’t sent.">{problem}</Refused>}
+      {problem !== undefined && <Refused what="Check the page before trying again.">{problem}</Refused>}
+      <p role="status" className="docs-suggest-says">
+        {isOld && !isSending ? 'This suggestion was changed in another window. Look at it again before you send it.' : said === text.value ? 'Nothing was sent. The page already says this.' : null}
+      </p>
       <div className="docs-suggest-acts">
         <Button size="small" look="quiet" onPress={onClose}>Cancel</Button>
-        <Button size="small" off={off} isPending={isSending} onPress={suggest}>Suggest</Button>
+        {isOld && !isSending
+          ? <Button size="small" onPress={() => { show({ from, text: text.value, places: passagesOf(from, text.value) }) }}>Show the changes</Button>
+          : <Button size="small" off={off} isPending={isSending} onPress={suggest}>Suggest</Button>}
       </div>
     </div>
   )
@@ -110,11 +124,11 @@ export function Unsent({ names, onContinue, onDiscard, returnTo }: { names: read
         isQuiet
         lead={<span className="docs-strip-icon"><Icon name="comment" size={20} /></span>}
         acts={<>
-          <Button look="text" onPress={() => { sent(); onContinue(name) }}>Continue</Button>
-          <Quietly><Button look="text" onPress={() => { sent(); onDiscard(name) }}>Discard</Button></Quietly>
+          <Button look="text" onPress={() => { sent(); onContinue(name) }}>Resume draft</Button>
+          <Quietly><Button look="text" onPress={() => { sent(); onDiscard(name) }}>Discard draft</Button></Quietly>
         </>}
       >
-        {names.length === 1 ? 'You have a suggestion for this page that isn’t sent yet.' : `You have ${String(names.length)} suggestions for this page that aren’t sent yet.`}
+        {names.length === 1 ? 'You have an unsent suggestion for this page.' : `You have ${String(names.length)} unsent suggestions for this page.`}
       </Strip>
     </div>
   )

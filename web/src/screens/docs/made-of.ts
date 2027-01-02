@@ -44,7 +44,7 @@ export interface PageChange {
   version: number
   /** Where they stand in the page's text as it is now, after whatever somebody wrote since. The
       core works that out anew with each version. `key`: several pieces can be one place. */
-  places: readonly (ChangedPlace & { by?: string; key?: string })[]
+  places: readonly (ChangedPlace & { by?: readonly string[]; key?: string })[]
   /** All of it was in front of the owner. It is marked for as long as they stay here. */
   isRead?: boolean
 }
@@ -151,6 +151,9 @@ export interface AboutPage {
 
 /** What can be done about what others changed since the owner read the page. */
 export interface SinceRead {
+  /** These places are those of the page that shows. The two are two answers, and one can be there
+      before the other. Until both are, nothing of it can be decided. */
+  isCurrent: boolean
   /** These places of the version that shows were in front of them, by their keys. With none: the page. */
   onSaw: (keys: readonly string[]) => void
   /** They need no marks any more, whether they looked at each or not. */
@@ -175,8 +178,9 @@ export interface PageSuggesting {
   from: string
   why: string
   onWhy: (why: string) => void
-  /** Ends with the number of suggestions that it became. */
-  onSuggest: () => Promise<number>
+  /** Sends these very words, and no others that came meanwhile. Ends with the number of suggestions
+      that they became. With none, the draft stays. */
+  onSuggest: (shown: { from: string; text: string }) => Promise<number>
 }
 
 /** The page that is open, with what somebody is writing in it. */

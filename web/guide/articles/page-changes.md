@@ -9,14 +9,15 @@ gallery: [docs]
 checked: 2027-01-01 91c8475a75
 tried: not yet
 ---
-See what others changed on a [page](guide:pages) since you last read it, and decide on what they suggest.
+See what others changed on a [page](guide:pages) since you last read it and review their suggestions.
 
 ## Good to know
 
-- When somebody else has changed a page, the changes are marked when you open it, with who made them. Your own changes are never marked. `button:Next change` goes from one to the next.
-- A change counts as read once it has been in view for a moment. The marks stay while you’re on the page and are gone the next time. `button:Mark as read` ends them at once.
-- `button:Undo` takes the marked changes back and keeps everything else. If an agent removed something you wrote, `button:Restore` puts it back.
-- With **Can suggest** under `button:Share…`, what an agent writes waits beside the page. Choose `button:Accept`, `button:Edit` or `button:Decline` there, or in the [Inbox](guide:inbox) under **Suggested**.
-- If the passage has changed since, both texts show and you edit the suggestion first. Use `button:Undo` under **Past suggestions** to take an answer back.
-- Under **Share…**, tick the agents that can decide on suggestions for this page. An agent never decides on its own.
-- To suggest a change yourself, choose **Suggesting** above the text. What you write stays a draft and never goes into the page by itself. `button:Suggest…` shows your changes, asks why and puts them beside the page.
+- When you open a page, Nonlinear highlights what others changed since you last read it and shows who made each change. Your own edits are never highlighted. Choose `button:Next change` to jump to the next one.
+- A change counts as read after it’s been in view for a second. It stays highlighted until you leave the page or new changes arrive. Choose `button:Mark as read` to clear all the highlights now.
+- Choose `button:Undo` to reverse only the highlighted changes. If an agent removed text you wrote, choose `button:Restore` to put it back.
+- Choose **Can suggest** under `button:Share…` to let agents propose changes without editing the page directly. Review suggestions on the page or under **Suggested** in the [Inbox](guide:inbox). Choose `button:Accept`, `button:Edit` or `button:Decline`.
+- If the passage has changed since the suggestion was made, you’ll see both versions. Edit the suggestion before accepting it. To reopen a suggestion, choose `button:Undo` under **Past suggestions**.
+- Under `button:Share…`, select the agents who can review suggestions for this page. Agents can’t decide on suggestions they wrote or helped with.
+- Choose **Suggesting** above the text. Your changes stay in a draft until you send them. Choose `button:Suggest…` to preview them and optionally explain why. Choose `button:Suggest` to send them for review. The page changes only when a suggestion is accepted.
+- Files can’t be part of a suggestion yet. Switch to **Editing** to add one.

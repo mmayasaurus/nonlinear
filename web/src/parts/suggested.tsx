@@ -7,6 +7,7 @@ import type { SuggestionView } from '../wire/SuggestionView.ts'
 import { Ago } from './ago.tsx'
 import { Button } from './button.tsx'
 import { plainWords, wordsChanged } from './changed.ts'
+import { ChangedRuns } from './changed-passages.tsx'
 import { copyText } from './copy-button.tsx'
 import type { Drafting } from './drafts.ts'
 import { Field } from './field.tsx'
@@ -248,9 +249,7 @@ export function Passage({ was, now, shows }: { was: string | null; now: string |
     const runs = wordsChanged(was === null ? plainWords(text) : plainWords(was), plainWords(text)).filter(({ kind }) => !(shows && kind === 'gone'))
     return (
       <p className="page-text">
-        {runs.map(({ text: words, kind }, i) => (kind === 'same' ? <Words key={i}>{words}</Words> : kind === 'new'
-          ? <mark key={i} className="changed-new"><span className="unseen">added </span><Words>{words}</Words></mark>
-          : <del key={i} className="changed-gone"><span className="unseen">removed </span><Words>{words}</Words></del>))}
+        <ChangedRuns runs={runs} isSuggested />
       </p>
     )
   }

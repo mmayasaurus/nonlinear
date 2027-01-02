@@ -958,3 +958,31 @@ fn single_agents_read_suggest_or_write_and_the_others_see_nothing() {
     w.access(true, false);
     assert_eq!([&b, &c, &d].map(|agent| can(agent, w.page)), ["write"; 3]);
 }
+
+/// Whoever gets access to the project later finds the limits that were there before the move.
+#[test]
+fn a_moved_page_keeps_its_limits_for_agents_that_come_later() {
+    let w = World::new();
+    let s = &w.b.store;
+    w.b.agent("agent-a", "one");
+    let inside = NewPage {
+        name: "Inside".into(),
+        text: BASE.into(),
+        parent: Some(w.page),
+        ..Default::default()
+    };
+    let child = s.new_page(&owner_ctx(), &inside).unwrap();
+    w.change(PageAction::AccessFor(vec![PageFor {
+        agent: "agent-a".into(),
+        access: PageAccess::Write,
+    }]));
+    s.move_page(&owner_ctx(), child, None, None).unwrap();
+    // As with one of another team: nobody who was there at the move could see less than now.
+    let late = w.b.agent("agent-b", "two");
+    assert!(matches!(
+        s.page(&late.ctx(), child, None),
+        Err(CoreError::NotFound(_))
+    ));
+    let view = s.page(&owner_ctx(), child, None).unwrap();
+    assert_eq!((view.line.only_some, view.only.len()), (true, 1));
+}

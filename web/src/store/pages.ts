@@ -123,14 +123,14 @@ export function usePageSuggesting(page: number, view: PageView | undefined): Pag
     from: draft?.from ?? current,
     why: drafts[`why-${key}`]?.text ?? '',
     onWhy: (words) => { write(`why-${key}`, words) },
-    onSuggest: async () => {
-      if (!draft) return 0
+    onSuggest: async ({ from, text: sent }) => {
       const why = drafts[`why-${key}`]?.text ?? ''
-      const sent = draft.text
       const wrote = await store.call({ write_page: {
-        page, text: sent, start: draft.from, from: null, section: null, append: false, take_out: false, beside: false, cuts: false, suggest: true, why: why.trim(),
+        page, text: sent, start: from, from: null, section: null, append: false, take_out: false, beside: false, cuts: false, suggest: true, why: why.trim(),
       } })
-      if (typeof wrote !== 'object' || !('suggested' in wrote)) throw new Error('The page couldn’t take the suggestion. Your text is still here. Try again in a moment.')
+      if (typeof wrote !== 'object' || !('suggested' in wrote)) throw new Error('Nonlinear couldn’t confirm your suggestion. Your draft is still here. Check the page before trying again.')
+      // Nothing was recorded, so this draft is the only place where the words are.
+      if (wrote.suggested.ids.length === 0) return 0
       // Whoever wrote on meanwhile goes on from what was sent.
       putAway(key, sent)
       putAway(`why-${key}`, why)

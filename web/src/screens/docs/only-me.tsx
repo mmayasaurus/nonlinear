@@ -26,7 +26,7 @@ export function OnlyMe({ onSome, ...sharing }: Omit<Parameters<typeof YourAgents
           Share…
         </Button>
       </div>
-      {isOpen && <div className="docs-only-me-share"><YourAgents {...sharing} look="bar" />{onSome && <Button look="text" onPress={onSome}>Choose single agents…</Button>}</div>}
+      {isOpen && <div className="docs-only-me-share"><YourAgents {...sharing} look="bar" />{onSome && <Button look="text" onPress={onSome}>Choose agents…</Button>}</div>}
     </Panel>
   )
 }

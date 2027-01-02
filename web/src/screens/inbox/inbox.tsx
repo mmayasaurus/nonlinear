@@ -150,7 +150,7 @@ export function Inbox(props: InboxProps) {
   const shown = all.find(({ id }) => String(id) === isOpen)
   const waiting = Math.max(props.suggestedTotal ?? 0, sorted.suggested.length)
   const total = onlyUnread ? unreadCount : props.total
-  const sub = part === 'suggested' ? `${counted(waiting, 'suggestion')} to look at. Nothing changes until you accept.`
+  const sub = part === 'suggested' ? `${counted(waiting, 'item')} to review. Suggestions take effect only when accepted.`
     : total === undefined ? 'Recent activity. No reply needed.' : `${counted(total, onlyUnread ? 'unread item' : 'item')}. No reply needed.`
   const lost = <Lost {...props} />
   const list = useRef<PaneListRef>(null)
@@ -246,7 +246,7 @@ export function Inbox(props: InboxProps) {
       <Panes>
         <div className="inbox-list" ref={column}>
           <div className="inbox-parts">
-            <Segments<InboxPart> label="Which part" size="medium" value={part} onChange={(to) => {
+            <Segments<InboxPart> label="Inbox view" size="medium" value={part} onChange={(to) => {
               setOwn(to)
               props.onPart?.(to)
             }}
@@ -255,7 +255,7 @@ export function Inbox(props: InboxProps) {
           <PaneList
             key={part}
             ref={list}
-            label={part === 'suggested' ? 'What your agents suggest' : 'What happened'}
+            label={part === 'suggested' ? 'Suggestions from your agents' : 'What happened'}
             groups={groups}
             isOwn={(key) => filtering.current || reading.current.has(Number(key))}
             open={shown && (!onlyUnread || shown.read_at === null) ? String(shown.id) : null}
@@ -280,7 +280,7 @@ export function Inbox(props: InboxProps) {
         </div>
         {shown?.circle ? <Circle {...props} key={shown.id} circle={shown.circle} returnTo={goOn} /> : shown ? <Shown {...props} key={shown.id} line={shown} /> : (
           <Quiet>{all.length > 0 ? <Empty title="This item is no longer available.">Select another item in the sidebar.</Empty>
-            : part === 'suggested' ? <Empty icon="comment" title="No suggestions waiting">When an agent suggests a change to a page, you can accept, edit or decline it here or on the page.</Empty>
+            : part === 'suggested' ? <Empty icon="comment" title="No suggestions waiting">You can accept, edit or decline your agents’ suggestions here or on the page.</Empty>
               : <Empty icon="inbox" title="No activity yet">See when agents complete issues, get stuck, or hand work back.</Empty>}</Quiet>
         )}
       </Panes>

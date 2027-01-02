@@ -4,6 +4,7 @@ import { BothValues } from '../parts/both-values.tsx'
 import { Boxes } from '../parts/boxes.tsx'
 import { Button } from '../parts/button.tsx'
 import { Answer, Choices, Swatches } from '../parts/choices.tsx'
+import { ChangedPassages, ChangedRuns } from '../parts/changed-passages.tsx'
 import { Dialog } from '../parts/dialog.tsx'
 import { Empty } from '../parts/empty.tsx'
 import { FieldAsk } from '../parts/field-ask.tsx'
@@ -268,6 +269,8 @@ export const places: Record<string, Words> = {
   'Graph as a table, a column': (text) => graph({ column: text, asTable: true }),
   'Suggested': (text) => suggested(text, true),
   'Suggested, closed': (text) => suggested(text, false),
+  'ChangedRuns': (text) => <p><ChangedRuns runs={[{ text, kind: 'new' }]} /></p>,
+  'ChangedPassages': (text) => <ChangedPassages places={[{ line: 0, was: null, now: text }]} />,
   'Passage': (text) => <Passage was="" now={text} />,
   'Keys': (text) => <Keys press={[text]} />,
   'LongList': (text) => <LongList label="Lines" rows={[text]} problem={text}>{() => <RestOf names={[text]} />}</LongList>,

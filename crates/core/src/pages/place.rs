@@ -1,11 +1,11 @@
 //! Where a page lies among the others, and the way back from a move.
 use std::collections::BTreeMap;
 
-use nonlinear_wire::{ChangedSince, PageAccess, PageLine};
+use nonlinear_wire::{ChangedSince, PageAccess};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::tree::{find, rights_of, word};
+use super::tree::{find, word};
 use crate::store::newest_event;
 use crate::undo_rules::events_of_step;
 use crate::{Actor, CoreError, Ctx, Store, Tx};
@@ -42,7 +42,7 @@ pub(super) fn put(
 ) -> Result<(), CoreError> {
     let c = tx.conn;
     let was = find(c, tx.ctx, page, tx.now, true)?;
-    let each_had = of_each(c, page)?;
+    let had = all_rights(c, page)?;
     if let Some(id) = parent {
         let new = find(c, tx.ctx, id, tx.now, false)?;
         let inside_itself: bool = c.query_row(
@@ -116,19 +116,8 @@ pub(super) fn put(
     }
     // A page has never more access than what it lies in. Outside of that it would suddenly have
     // its own, and agents could read what was hidden.
-    let now = find(c, tx.ctx, page, tx.now, false)?;
-    if each_had.is_empty() {
-        if rights(&now) > rights(&was) {
-            has_access(c, page, rights(&was))?;
-        }
-    } else if (each_had.iter().zip(of_each(c, page)?)).any(|((_, had), (_, has))| has > *had) {
-        // Somewhere only some agents see pages. Then each of them keeps what it had here, and the
-        // others don't get it because the page lies somewhere else.
-        let only: Vec<_> = (each_had.into_iter())
-            .filter_map(|(crew, had)| Some((crew, named(&had)?)))
-            .collect();
-        has_access(c, page, "none")?;
-        super::suggest::let_only(c, page, &only)?;
+    if all_rights(c, page)?.exceed(&had) {
+        has_access(c, page, &had.as_access()?)?;
     }
     let (position, access) = here(c, page)?;
     let after =
@@ -139,36 +128,71 @@ pub(super) fn put(
     Ok(())
 }
 
-/// What agents can do with it where it is. In this order they can do more and more, as in `LIVE`.
-fn rights(line: &PageLine) -> &'static str {
-    match (line.private, line.only_owner_writes, line.suggests) {
-        (true, ..) => "none",
-        (_, false, _) => "write",
-        (_, _, true) => "suggest",
-        _ => "read",
+/// What agents can do with a page where it is, by what it says itself and everything that it lies in.
+/// It names nobody who just has no access to the project now: they can get that later.
+pub(super) struct Rights {
+    /// Everybody who isn't in `only`, also whoever joins the crew next month. In this order they can
+    /// do more and more, as in `LIVE`.
+    all: String,
+    only: BTreeMap<i64, PageAccess>,
+}
+
+impl Rights {
+    pub(super) fn of(&self, crew: i64) -> &str {
+        self.only.get(&crew).map_or(&self.all, |one| word(*one))
     }
+
+    fn exceed(&self, had: &Rights) -> bool {
+        self.all > had.all
+            || (self.only.keys().chain(had.only.keys())).any(|&one| self.of(one) > had.of(one))
+    }
+
+    /// As a page of its own says it.
+    fn as_access(&self) -> Result<String, CoreError> {
+        Ok(if self.only.is_empty() {
+            self.all.clone()
+        } else {
+            format!("{ONLY}{}", serde_json::to_string(&self.only)?)
+        })
+    }
+}
+
+pub(super) fn all_rights(c: &Connection, page: i64) -> Result<Rights, CoreError> {
+    let mut rights = Rights {
+        all: "write".into(),
+        only: BTreeMap::new(),
+    };
+    let up: Vec<i64> = c
+        .prepare_cached(
+            "WITH RECURSIVE up(id) AS (VALUES(?1) UNION SELECT parent_id FROM pages JOIN up ON pages.id=up.id
+               WHERE parent_id IS NOT NULL)
+             SELECT id FROM up",
+        )?
+        .query_map([page], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in up {
+        let (_, own) = here(c, id)?;
+        if let Some(only) = own.strip_prefix(ONLY) {
+            let only: BTreeMap<i64, PageAccess> = serde_json::from_str(only)?;
+            rights.only = (only.into_iter())
+                .filter_map(|(crew, one)| Some((crew, one.min(named(rights.of(crew))?))))
+                .collect();
+            rights.all = "none".into();
+        } else {
+            let most = named(&own);
+            rights.only = (rights.only.into_iter())
+                .filter_map(|(crew, one)| Some((crew, one.min(most?))))
+                .collect();
+            rights.all = rights.all.min(own);
+        }
+    }
+    Ok(rights)
 }
 
 fn named(access: &str) -> Option<PageAccess> {
     [PageAccess::Read, PageAccess::Suggest, PageAccess::Write]
         .into_iter()
         .find(|one| word(*one) == access)
-}
-
-/// What each agent can do with it where it is. Nothing as long as no page is only for some: what
-/// all of them can do says it then.
-fn of_each(c: &Connection, page: i64) -> Result<Vec<(i64, String)>, CoreError> {
-    let is_for_some = "SELECT EXISTS(SELECT 1 FROM settings WHERE key GLOB 'page.only.*')";
-    if !c.query_row(is_for_some, [], |r| r.get::<_, bool>(0))? {
-        return Ok(Vec::new());
-    }
-    let crew: Vec<i64> = c
-        .prepare_cached("SELECT id FROM crew WHERE trashed_at IS NULL ORDER BY id")?
-        .query_map([], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    (crew.into_iter())
-        .map(|crew| Ok((crew, rights_of(c, crew, page)?)))
-        .collect()
 }
 
 /// How `here` says that only some see a page, before who that is.
