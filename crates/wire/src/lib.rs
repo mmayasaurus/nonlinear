@@ -153,8 +153,8 @@ pub use running::*;
 pub use seen::{number_of, text_mark};
 pub use server_file::{
     ACCOUNTS_FOLDER, CHALLENGE_HEADER, CREW_FILE, CREW_HIGHEST, CREW_NUMBER, EVERYDAY_FOLDER,
-    FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, READ_FILE, SERVER_FILE, STOP_FILE,
-    ServerFile, TABS_FILE, WORK_ALLOWED, everyday_folder, hex,
+    FolderId, Health, LATELY_FILE, NoServer, OWNER_FILE, PANES_FILE, READ_FILE, SERVER_FILE,
+    STOP_FILE, ServerFile, TABS_FILE, WORK_ALLOWED, everyday_folder, hex,
 };
 pub use shell::for_a_shell;
 pub use show::{Show, counted, not_seen, size, size_down};

@@ -1,3 +1,4 @@
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
@@ -127,7 +128,9 @@ export function Appearance(props: AppearanceProps) {
     }
   }, [moved, off])
   // ⌘Z takes back what was changed last, and that is the color that is only here. Before the window hears of the key.
+  const paneActive = usePaneActive()
   const onUndoKey = useEffectEvent((event: KeyboardEvent) => {
+    if (!paneActive) return
     const isWriting = event.target instanceof HTMLInputElement && event.target.type !== 'range'
     if (event.key.toLowerCase() !== 'z' || !event.metaKey || event.shiftKey || event.ctrlKey || event.altKey || isWriting) return
     event.preventDefault()

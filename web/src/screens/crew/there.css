@@ -801,4 +801,22 @@
       padding: 13px 14px;
     }
   }
+
+  /* Beside other screens: what it runs on stands below, too. */
+  @container (max-width: 440px) {
+    .there-columns {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .there-row .there-heard {
+      grid-area: 1 / 2;
+    }
+    .there-row .there-runs {
+      grid-area: 2 / 1 / auto / -1;
+      padding: 4px 0 0 43px;
+      color: var(--mut);
+    }
+    .there-row:has(.crew-select) .there-runs {
+      padding-left: 66px;
+    }
+  }
 }

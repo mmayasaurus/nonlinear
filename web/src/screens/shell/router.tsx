@@ -1,12 +1,12 @@
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { RouterProvider } from 'react-aria-components'
-import { Router as PageRouter, NavigationType, createPath, parsePath, type Navigator, type To, matchRoutes, useHref, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
+import { Router as PageRouter, NavigationType, createPath, parsePath, type Navigator, type To, matchRoutes, useHref, useLocation, useNavigate, useNavigationType } from 'react-router'
 import { isPressedForNow, leavesPage, listenForPresses } from '../../parts/hanging.ts'
-import { whereTo } from '../../parts/link.tsx'
+import { LinksProvider, useLinks, whereTo } from '../../parts/link.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useStore } from '../../store/hooks.tsx'
 import type { WindowTabs } from '../../wire/WindowTabs.ts'
-import { addressOfTab, begin, change, current, entryOfTab, later, mirror, MOST, snapshot, type Resume, type ResumeTab, type Revision, type Row, type Step } from '../tabs/history.ts'
+import { addressOfTab, begin, change, current, entryOfTab, later, mirror, MOST, snapshot, type Resume, type ResumeTab, type Revision, type Row, type Step, type Tab } from '../tabs/history.ts'
 import { writer } from '../tabs/keep.ts'
 import { addressOf, type Built } from './screen.ts'
 
@@ -19,11 +19,14 @@ declare global {
 
 export interface OpenTabs {
   row: Row
-  act: (step: Step) => void
+  currentEntry?: (id: number) => string | undefined
+  act: (step: Step, from?: number) => void
   focusTab?: number | undefined
+  beside?: { off: string | undefined; open: (href: string, existing?: number) => void }
 }
 const Tabs = createContext<OpenTabs | undefined>(undefined)
 export const useTabs = () => use(Tabs)
+export const TabsAround = Tabs
 
 const hrefNow = () => window.location.pathname + window.location.search
 const hrefOf = (to: To) => typeof to === 'string' ? to : createPath(to)
@@ -42,18 +45,17 @@ function validTab(tab: ResumeTab | null): boolean {
 function onReload(): Resume | undefined {
   const raw = readEntry('resume')
   if (!raw || typeof raw !== 'object') return
-  const { tab, tabs, revision } = raw as Partial<Resume>
+  const { tab, tabs, revision, panes } = raw as Partial<Resume>
   if (!tab || !validTab(tab) || !Array.isArray(tab.entries) || !isRevision(revision)) return
   if (tabs === undefined) return { tab, revision }
   if (!Array.isArray(tabs) || !tabs.every(validTab)) return
   const ids = new Set(tabs.map((one) => one.id))
   if (!ids.has(tab.id) || ids.size !== tabs.length) return
-  return { tab, tabs, revision }
+  return { tab, tabs, revision, panes }
 }
 
-/** One React Router for the visible page. Its navigator reads and writes the selected
-    memory history, so the other tabs need neither a router tree nor a mounted screen.
-    The browser gets a mirror for its own Back button and for reloading a page. */
+/** One React Router mirrors the selected history for the browser’s Back button
+    and reload. Each visible pane reads its own visit through InTab. */
 export function Router({ children, preview = false }: { children: ReactNode; preview?: boolean }) {
   const store = useStore()
   const [team] = useState(useBasics().teams[0]?.prefix)
@@ -87,6 +89,10 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
       const save = keep ? writer(store, id) : undefined
       const old = readEntry('physical')
       const browser = mirror(typeof old === 'number' ? old : 0)
+      const currentEntry = (id: number) => {
+        const tab = row.tabs.find((one) => one.id === id)
+        return tab && entryOfTab(tab)
+      }
       const show = (type: NavigationType, focusTab?: number, initial = false) => {
         const tab = current(row)
         const key = entryOfTab(tab)
@@ -102,18 +108,31 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
           const kept: unknown = window.history.state
           window.history.replaceState(same && kept && typeof kept === 'object' ? { ...kept, ...state } : state, '', url)
         }
-        setNavigation({ row, act, type, navigator, focusTab })
+        setNavigation({ row, currentEntry, act, type, navigator, focusTab })
         if (write) save?.(row, revision)
       }
-      const act = (step: Step) => {
+      const act = (step: Step, from?: number) => {
+        if (from === row.active && step !== 'reopen' && 'by' in step) {
+          navigator.go(step.by)
+          return
+        }
         const before = row
-        row = change(row, step)
+        // A late callback still belongs to its original tab. It must never open a tab
+        // or take the keyboard from the person who has moved on.
+        if (from !== undefined && from !== row.active) {
+          if (step === 'reopen' || !('replace' in step)) return
+          const source = row.tabs.find((one) => one.id === from)
+          if (!source) return
+          const changed = change({ ...row, active: from }, step)
+          row = { ...row, next: changed.next, tabs: changed.tabs }
+        } else row = change(row, step)
         if (before === row) return
         const same = before.active === row.active
         const closes = step !== 'reopen' && ('close' in step || 'others' in step)
         const focus = closes ? row.active : undefined
         if (same && entryOfTab(current(before)) === entryOfTab(current(row))) {
           setNavigation((now) => now && { ...now, row, focusTab: focus })
+          // A divider or Fill the page can change the arrangement without changing any address.
           revision = [page, ++writes]
           if (!preview) keepInEntry('resume', snapshot(row, revision))
           save?.(row, revision)
@@ -129,8 +148,7 @@ export function Router({ children, preview = false }: { children: ReactNode; pre
           const tab = current(row)
           const href = hrefOf(to)
           // A page in Docs changes the query string like a view choice, but has a tab of its own.
-          const doc = (url: string) => new URLSearchParams(parsePath(url).search).get('doc')
-          if (tab.pinned && doc(addressOfTab(tab)) !== doc(href)) act({ open: href })
+          if (tab.pinned && changesDoc(addressOfTab(tab), href)) act({ open: href })
           else act({ replace: href })
         },
         go: (by) => {
@@ -267,7 +285,9 @@ const cameBy = { PUSH: 'new', POP: 'back', REPLACE: 'instead' } as const
 export function useAddress(): Address {
   const { pathname, search, key } = useLocation()
   const came = cameBy[useNavigationType()]
-  return useMemo(() => ({ path: pathname, choices: search, entry: key, came, step: stepNow() }), [pathname, search, key, came])
+  const pane = use(Pane)
+  const address = useMemo(() => ({ path: pathname, choices: search, entry: key, came, step: stepNow() }), [pathname, search, key, came])
+  return pane?.address ?? address
 }
 
 export interface Going {
@@ -279,10 +299,49 @@ export interface Going {
   by: (steps: number) => void
 }
 
+const Pane = createContext<{ address: Address; go: Going; entryNow: () => unknown } | undefined>(undefined)
+
+/** The router advances before React draws. Check the original tab even if another has the keys. */
+export const useEntryNow = () => use(Pane)?.entryNow ?? entryNow
+
+/** The window mirrors one history in the browser. The other visible screens read
+    their own entries, including their query choices, even during a focus change. */
+export function InTab({ tab, act, children }: { tab: Tab; act: OpenTabs['act']; children: ReactNode }) {
+  const front = useAddress()
+  const currentEntry = useTabs()?.currentEntry
+  const entry = entryOfTab(tab)
+  const href = addressOfTab(tab)
+  const came = front.entry === entry ? front.came : 'back'
+  const { id, at, pinned } = tab
+  const pane = useMemo(() => {
+    const { pathname = '/', search = '' } = parsePath(href)
+    const by = (by: number) => { act({ by }, id) }
+    const go: Going = {
+      to(to, { instead } = {}) {
+        noteWhoGoes()
+        if (instead && pinned && changesDoc(href, to)) act({ open: to }, id)
+        else act(instead || to === href ? { replace: to } : { push: to }, id)
+      },
+      back: () => { by(-1) }, forward: () => { by(1) }, by,
+    }
+    return { entryNow: currentEntry ? () => currentEntry(id) : entryNow, address: { path: pathname, choices: search, entry, step: at, came }, go }
+  }, [act, id, at, href, entry, came, pinned, currentEntry])
+  const links = useLinks()
+  return <Pane value={pane}><RouterProvider navigate={pane.go.to} useHref={useHref}>
+    {links ? <LinksProvider {...links} onGo={pane.go.to}>{children}</LinksProvider> : children}
+  </RouterProvider></Pane>
+}
+
+function changesDoc(from: string, to: string) {
+  const doc = (url: string) => new URLSearchParams(parsePath(url).search).get('doc')
+  return doc(from) !== doc(to)
+}
+
 export function useGo(): Going {
   const navigate = useNavigate()
-  return useMemo(
-    () => ({
+  const pane = use(Pane)
+  return useMemo<Going>(
+    () => pane?.go ?? ({
       to: (address, { instead = false } = {}) => {
         noteWhoGoes()
         settle(navigate(address, { replace: instead || isHere(address) }))
@@ -300,7 +359,7 @@ export function useGo(): Going {
         settle(navigate(steps))
       },
     }),
-    [navigate],
+    [navigate, pane],
   )
 }
 
@@ -317,12 +376,23 @@ export function find(screens: readonly Built[], path: string): { screen: Built; 
     is the other one's then, and the screen below stays as it was. */
 export const ChoicesBelow = createContext<string | undefined>(undefined)
 
+function useParameters() {
+  const { path, choices } = useAddress()
+  const go = useGo()
+  const params = useMemo(() => new URLSearchParams(choices), [choices])
+  const set = useCallback((change: (before: URLSearchParams) => URLSearchParams) => {
+    const words = change(params).toString()
+    go.to(words ? path + '?' + words : path, { instead: true })
+  }, [go, params, path])
+  return [params, set] as const
+}
+
 /** Words that belong to the address of a screen, such as what is searched for. As a choice they
     are no step of their own. Give them once nobody types for a moment, and not with each letter:
     WebKit takes only so many addresses in a while. */
 export function useWords(name: string, clear?: string): [string, (to: string) => void] {
   const below = use(ChoicesBelow)
-  const [inAddress, setAll] = useSearchParams()
+  const [inAddress, setAll] = useParameters()
   const words = (below === undefined ? inAddress : new URLSearchParams(below)).get(name) ?? ''
   const set = useCallback(
     (to: string) => {
@@ -335,7 +405,6 @@ export function useWords(name: string, clear?: string): [string, (to: string) =>
           else next.set(name, to)
           return next
         },
-        { replace: true },
       )
     },
     [setAll, name, below, clear],
@@ -352,7 +421,7 @@ export function useWords(name: string, clear?: string): [string, (to: string) =>
     ``` */
 export function useChoice<T extends string>(name: string, usual: T, among: readonly T[]): [T, (to: T) => void] {
   const below = use(ChoicesBelow)
-  const [inAddress, setAll] = useSearchParams()
+  const [inAddress, setAll] = useParameters()
   const all = below === undefined ? inAddress : new URLSearchParams(below)
   const written = all.get(name)
   const value = among.find((one) => one === written) ?? usual
@@ -368,7 +437,6 @@ export function useChoice<T extends string>(name: string, usual: T, among: reado
           return next
         },
         // A choice is no step of its own: going back leaves the screen.
-        { replace: true },
       )
     },
     [setAll, name, usual, below],

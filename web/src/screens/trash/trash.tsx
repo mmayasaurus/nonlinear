@@ -144,7 +144,7 @@ export function Trash({ trash, onPutBack, puttingBack, onEmpty, refused = [], pr
         <p>{items.length > 0 && `${counted(visible.length, 'item')}${visible.length !== items.length ? ` of ${counted(items.length, 'item')}` : ''}. `}Items stay here until you empty Trash.</p>
         {items.length > 0 && (
           <Goes className="thrown-empty">
-            <Button icon="trash" onPress={onEmpty} off={off}>
+            <Button compactIcon icon="trash" onPress={onEmpty} off={off}>
               Empty Trash
             </Button>
           </Goes>

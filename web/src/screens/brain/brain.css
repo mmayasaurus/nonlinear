@@ -159,4 +159,11 @@
       line-height: 1.35;
     }
   }
+
+  @container screen (width < 560px) {
+    .brain-columns {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 14px;
+    }
+  }
 }

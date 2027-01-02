@@ -250,7 +250,7 @@
   }
 
   .crew-empty {
-    display: grid;
+    display: flex;
     justify-content: center;
     padding: 60px 20px;
   }
@@ -284,6 +284,25 @@
       .crew-row:is(:hover, :focus-within, :has([aria-expanded='true'])) & {
         visibility: hidden;
       }
+    }
+  }
+
+  @container pane (width < 620px) {
+    .crew-body {
+      flex-direction: column;
+    }
+    .crew-beside {
+      flex: 0 0 50%;
+      min-height: 0;
+      border-left: 0;
+      border-top: 1px solid var(--line);
+    }
+    .crew-beside .work-strip {
+      width: 100%;
+    }
+    .crew-paid {
+      flex-wrap: wrap;
+      padding-inline: 12px;
     }
   }
 }

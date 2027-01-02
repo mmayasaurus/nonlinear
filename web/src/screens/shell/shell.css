@@ -27,14 +27,14 @@
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: var(--tools-height) minmax(0, 1fr);
 
-      > .screen-frame {
+      > .window-panes {
         grid-area: 2 / 2 / 3 / 3;
       }
     }
 
     &[data-sidebar-hidden] {
       position: relative;
-      > .screen-frame {
+      > .window-panes {
         grid-column: 1 / -1;
       }
 
@@ -42,7 +42,7 @@
       .side-frame {
         display: none;
       }
-      .screen-frame {
+      .window-panes {
         min-height: 0;
         margin-left: 8px;
       }
@@ -166,6 +166,8 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+
+    margin-bottom: var(--stays-below, 0px);
 
     .window-bar ~ & > :is(.side, .set-side) {
       padding-top: 4px;
@@ -1067,13 +1069,20 @@
     :is(.past-head, .thrown-head, .issue-head, .file-top, .chats-head, .chat-own .chat-head, .search-line, .room-head, .folder-head) {
       padding-right: calc(var(--guide-edge) + 42px);
     }
-    > [data-guide-sign] {
+    > :is([data-guide-sign], [data-pane-close]) {
       position: absolute;
-      top: var(--guide-corner);
-      right: var(--guide-edge);
       z-index: 2;
     }
-    &:has(.page-head) > [data-guide-sign] {
+    > [data-guide-sign] {
+      top: var(--guide-corner);
+      right: var(--guide-edge);
+    }
+    > [data-pane-close] {
+      /* The 26 px close button sits beside the 32 px guide. */
+      top: calc(var(--guide-corner) + 3px);
+      right: 5px;
+    }
+    &:has(.page-head) > :is([data-guide-sign], [data-pane-close]) {
       display: none;
     }
     /* Lower heads than the others: the sign stands in line with what is in them. */

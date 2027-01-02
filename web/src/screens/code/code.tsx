@@ -1,3 +1,4 @@
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GridList, GridListItem } from 'react-aria-components/GridList'
@@ -107,7 +108,8 @@ export function CodeTab({ compact = false, followIn, single, onOpenOwnTab, issue
     observer.observe(element)
     return () => { observer.disconnect() }
   }, [box, compact, single])
-  const isSmall = narrow || (compact && smallPane)
+  const pane = usePaneSize()
+  const isSmall = (pane ? pane.width <= (compact ? 1199 : 1100) : narrow) || (compact && smallPane)
   const statusRole = compact ? undefined : 'status'
   const files = useMemo(() => inOrder(look?.files ?? []), [look])
   const latest = newest(files)

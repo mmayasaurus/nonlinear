@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Ask } from '../../parts/popup.tsx'
@@ -128,7 +129,7 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
       <Ask
         title={adding.big.length === 1 ? 'Add this large font file?' : 'Add these large font files?'}
         about={adding.big.map(({ name }) => name).join(', ')}
-        anchor={{ get current() { return document.querySelector('.looks-fonts') } }}
+        anchor={{ get current() { return activeScreen().querySelector('.looks-fonts') } }}
         isOpen={adding.big.length > 0}
         onClose={() => { adding.answer(false) }}
         answers={

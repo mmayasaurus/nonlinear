@@ -711,6 +711,8 @@
         padding-inline: 8px;
       }
     }
+  }
+  @container pane (max-height: 700px) or (max-width: 1100px) {
     .automation-list .rule {
       padding-block: 8px;
     }
@@ -726,7 +728,7 @@
     }
   }
 
-  @media (max-width: 680px) {
+  @container pane (max-width: 680px) {
     .automation-head {
       h2 {
         flex-basis: 45%;

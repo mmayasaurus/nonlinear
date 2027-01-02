@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside } from '../../icons/marks.tsx'
@@ -136,7 +137,7 @@ export function Triage(props: TriageProps) {
     return nextOf(list.map((one) => one.id), id) ?? now.find((one) => one.id !== id)?.id ?? null
   }
   const focusOn = (id: string | null) => {
-    if (id === null) document.querySelector('main')?.focus()
+    if (id === null) activeMain()?.focus()
     else lists.current?.focusOn(id)
   }
   // Once the next one is open, its line has the focus, wherever the answer was given.
