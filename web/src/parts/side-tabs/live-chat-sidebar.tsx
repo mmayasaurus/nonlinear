@@ -52,7 +52,7 @@ export function useLiveChatSidebar(chatId: number, isActiveSurface: boolean, wor
       show(next)
       if (next && !saved.state.open) saved.toggle(true)
     },
-    open: (tab: Parameters<typeof saved.open>[0]) => { show(true); saved.open(tab) },
+    open: (...tabs: Parameters<typeof saved.open>) => { show(true); saved.open(...tabs) },
     reopen: () => { show(true); saved.reopen() },
   } : saved
   return {
