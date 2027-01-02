@@ -94,6 +94,10 @@ pub struct KeySettings {
     /// How long to retry a busy service. Null means keep trying until Stop.
     #[serde(default = "a_minute")]
     pub retry_seconds: Option<u32>,
+    // Absent means 80 percent, zero means no reminder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub save_work: Option<u8>,
 }
 
 fn a_minute() -> Option<u32> {
@@ -126,6 +130,9 @@ pub struct KeyRow {
     pub held: u64,
     pub unknown: u32,
     pub left_there: Option<(i64, Ms)>,
+    pub day_ends: Ms,
+    pub month_ends: Ms,
+    pub today_unknown: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

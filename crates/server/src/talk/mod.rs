@@ -93,7 +93,29 @@ pub trait TalkWith: Send + Sync + Debug {
 }
 
 /// Run outside the chat lock, before taking the message from the store.
-pub type PlanCheck = Box<dyn FnOnce(&AtomicBool, i64) -> Result<LimitView, TalkError>>;
+pub type PlanCheck = Box<dyn FnOnce(&AtomicBool, i64) -> Result<Vec<LimitView>, TalkError>>;
+
+// Keep the tightest reading last for the existing chat footer. When
+// several are empty, all must recover before a queued message can go through.
+fn readings(mut limits: Vec<LimitView>) -> Option<Vec<LimitView>> {
+    let mut last = limits.first()?;
+    let mut at = 0;
+    for (i, limit) in limits.iter().enumerate().skip(1) {
+        let tighter = if last.used >= 100. && limit.used >= 100. {
+            (limit.full_again.is_none(), limit.full_again)
+                > (last.full_again.is_none(), last.full_again)
+        } else {
+            limit.used > last.used
+        };
+        if tighter {
+            last = limit;
+            at = i;
+        }
+    }
+    let tightest = limits.remove(at);
+    limits.push(tightest);
+    Some(limits)
+}
 
 /// Give the work to a reader or writer of the program. Never wait here for
 /// an answer or for room in a pipe. End must also stop a blocked writer.

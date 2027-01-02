@@ -481,6 +481,41 @@ async fn a_tool_ends_the_program_and_nothing_after_it_is_shown() {
 }
 
 #[tokio::test]
+async fn a_sent_message_waits_for_the_last_exhausted_window() {
+    let (s, page, fake) = talking();
+    let chat = begin(&s, &page).await;
+    let now = s.store.now();
+    let full = |name: &str, after: i64| -> nonlinear_core::Allowance {
+        nonlinear_core::Limit {
+            name: name.into(),
+            used: 100.,
+            window: Some(300),
+            full_again: Some(now + after),
+        }
+        .into()
+    };
+    s.store
+        .save_allowances(
+            AiProgram::Claude,
+            None,
+            &[full("Short", 60_000), full("Long", 120_000)],
+        )
+        .unwrap();
+    fake.prepare(vec![Heard::Words("answer".into()), Heard::TurnEnded]);
+    s.call(&page, say(chat, "kept")).await.ok();
+    let open = after_start(&s, &page, chat).await;
+    assert_eq!(
+        open["chat"]["state"],
+        json!({"waits":{"limit":{"until":now + 120_000}}})
+    );
+    assert_eq!(open["said"][0]["state"], "waits");
+    assert!(fake.sent().is_empty());
+    s.clock.advance(120_001);
+    ended(&s, chat).await;
+    assert_eq!(fake.sent().len(), 1);
+}
+
+#[tokio::test]
 async fn a_used_up_plan_says_until_when_and_tries_nothing_again() {
     let (s, page, fake) = talking();
     let chat = begin(&s, &page).await;
@@ -833,6 +868,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)
                 | OwnerOp::Follow { .. }
+                | OwnerOp::TellAt { .. }
                 | OwnerOp::ViewBell { .. }
                 | OwnerOp::SaveView(_)
                 | OwnerOp::Snooze(_)

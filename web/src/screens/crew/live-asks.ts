@@ -27,7 +27,7 @@ export const HOOKS = { window: 'hooks' } as const satisfies Look
 
 /** What somebody of the crew is at changes with any issue, and with what they ask. */
 export const byWork: GoesBy = { anyIssue: true, parts: ['crew', 'asks', 'teams', 'usage'] }
-export const byCrew: GoesBy = { parts: ['crew'] }
+export const byCrew: GoesBy = { parts: ['crew', 'usage'] }
 
 /** The address stands by itself, so that the list of all addresses can name it. */
 export const pullPage: CrewLinks['pull'] = ({ repo, number }) => new URL(`/${repo}/pull/${String(number)}`, 'https://github.com/').href

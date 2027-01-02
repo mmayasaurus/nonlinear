@@ -224,7 +224,7 @@ function Before({ last }: { last: LastKnown | null }) {
 }
 
 /** One limit: a bar, and the same in words. */
-function LimitBar({ limit, compact = false }: { limit: Limit; compact?: boolean }) {
+export function LimitBar({ limit, compact = false }: { limit: Limit; compact?: boolean }) {
   const isBad = useClock((now) => isUsedUp(limit, now) || runsOut(limit, now) !== undefined)
   const isOver = useClock((now) => limit.full_again !== null && limit.full_again <= now)
   // When it has begun again, how much of it is used isn't known until the next answer. And a

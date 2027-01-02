@@ -174,6 +174,7 @@ fn some_chats(place: &Place) {
         },
         hosts: None,
         service: None,
+        save_work: None,
         retry_seconds: None,
     };
     let key = store

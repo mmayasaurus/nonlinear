@@ -203,6 +203,7 @@ const calls: Record<string, (id: string) => string> = {
   add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
+  tell_at: () => 'AI account notices',
   follow: () => 'Notifications',
   view_bell: () => 'Saved view notifications',
   save_view: () => 'Saved view',

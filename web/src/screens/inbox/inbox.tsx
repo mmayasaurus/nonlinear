@@ -104,6 +104,7 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   onGive?: GiveTo
   waitingHref: string
   /** What an agent suggests for a page, with the answers. */
+  handoff?: ComponentType<{ account: string }>
   suggestions?: ComponentType<{ page: number; by: string | null; isGone?: boolean }> | undefined
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
@@ -348,7 +349,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
+          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'account_low' ? line.text ?? 'AI accounts' : line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -362,6 +363,7 @@ const projectOf = ({ project }: NewsLine, projects: InboxProps['projects']) => p
 
 function NewsMark({ line: { kind } }: { line: NewsLine }) {
   switch (kind) {
+    case 'account_low':
     case 'in_view':
     case 'activity': return <Icon name="bell" size={17} color="acc" />
     case 'finished': return <StatusMark kind="done" size={17} silent />
@@ -384,7 +386,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts, suggestions: Suggestions }: InboxProps & { line: NewsLine }) {
+function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts, suggestions: Suggestions, handoff: Handoff }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
@@ -434,6 +436,10 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
           })}
         </div>
       )}
+      {line.account && <div className="opened-acts">
+        <Button icon="key" href={`/settings/accounts?account=${encodeURIComponent(line.account)}`}>Open account</Button>
+        {Handoff && !line.account.startsWith('key/') && <Handoff account={line.account} />}
+      </div>}
       {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>{note.suggestion ? 'Open page' : 'Open note'}</Button></div>}
       {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
       {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}?way=updates`}>Open project</Button></div>}

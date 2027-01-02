@@ -17,6 +17,7 @@ import { AccountAdd, isWritingAnAccount } from './account-add.tsx'
 import { accountDraft } from './account-draft.ts'
 import { AccountRemove } from './account-remove.tsx'
 import { AccountRename } from './account-rename.tsx'
+import { LiveNotices } from './account-notices.tsx'
 import { AccountsPage } from './accounts-page.tsx'
 import { CrewScreen } from './head.tsx'
 import { LiveHooks } from './live-hooks.tsx'
@@ -97,6 +98,7 @@ export function LiveAccounts() {
   const target = open && 'which' in open ? accounts.find((one) => isWhich(one, open.which)) : undefined
   return (
     <>
+      <LiveNotices value>
       <AccountsPage
         accounts={accounts}
         crew={crew}
@@ -115,6 +117,7 @@ export function LiveAccounts() {
         keys={<LiveKeysSection />}
         activity={<LiveHooks />}
       />
+      </LiveNotices>
       {open?.what === 'add' && <Adding found={answer?.found} accounts={accounts} usual={answer?.usual ?? []} writing={writing} off={off} onClose={close} onAdded={signIn} />}
       {open?.what === 'rename' && (
         <Renaming key={`${open.which.program}:${String(open.which.id)}`} which={open.which} account={target} accounts={accounts} isLoaded={answer !== undefined} writing={writing} off={off} onClose={close} />

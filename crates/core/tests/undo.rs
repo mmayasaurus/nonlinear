@@ -567,7 +567,7 @@ const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
 const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
-    bell.arrived cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
+    account.low bell.arrived cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.rest run.limit claim.start claim.told clock.gap comment.add crew.add
     crew.key look.add font.add draft.set folder.name folders.ask handoff.add hooks.add hooks.take_away inbox.read label.create pref.set project.add

@@ -291,6 +291,7 @@ const deeds: Record<string, string> = {
   'own_field.save': 'saved a field',
   'issue.own': 'changed a field',
   'bell.set': 'changed notifications',
+  'account.low': 'reported AI account usage',
   'bell.arrived': 'found issues added to a saved view',
   'view.save': 'saved a view',
   'canvas.new': 'created a canvas',

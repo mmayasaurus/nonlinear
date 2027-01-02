@@ -231,6 +231,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::AddProject(_)) => ("add project", Owner),
         Op::Owner(OwnerOp::NotRelated { .. }) => ("not related", Owner),
         Op::Owner(OwnerOp::AddStatus { .. }) => ("add status", Owner),
+        Op::Owner(OwnerOp::TellAt { .. }) => ("tell at", Owner),
         Op::Owner(OwnerOp::Follow { .. }) => ("follow", Owner),
         Op::Owner(OwnerOp::ViewBell { .. }) => ("view bell", Owner),
         Op::Owner(OwnerOp::SaveView(_)) => ("save view", Owner),
@@ -2108,6 +2109,7 @@ impl Asked<'_> {
             OwnerOp::AddStatus { team, name, kind } => {
                 value(store.add_status(ctx, &team, &name, &kind))
             }
+            OwnerOp::TellAt { account, at } => value(store.tell_at(ctx, account.as_deref(), at)),
             OwnerOp::Follow { what, level } => value(store.set_bell(ctx, &what, level)),
             OwnerOp::ViewBell {
                 view,

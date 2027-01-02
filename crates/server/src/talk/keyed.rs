@@ -154,9 +154,18 @@ impl Request {
                 own::Ended::Says(why) => why,
                 _ => "Couldn't read this chat. Open it and try again.".into(),
             })?;
+        let mut instructions = self.run.instructions.clone();
+        if self.run.agent.is_some()
+            && app
+                .store
+                .take_key_reminder(&key.row)
+                .map_err(|e| e.to_string())?
+        {
+            instructions.push_str("\nSave your work now. You’re close to a spending limit.");
+        }
         let question = Question {
             model: Some(name.clone()),
-            instructions: self.run.instructions.clone(),
+            instructions,
             turns,
             fields: Default::default(),
         };

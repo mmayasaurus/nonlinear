@@ -1330,6 +1330,7 @@ impl Nonlinear {
                     SETTINGS,
                 ]
                 .contains(&address)
+                    || crate::words::opens_account(address)
                     || address
                         .strip_prefix("/waiting?open=ask-")
                         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))

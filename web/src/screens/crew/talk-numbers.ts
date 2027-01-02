@@ -43,13 +43,14 @@ interface NumberLine {
 }
 const plural = (count: number, one: string) => `${count.toLocaleString('en-US')} ${count === 1 ? one : `${one}s`}`
 
+export const nearlyLine: NumberLine = { id: 'nearly', name: 'Nearly used up at', usual: [80, 90, 95], say: (n) => `${String(n)}% used`, none: 'Never', ask: 'How much of the plan?', unit: '% used', most: 100 }
+
 /** In the order in which they stand. */
 export const numberLines: readonly NumberLine[] = [
   { id: 'an_hour', name: 'Notifications from other agents per hour', usual: [3, 6, 20], say: (n) => `${times(n)} an hour`, none: 'No limit', ask: 'How many times an hour?', unit: 'times an hour' },
   { id: 'rounds', name: 'Maximum exchanges between two agents', usual: [2, 3, 6], say: times, none: 'No limit', ask: 'How many times?', unit: 'times' },
   { id: 'names', name: 'Names in one message at most', usual: [1, 3, 5], say: String, none: 'No limit', ask: 'How many names?', unit: 'names' },
   { id: 'letters', name: 'Longest message of an agent', usual: [1000, 2000, 5000], say: (n) => plural(n, 'letter'), none: 'No limit', ask: 'How many letters?', unit: 'letters' },
-  { id: 'nearly', name: 'Limit notifications to your messages when plan usage reaches', usual: [80, 90, 95], say: (n) => `${String(n)}% used`, none: 'Never', ask: 'How much of the plan?', unit: '% used', most: 100 },
   { id: 'remind_after', name: 'Reminds an agent of a message of yours', usual: [10, 30, 60], say: (n) => `Once, after ${plural(n, 'minute')}`, none: 'Never', ask: 'After how many minutes?', unit: 'minutes' },
   { id: 'out_after', name: 'A resting agent counts as out of plan after', usual: [3, 6, 12], say: (n) => plural(n, 'hour'), none: 'Never', ask: 'After how many hours?', unit: 'hours' },
 ]

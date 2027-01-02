@@ -61,7 +61,7 @@ struct Book {
     starting: BTreeMap<i64, Arc<AtomicBool>>,
     // Until end returns the program can still write in both folders.
     stopping: BTreeMap<i64, Option<nonlinear_wire::WhichAccount>>,
-    limits: BTreeMap<i64, (i64, nonlinear_wire::LimitView)>,
+    limits: BTreeMap<i64, Vec<(i64, nonlinear_wire::LimitView)>>,
     save_failed: bool,
     models: Vec<ModelView>,
     looked_at: Option<Instant>,
@@ -75,6 +75,8 @@ struct Book {
     rights: runner::Rights,
     waiting: VecDeque<(i64, Request)>,
     states: BTreeMap<i64, ChatState>,
+    // The existing queue owns these messages until reset, Stop or a deliberate switch.
+    held_for_limit: BTreeMap<i64, ChatPlace>,
     answers: BTreeMap<i64, Answer>,
     last: BTreeMap<i64, (i64, u32)>,
     refresh_at: BTreeMap<i64, Instant>,
@@ -141,6 +143,29 @@ fn try_gate(gate: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
 }
 
 impl Talks {
+    pub(crate) fn reconsider_limit(&self, app: &App, place: ChatPlace) {
+        let mut book = self.book();
+        let chats: Vec<_> = book
+            .held_for_limit
+            .iter()
+            .filter_map(|(&chat, &held)| {
+                // A failed refresh must not shorten a known wait.
+                (held == place
+                    && (matches!(place, ChatPlace::Key { .. })
+                        || matches!(
+                            book.state(chat),
+                            ChatState::Waits(ChatWait::Limit { until: None })
+                        )))
+                .then_some(chat)
+            })
+            .collect();
+        for chat in chats {
+            book.held_for_limit.remove(&chat);
+            book.set(app, chat, ChatState::Quiet);
+        }
+        book.wake();
+    }
+
     fn gate(&self, chat: i64) -> Arc<Mutex<()>> {
         let mut book = self.book();
         book.gates.retain(|_, gate| gate.strong_count() != 0);
@@ -373,6 +398,7 @@ impl App {
                 .unwrap_or_else(PoisonError::into_inner);
         }
         book.states.clear();
+        book.held_for_limit.clear();
         // Keep the timer for a cancelled restore. A restored store clears pending jobs.
         drop(book);
         self.talks.news.send_replace(());
@@ -483,9 +509,18 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             };
             let book = talks.book();
             page.chat.state = book.state(*chat);
-            if let Some((at, limit)) = book.limits.get(chat) {
+            if let Some(((at, limit), others)) =
+                book.limits.get(chat).and_then(|all| all.split_last())
+            {
                 page.limit = Some(limit.clone());
                 page.limit_at = Some(*at);
+                page.other_limits = others
+                    .iter()
+                    .filter(|(then, _)| {
+                        store.now().saturating_sub(*then) <= nonlinear_wire::USAGE_OLD
+                    })
+                    .map(|(_, one)| one.clone())
+                    .collect();
             }
             if let Some(answer) = book.answers.get(chat)
                 && let Some(said) = page.said.iter_mut().find(|s| s.id == answer.id)
@@ -930,7 +965,9 @@ impl Book {
     }
 
     fn note_limit(&mut self, app: &App, chat: i64, limit: nonlinear_wire::LimitView) {
-        self.limits.insert(chat, (app.store.now(), limit));
+        let all = self.limits.entry(chat).or_default();
+        all.retain(|(_, old)| old.name != limit.name);
+        all.push((app.store.now(), limit));
         app.live.name(Part::Chats);
     }
 
@@ -1028,6 +1065,14 @@ impl Book {
                 || self.stopping.contains_key(&chat)
             {
                 continue;
+            }
+            if self.held_for_limit.contains_key(&chat) {
+                if let ChatState::Waits(ChatWait::Limit { until }) = self.state(chat)
+                    && until.is_none_or(|at| at > app.store.now())
+                {
+                    continue;
+                }
+                self.held_for_limit.remove(&chat);
             }
             let mut evicted = Vec::new();
             #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -1218,6 +1263,7 @@ fn changed(app: &App, chat: i64) {
     let mut book = app.talks.book();
     book.cancel_start(chat);
     book.limits.remove(&chat);
+    book.held_for_limit.remove(&chat);
     if book.answers.contains_key(&chat) {
         if let Some(run) = book.running.get_mut(&chat) {
             run.retire = true;
@@ -1347,6 +1393,7 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
 // A waiting owner message stays on disk. An extra answer already has a row
 // and needs an end even if the program was never started.
 fn cancel(book: &mut Book, chat: i64) {
+    book.held_for_limit.remove(&chat);
     book.cancel_start(chat);
     book.lookup.remove(&chat);
     book.waiting.retain(|&(id, request)| {
@@ -1520,6 +1567,23 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             })
     };
     let initial = read_run();
+    if clock.is_ok()
+        && matches!(request, Request::Message(_))
+        && let Ok(run) = &initial
+    {
+        let limited = app.store.chat_limit(run);
+        if !matches!(limited, Ok(None)) {
+            let _one = lock(&gate);
+            if talks.book().current(app, chat) {
+                match limited {
+                    Ok(Some(why)) => hold_for_limit(app, chat, run.place, why),
+                    Err(_) => failed(app, chat, problem(), SaidState::Stopped),
+                    Ok(None) => {}
+                }
+            }
+            return;
+        }
+    }
     let gone = {
         let mut book = talks.book();
         if book.running.get(&chat).is_some_and(|r| {
@@ -1733,7 +1797,9 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         if let Some(work) = &work
             && request != Request::Begin
             && prepared.is_ok()
-            && limit.as_ref().is_none_or(|rate| rate.used < 100.)
+            && limit
+                .as_ref()
+                .is_none_or(|rates| rates.iter().all(|rate| rate.used < 100.))
             && talks.book().current(app, chat)
         {
             work.check(app)?;
@@ -1769,6 +1835,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         }
         return;
     }
+    let place = prepared.as_ref().ok().map(|(run, _)| run.place);
     let result = prepared.and_then(|(run, started)| {
         let mut book = talks.book();
         if let Some(started) = started {
@@ -1776,10 +1843,16 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         }
         drop(book);
         drop(using_folder);
-        if let Some(limit) = reading.map_err(wait)? {
-            let full = limit.used >= 100.;
-            let until = limit.full_again;
-            talks.book().note_limit(app, chat, limit);
+        if let Some(limits) = reading.map_err(wait)? {
+            let last = limits.last().ok_or_else(problem)?;
+            let full = last.used >= 100.;
+            let until = last.full_again;
+            let at = app.store.now();
+            talks
+                .book()
+                .limits
+                .insert(chat, limits.into_iter().map(|one| (at, one)).collect());
+            app.live.name(Part::Chats);
             if full {
                 return Err(ChatWait::Limit { until });
             }
@@ -1801,8 +1874,24 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
         }
     });
     if let Err(wait) = result {
-        failed(app, chat, wait, SaidState::Stopped);
+        if matches!(request, Request::Message(_) | Request::Begin)
+            && matches!(wait, ChatWait::Limit { .. })
+            && let Some(place) = place
+        {
+            if matches!(request, Request::Begin) {
+                talks.book().waiting.retain(|&item| item != (chat, request));
+            }
+            hold_for_limit(app, chat, place, wait);
+        } else {
+            failed(app, chat, wait, SaidState::Stopped);
+        }
     }
+}
+
+fn hold_for_limit(app: &App, chat: i64, place: ChatPlace, wait: ChatWait) {
+    let mut book = app.talks.book();
+    book.held_for_limit.insert(chat, place);
+    book.set(app, chat, ChatState::Waits(wait));
 }
 
 fn failed(app: &App, chat: i64, wait: ChatWait, end: SaidState) {
@@ -1912,6 +2001,12 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     }
     if !app.talks.book().current(app, chat) {
         return Err(problem());
+    }
+    // The account could have filled while the program started.
+    if matches!(request, Request::Message(_))
+        && let Some(limit) = store.chat_limit(&run).map_err(|_| problem())?
+    {
+        return Err(limit);
     }
     let answer = match request {
         Request::Message(said) => store
@@ -2474,7 +2569,19 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
                 .into(),
         ),
     };
-    if end != SaidState::Whole && !resume {
+    if matches!(wait, Some(ChatWait::Limit { .. })) {
+        // The answer that hit the limit stops. Later messages still belong to
+        // the queue, even when the program reported the limit mid-answer.
+        if let Some(who) = book.running.get(&chat).and_then(|run| run.account) {
+            book.held_for_limit.insert(
+                chat,
+                ChatPlace::Account {
+                    program: who.program,
+                    account: who.id,
+                },
+            );
+        }
+    } else if end != SaidState::Whole && !resume {
         cancel(&mut book, chat);
     }
     let retire = app.store.work_stopped()

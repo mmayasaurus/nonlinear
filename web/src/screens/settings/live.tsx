@@ -1,3 +1,6 @@
+import { Switch } from '../../parts/tick.tsx'
+import { usePref } from '../../store/hooks.tsx'
+import { Section, Setting } from './section.tsx'
 import { LiveBackups } from '../backups/live.tsx'
 import { AroundSettings } from '../chats/around-settings.tsx'
 import { CrewContext, LongChat } from '../chats/context.tsx'
@@ -39,5 +42,11 @@ function PermissionsPage() {
 }
 
 function ChatsPage() {
-  return <ChatPreferences {...useWhatIsSaved()}><LongChat /><AroundSettings /><CrewContext /><KeepConversations /></ChatPreferences>
+  const [show, setShow] = usePref<boolean>('chat.usage', true)
+  return <ChatPreferences {...useWhatIsSaved()}><LongChat />
+    <Section name="Usage">
+      <Setting id="usage-warnings" name="Show usage warnings in chats" hint="Only you see them. Turning them off doesn’t change your notifications.">
+        <Switch label="Show usage warnings in chats" isSelected={show} onChange={setShow}>{''}</Switch>
+      </Setting>
+    </Section><AroundSettings /><CrewContext /><KeepConversations /></ChatPreferences>
 }

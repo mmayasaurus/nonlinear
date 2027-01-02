@@ -1707,6 +1707,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         },
         service: None,
         hosts: None,
+        save_work: None,
         retry_seconds: None,
     };
     let changed = [("owner", "company_key.change", "", "API key 1")];
@@ -2677,7 +2678,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         let empty = nonlinear_core::Limit {
             name: "Week".into(),
             used: 100.0,
-            window: None,
+            window: Some(10080),
             full_again: Some(b.store.now() + 4 * 3_600_000),
         };
         b.store

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { heardSaid, numberLines, stepSaid, typedNumber } from './talk-numbers.ts'
+import { heardSaid, nearlyLine, numberLines, stepSaid, typedNumber } from './talk-numbers.ts'
 
 describe('what a step means', () => {
   const little = { talk: 'little', numbers: { an_hour: 6, rounds: 3 } } as const
@@ -19,8 +19,8 @@ describe('what a step means', () => {
 })
 
 it('each number has its own words, and words for no limit', () => {
-  const said = (count: number) => numberLines.map(({ say }) => say(count))
-  expect(said(1)).toEqual(['once an hour', 'once', '1', '1 letter', '1% used', 'Once, after 1 minute', '1 hour'])
+  const said = (count: number) => [...numberLines, nearlyLine].map(({ say }) => say(count))
+  expect(said(1)).toEqual(['once an hour', 'once', '1', '1 letter', 'Once, after 1 minute', '1 hour', '1% used'])
   expect(said(2000)[3]).toBe('2,000 letters')
   expect(new Set(numberLines.map(({ none }) => none))).toEqual(new Set(['No limit', 'Never']))
 })

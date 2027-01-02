@@ -36,6 +36,7 @@ pub fn company_key_ops(word: &str) -> Vec<WindowOp> {
                 },
                 hosts: None,
                 service: None,
+                save_work: None,
                 retry_seconds: Some(0),
             },
         },

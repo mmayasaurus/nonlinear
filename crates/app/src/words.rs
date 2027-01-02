@@ -91,6 +91,7 @@ fn happened(one: &MacNotice) -> String {
         InboxKind::PageNote => format!("{who} added a note or reply on a page"),
         InboxKind::OpinionsEnded => "The last round of opinions ended.".into(),
         InboxKind::VoteEnded => "Voting ended. Open the issue to review the results.".into(),
+        InboxKind::AccountLow => "AI account usage".into(),
         InboxKind::PageSuggested => format!("{who} suggested changes to a page"),
         InboxKind::Triage => "New in Triage".into(),
         InboxKind::PullMerged => "A pull request was merged".into(),
@@ -135,6 +136,7 @@ fn needs_the_owner(kind: InboxKind) -> bool {
         | InboxKind::PageNote
         | InboxKind::VoteEnded
         | InboxKind::OpinionsEnded
+        | InboxKind::AccountLow
         | InboxKind::PageSuggested
         | InboxKind::Triage
         | InboxKind::PullMerged
@@ -180,9 +182,30 @@ fn id(one: &MacNotice) -> Option<&str> {
     issue.filter(|_| one.kind != InboxKind::NewFolder)
 }
 
+const ACCOUNTS: &str = "/settings/accounts";
+const ACCOUNT: &str = "/settings/accounts?account=";
+
+pub(crate) fn opens_account(address: &str) -> bool {
+    address == ACCOUNTS
+        || address.strip_prefix(ACCOUNT).is_some_and(|key| {
+            !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'/' | b'_' | b'-'))
+        })
+}
+
 /// Keep each relayed answer on its own question. Other groups share either
 /// Waiting on you or Inbox, even if their issues differ.
 pub fn destination(one: &MacNotice) -> String {
+    if one.kind == InboxKind::AccountLow {
+        let address = format!("{ACCOUNT}{}", one.account.as_deref().unwrap_or_default());
+        return if opens_account(&address) {
+            address
+        } else {
+            ACCOUNTS.into()
+        };
+    }
     if one.kind == InboxKind::Reported
         && let Some(ask) = one.ask
     {

@@ -413,6 +413,7 @@ impl Store {
                 },
                 limit: None,
                 limit_at: None,
+                other_limits: Vec::new(),
                 chat: chat.row,
                 tuning: from_text(&chat.tuning),
                 instructions: chat.instructions,

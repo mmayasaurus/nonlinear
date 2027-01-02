@@ -18,6 +18,7 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
         },
         hosts: None,
         service: None,
+        save_work: None,
         retry_seconds: Some(60),
     };
     let id = store
@@ -82,6 +83,68 @@ fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothin
     store.settle(hold, Some(bill)).unwrap();
     store.settle(hold, None).unwrap();
     assert_eq!(store.company_keys().unwrap().spent, 1_000);
+    assert!(store.worth_a_notice(0, 10).unwrap().is_empty());
     // A cheap answer must not lower the reservation for a larger prompt.
     assert!(ask(answer()).is_err());
+}
+
+#[test]
+fn only_a_settled_bill_crosses_the_key_limit_and_the_agents_own_number() {
+    let b = Bench::quick();
+    let store = &b.store;
+    let settings = KeySettings {
+        name: "Personal".into(),
+        company: "service".into(),
+        limits: KeyLimits {
+            day: KeyLimit::Cents(10),
+            month: KeyLimit::No,
+            month_day: 31,
+        },
+        hosts: None,
+        service: None,
+        save_work: Some(75),
+        retry_seconds: None,
+    };
+    let id = store
+        .save_company_key(&owner_ctx(), None, &settings, None)
+        .unwrap();
+    let current = || store.company_key(id).unwrap().row;
+    store
+        .company_key_state(&owner_ctx(), id, current().changed_at, false, None, None)
+        .unwrap();
+    store.pick_key_model(&owner_ctx(), id, "model-a").unwrap();
+    let chat = store
+        .chat_new(
+            &owner_ctx(),
+            &NewChat {
+                place: ChatPlace::Key { id },
+                model: "model-a".into(),
+            },
+        )
+        .unwrap();
+    let message = store.chat_say(&owner_ctx(), chat, "Words", &[]).unwrap();
+    let said = store.chat_take(message).unwrap().unwrap();
+    let (hold, _) = store
+        .hold(&Hold {
+            key: id,
+            seen: current().changed_at,
+            said,
+            model: "model-a",
+            likely: Some(90_000),
+        })
+        .unwrap();
+    assert!(store.worth_a_notice(0, 10).unwrap().is_empty());
+    assert!(!store.take_key_reminder(&current()).unwrap());
+    let bill = ChatBill {
+        key_id: id,
+        input: Some(10),
+        output: Some(1),
+        cost: KeyCost::Reported(80_000),
+    };
+    store.settle(hold, Some(bill)).unwrap();
+    assert!(store.take_key_reminder(&current()).unwrap());
+    assert!(!store.take_key_reminder(&current()).unwrap());
+    let notices = store.worth_a_notice(0, 10).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert!(notices[0].title.as_deref().unwrap().contains("$0.02 left"));
 }

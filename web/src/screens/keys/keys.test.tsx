@@ -202,7 +202,7 @@ test('chat spend footer, reply bill, and trouble states handle limit, paused, wa
   const does = { onGoOn: noop, onAskAgain: noop, onSignIn: noop, onStop: noop }
 
   // Limit reached
-  expect(whyNoSending(sampleKeyChatAtLimit, undefined, sampleCompanyKeys)).toBe('Not while this API key is at its spending limit')
+  expect(whyNoSending(sampleKeyChatAtLimit, undefined, sampleCompanyKeys)).toBeUndefined()
   const limitWords = words(renderToStaticMarkup(
     <Trouble page={sampleKeyChatAtLimit} accounts={[]} companyKeys={sampleCompanyKeys} accountsHref="/crew/accounts" model={undefined} saving={{}} returnTo={() => null} onOther={noop} does={does} />,
   ))

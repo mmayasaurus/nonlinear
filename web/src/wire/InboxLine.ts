@@ -66,4 +66,4 @@ count: number, read_at: number | null,
 /**
  * Since when it doesn't wait any more. Only for what waits for the owner.
  */
-done_at: number | null, page_note?: PageNoteLink, view?: number, page_suggested?: PageSuggestedLink, };
+done_at: number | null, page_note?: PageNoteLink, view?: number, page_suggested?: PageSuggestedLink, account?: string, };

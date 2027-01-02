@@ -209,11 +209,11 @@ export function useSharedChatsData() {
 
   const models = modelsAnswer ?? EMPTY_MODELS
   const accounts = useMemo<ChatAccount[]>(() => {
-    const byKey = new Map((limitsAnswer ?? []).map((one) => [`${one.program}:${String(one.account)}`, knownLimitsOf(one.known)]))
-    return (accountsAnswer?.accounts ?? []).map((account) => ({
-      account,
-      limits: byKey.get(`${account.program}:${String(account.id)}`) ?? null,
-    }))
+    const byKey = new Map((limitsAnswer ?? []).map((one) => [`${one.program}:${String(one.account)}`, one.known]))
+    return (accountsAnswer?.accounts ?? []).map((account) => {
+      const known = byKey.get(`${account.program}:${String(account.id)}`) ?? account.allowances ?? null
+      return { account: known ? { ...account, allowances: known } : account, limits: knownLimitsOf(known) }
+    })
   }, [accountsAnswer, limitsAnswer])
 
   const { more, startTookByModel } = useMemo(() => {
@@ -1006,6 +1006,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   }
 
   const props: ChatProps = {
+    showAccountUsage: true,
     found,
     around,
     contextSettings: <ChatContext row={page.chat} fill={page.fill} />,

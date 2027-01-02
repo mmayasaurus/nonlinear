@@ -20,6 +20,7 @@ import { CrewScreen } from './head.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { AccountView } from '../../wire/AccountView.ts'
+import { AccountNotices, AllNotices, NearlySetting } from './account-notices.tsx'
 import { AccountAllowances } from '../usage/plans.tsx'
 import { programs, untried } from './words.ts'
 import './settings.css'
@@ -93,8 +94,9 @@ export function AccountsPage({
               <Button data-setting="ask-again" look="text" onPress={onAskAgain} isPending={isAsking} off={off}>Refresh</Button>
             </span> })}
           >
-            {accounts.length === 0 ? plansEmpty : (
               <ul className="settings-list" aria-label="AI accounts">
+                <AllNotices accounts={accounts} />
+                {accounts.length === 0 && <li>{plansEmpty}</li>}
                 <AccountLines
                   accounts={accounts}
                   signingIn={signingIn}
@@ -105,8 +107,8 @@ export function AccountsPage({
                   onAskAgain={onAskAgain}
                   manage={{ crew, writing, onRename, onRemove }}
                 />
+                <NearlySetting />
               </ul>
-            )}
           </Section>
           {keys}
           {activity}
@@ -204,6 +206,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
     <Button key="sign-in" look={look} onPress={() => { onSignIn(account) }} off={off} label={`${said} ${label}`}>{said}</Button>
   )
 
+  const notices = manage && <AccountNotices plan={account} />
   if (isOpen) {
     return (
       <SettingsLine
@@ -223,6 +226,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
             {is === 'paid' && ' Until then each request still costs money.'}
           </p>
         )}
+        {notices}
       </SettingsLine>
     )
   }
@@ -252,6 +256,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           )}
         >
           {manage && <AccountAllowances known={account.allowances} />}
+          {notices}
         </SettingsLine>
       )
     case 'own':
@@ -264,24 +269,28 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
         >
           {manage && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : 'Enter the key yourself in the program’s settings. Nonlinear can’t verify it.'}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
+          {notices}
         </SettingsLine>
       )
     case 'paid':
       return (
         <SettingsLine {...line} mark={<KeyMark isPaid />} state={words} tone="stuck" action={act(signIn('primary', 'Sign in…'), manageMenu)}>
           <p>Each request costs money and doesn’t use your plan. Sign in with your plan instead.</p>
+          {notices}
         </SettingsLine>
       )
     case 'out':
       return (
         <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={act(signIn('secondary', 'Sign in…'), manageMenu)}>
           {manage && <p>{who && `${who} can’t start until you sign in. `}The sign-in is {maker}’s own and opens in Terminal.</p>}
+          {notices}
         </SettingsLine>
       )
     case 'missing':
       return (
         <SettingsLine {...line} mark={<StatusMark kind="todo" silent />} state={words} tone="prog" action={again}>
           {manage && <p>{who && `${who} can’t start without it. `}Install {name} first, then choose Refresh.</p>}
+          {notices}
         </SettingsLine>
       )
     case 'unknown':
@@ -290,6 +299,7 @@ function AccountLine({ account, isSigningIn, off, onSignIn, onNeverMind, isAskin
           action={canSignIn ? act(signIn('secondary', 'Sign in…'), programs[program].tried && refresh, manageMenu) : again}>
           {program !== 'other' && <p><Words>{typeof signed_in === 'object' ? signed_in.unknown : ''}</Words></p>}
           {manage && <AccountAllowances known={account.allowances} />}
+          {notices}
         </SettingsLine>
       )
   }

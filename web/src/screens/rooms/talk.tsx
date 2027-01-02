@@ -572,6 +572,7 @@ function Message({ said, isAnswer = false, settle, returnTo, ...props }: OneProp
         {attached}
         {marks}
         {made}
+        {agent && props.underAgent?.(said, agent.id)}
       </div>
       {more}
     </div>

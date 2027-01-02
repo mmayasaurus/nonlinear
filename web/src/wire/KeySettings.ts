@@ -7,4 +7,4 @@ export type KeySettings = { name: string, company: string, limits: KeyLimits, se
 /**
  * How long to retry a busy service. Null means keep trying until Stop.
  */
-retry_seconds: number | null, };
+retry_seconds: number | null, save_work?: number, };

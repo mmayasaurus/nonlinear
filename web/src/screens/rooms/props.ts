@@ -85,6 +85,7 @@ export interface TalkProps extends Pick<FromStore, 'useAllDrafts' | 'useUnsaved'
   onEarlier: (byHand?: boolean) => void
   /** Everything up to this message was on the screen. */
   onSeen: (upto: SaidId) => void
+  underAgent?: (said: SaidView, id: number) => ReactNode
   underComment?: (id: number) => ReactNode
   onTrash?: (id: SaidId) => void
   /** Bring a search result or a linked message into view. */

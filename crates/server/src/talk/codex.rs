@@ -537,7 +537,9 @@ impl Talk for Chat {
                 .map_err(|_| unknown())?;
             let limit = reading(&usage["rateLimits"], now);
             match usage["ordinaryUsageAllowed"].as_bool() {
-                Some(false) => Ok(limit.filter(|one| one.used >= 100.).unwrap_or_else(full)),
+                Some(false) => Ok(limit
+                    .filter(|all| all.iter().any(|one| one.used >= 100.))
+                    .unwrap_or_else(|| vec![full()])),
                 Some(true) => limit.ok_or_else(unknown),
                 None => Err(unknown()),
             }
@@ -651,8 +653,8 @@ impl Talk for Chat {
     }
 }
 
-fn reading(rates: &Value, now: i64) -> Option<LimitView> {
-    let mut tightest: Option<LimitView> = None;
+fn reading(rates: &Value, now: i64) -> Option<Vec<LimitView>> {
+    let mut limits = Vec::new();
     for key in ["primary", "secondary"] {
         let item = &rates[key];
         if item.is_null() {
@@ -671,11 +673,9 @@ fn reading(rates: &Value, now: i64) -> Option<LimitView> {
             full_again: row.starts_anew,
             runs_out: None,
         };
-        if tightest.as_ref().is_none_or(|old| limit.used > old.used) {
-            tightest = Some(limit);
-        }
+        limits.push(limit);
     }
-    tightest
+    super::readings(limits)
 }
 
 /// Only exists for a working turn, on its own connection. Approval requests
@@ -980,10 +980,14 @@ fn receive(
             "account/updated" if p["authMode"] != "chatgpt" => return Ok(Heard::SignedOut),
             "account/rateLimits/updated" => {
                 let app = to.app.upgrade().ok_or(TalkError::Failed)?;
-                let Some(limit) = reading(&p["rateLimits"], app.store.now()) else {
-                    continue;
-                };
-                Heard::Reading(limit)
+                if let Some(limits) = reading(&p["rateLimits"], app.store.now()) {
+                    for limit in limits {
+                        if !to.send(Heard::Reading(limit)) {
+                            return Err(TalkError::Failed);
+                        }
+                    }
+                }
+                continue;
             }
             "thread/tokenUsage/updated" if p["turnId"] == turn => {
                 super::fill::codex(to, &p["tokenUsage"]);

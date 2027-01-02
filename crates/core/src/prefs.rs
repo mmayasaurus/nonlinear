@@ -1388,6 +1388,7 @@ fn fits(key: &str, value: &Value, text: &str) -> Result<(), CoreError> {
             at_most(WHOLE, text, "What you began to write", ATTACH)
         });
     }
+    crate::account_notices::validate(key, value)?;
     if text.len() > PREF {
         return refuse(format!(
             "What is kept under one name can be {} at most. Make it shorter.",

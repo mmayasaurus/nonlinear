@@ -1,5 +1,6 @@
+import { planRef, runningAs } from './words.ts'
 import { useState } from 'react'
-import { useAnswer, useBasics, useDrafts, useSend } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useBasics, useDrafts, useSend } from '../../store/hooks.tsx'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import { crewNowOf, GiveIssue } from '../issue/holder.tsx'
@@ -12,7 +13,7 @@ import { limitOf } from '../usage/from-server.ts'
 import { AgentTalk } from './agent-talk.tsx'
 import type { CrewPageProps } from './crew-page.tsx'
 import { CrewScreen } from './head.tsx'
-import { useAskedEvery } from './live-asks.ts'
+import { ACCOUNTS, byCrew, byWork, CREW, useAskedEvery } from './live-asks.ts'
 import { useStopAll } from './live-stop.tsx'
 import { usePauses } from './live-pause.tsx'
 import type { GiveControl } from './nearly.tsx'
@@ -91,4 +92,26 @@ export function LiveShift(props: CrewPageProps) {
     pauses={pauses} onGoOn={resume} goingOn={{ [id]: resuming }}
     give={give} nearly={nearly} onLeave={(one) => { leave([...left, key(one)]) }}
     {...(answer && { talk: answer.settings.talk, talkHref: `${back}?talk=change` })} />
+}
+
+/** Offer the same handoff as Crew, only for issues that can move now. */
+export function AccountHandoff({ account }: { account: string }) {
+  const { crew, teams } = useBasics()
+  const { answer: members = [] } = useAnswer(CREW, byWork)
+  const { answer } = useAnswer(ACCOUNTS, byCrew)
+  const { pauses } = usePauses()
+  const now = useNow()
+  const move = useGive()
+  const off = useNotNow()
+  const accounts = answer?.accounts ?? []
+  const from = accounts.find((one) => planRef(one.program, one.id) === account)
+  if (!from) return null
+  return members.flatMap((member) => runningAs(member).account !== from.label ? [] : member.work.has.map((row) => {
+    const could = proposal(row, members, accounts.filter((a) => a !== from), pauses, now)
+    const other = could && crew.find((one) => one.id === could.crew)
+    const team = teams.find((one) => one.prefix === row.team)
+    if (!other || !team || !row.claim) return null
+    return <GiveIssue key={row.id} row={row} crew={crewNowOf(crew, members, row.team)} statuses={team.statuses} onGive={move}
+      off={off} label={`Give ${row.id} to ${other.name}…`} proposed={other.name} />
+  }))
 }

@@ -294,6 +294,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                     None,
                 )?;
             }
+            app.talks
+                .reconsider_limit(app, nonlinear_wire::ChatPlace::Key { id });
             json!(id)
         }
         WindowOp::AskCompanyKey { id, seen } => {
@@ -385,6 +387,8 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: WindowOp) -> Result<Value, R
                 )
                 .map_err(crate::linear_key::keychain)?;
             store.company_key_state(ctx, id, seen, false, balance, ending.as_deref())?;
+            app.talks
+                .reconsider_limit(app, nonlinear_wire::ChatPlace::Key { id });
             json!(FIRST)
         }
         WindowOp::ForgetCompanyKey { id, seen } => {

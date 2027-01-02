@@ -1,6 +1,7 @@
 //! Every rule, and the only code that touches the database.
 
 mod access;
+mod account_notices;
 mod accounts;
 mod asks;
 mod at_work;

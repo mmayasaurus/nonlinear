@@ -155,6 +155,11 @@ export function KeyFormDialog({
   const [monthLimit, setMonthLimit] = useState<LimitDraft>(row ? draftFromLimit(row.settings.limits.month) : begun?.monthLimit ?? { mode: null, text: '' })
   const [monthDay, setMonthDay] = useState<number>(row?.settings.limits.month_day ?? begun?.monthDay ?? 31)
 
+  const [remind, setRemind] = useState(begun?.remind ?? row?.settings.save_work !== 0)
+  const [saveWork, setSaveWork] = useState(begun?.saveWork ?? String(row?.settings.save_work || 80))
+  const savingAt = remind ? Number(saveWork) : 0
+  const badReminder = remind && (!Number.isInteger(savingAt) || savingAt < 1 || savingAt > 100)
+
   // Retry & host privacy options
   const [retryId, setRetryId] = useState<RetryId>(begun?.retryId ?? retryIdFrom(row ? row.settings.retry_seconds : 60))
   const [whichHosts, setWhichHosts] = useState<WhichHosts>(row?.settings.hosts?.which ?? begun?.whichHosts ?? 'no_training')
@@ -166,7 +171,7 @@ export function KeyFormDialog({
   )
 
   const fields = JSON.stringify({
-    companyId, customName, address, serviceForm, needsKey, priceKnown, priceIn, priceOut, dayLimit, monthLimit, monthDay,
+    companyId, customName, address, serviceForm, needsKey, priceKnown, priceIn, priceOut, dayLimit, monthLimit, monthDay, remind, saveWork,
     retryId, whichHosts, onlyHosts, orderHosts, allowFallbacks,
   } satisfies KeptForm)
   const before = useRef(fields)
@@ -207,6 +212,7 @@ export function KeyFormDialog({
   const dayResolved = resolveLimit(dayLimit, 'Daily limit')
   const monthResolved = resolveLimit(monthLimit, 'Monthly limit')
   const hasValidationError =
+    badReminder ||
     trimmedName === '' ||
     (isCustom && mode === 'add' && trimmedAddress === '') ||
     (isCustom && priceKnown && priceError !== undefined) ||
@@ -253,6 +259,7 @@ export function KeyFormDialog({
         month_day: monthDay,
       },
       retry_seconds: retrySecondsFrom(retryId),
+      ...(savingAt !== 80 && { save_work: savingAt }),
       service,
       hosts,
     }
@@ -518,6 +525,11 @@ export function KeyFormDialog({
                 hint="Shorter months reset after their last day."
                 off={off}
               />
+              <div className="notice-rule" data-setting="save-work">
+                <Switch label="Tell the agent to save its work" isSelected={remind} onChange={setRemind} off={off}>Tell the agent to save its work{remind ? ' at' : ''}</Switch>
+                {remind && <><Field label="Save work at" hideLabel inputMode="numeric" width={65} value={saveWork} onChange={setSaveWork} off={off} />% of a limit</>}
+              </div>
+              {badReminder && <Refused what="Check the reminder.">Enter a whole percentage from 1 to 100.</Refused>}
             </div>
 
             {selectedCompany?.hosts && (

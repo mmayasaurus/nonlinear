@@ -366,8 +366,8 @@ impl Attempt<'_> {
         if let Some(check) = program.check_plan()
             && check(&app.asked.stop, app.store.now())
                 .map_err(|_| ())?
-                .used
-                >= 100.
+                .iter()
+                .any(|limit| limit.used >= 100.)
         {
             return Err(());
         }

@@ -16,6 +16,42 @@ pub struct Agent {
     pub portrait: Option<String>,
 }
 
+// Amounts use the same millionths as the reported balance. Never exchange currencies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct Money {
+    pub currency: String,
+    pub micros: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum TellAt {
+    Used {
+        percent: u8,
+        allowance: Option<String>,
+    },
+    Left {
+        amount: Money,
+    },
+    LeftCredits {
+        credits: f64,
+    },
+    Spent {
+        amount: Money,
+    },
+    OfLimit {
+        percent: u8,
+    },
+    FullAgain,
+    MuchLeft {
+        percent: u8,
+        before: Ms,
+    },
+}
+
 // ---- AI plans ----
 
 /// One limit of a plan as its program says it, such as "This week, all models".

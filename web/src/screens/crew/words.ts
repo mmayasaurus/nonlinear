@@ -8,6 +8,9 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { AgentWork } from '../../wire/AgentWork.ts'
 import { finishes } from '../issues/finishes.ts'
 
+/** The same stable reference as limits::key, including the usual sign-in. */
+export const planRef = (program: AiProgram, id: number | null) => program + (id === null ? '' : `/${String(id)}`)
+
 /** What becomes of an agent's issues when it is retired, as when it lets go of them: only
     what is in progress goes back to To do. Whatever else it has stays in its status, without
     anybody on it. `seen` are all the issues that the question names. */

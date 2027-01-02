@@ -48,6 +48,25 @@ fn starts(now: Ms, day: u8) -> Result<(Ms, Ms), CoreError> {
     ))
 }
 
+// Both ends use the same local calendar as starts, including short months and clock changes.
+fn ends(now: Ms, day: u8) -> Result<(Ms, Ms), CoreError> {
+    if !(1..=31).contains(&day) {
+        return Err(changed());
+    }
+    let zone = TimeZone::system();
+    let clock = || CoreError::Internal("Check the date on your Mac.".into());
+    let mut last = day_of(now, &zone).ok_or_else(clock)?;
+    let tomorrow = last.tomorrow().map_err(|_| clock())?;
+    while last.day() != (day as i8).min(last.last_of_month().day()) {
+        last = last.tomorrow().map_err(|_| clock())?;
+    }
+    let next = last.tomorrow().map_err(|_| clock())?;
+    Ok((
+        beginning_of(tomorrow, &zone).ok_or_else(clock)?,
+        beginning_of(next, &zone).ok_or_else(clock)?,
+    ))
+}
+
 #[derive(Default)]
 struct Totals {
     spent: u64,
@@ -95,6 +114,7 @@ fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
         .ok_or_else(changed)?;
     let settings: KeySettings = serde_json::from_str(&settings)?;
     let (today, month) = starts(now, settings.limits.month_day)?;
+    let (day_ends, month_ends) = ends(now, settings.limits.month_day)?;
     let totals_day = totals(conn, Some(id), today)?;
     let total = totals(conn, Some(id), month)?;
     Ok(CompanyKey {
@@ -116,6 +136,9 @@ fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
             held: total.held,
             unknown: total.unknown,
             left_there: left.zip(at),
+            day_ends,
+            month_ends,
+            today_unknown: totals_day.unknown,
         },
     })
 }
@@ -155,6 +178,11 @@ impl Store {
         seen: Option<Ms>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
+        if settings.save_work.is_some_and(|p| p > 100) {
+            return Err(CoreError::Invalid(
+                "Choose a reminder from 1 to 100 percent or turn it off.".into(),
+            ));
+        }
         cents(settings.limits.day)?;
         cents(settings.limits.month)?;
         if !(1..=31).contains(&settings.limits.month_day) {
@@ -225,7 +253,11 @@ impl Store {
                 None,
                 Value::Null,
                 json!({"key_id":id,"state":state}),
-            )
+            )?;
+            if !remove && balance.is_some() {
+                crate::account_notices::key_read(tx, &read(tx.conn, id, tx.now)?.row, true)?;
+            }
+            Ok(())
         })
     }
 
@@ -402,7 +434,7 @@ impl Store {
                     KeyCost::Reported(n) | KeyCost::Estimated(n) => Some(n as i64),
                     KeyCost::Unknown => None,
                 };
-                tx.conn.execute(
+                let changed = tx.conn.execute(
                     "UPDATE key_holds SET settled=1,cost=?1,reported=?2,input=?3,output=?4
                     WHERE id=?5 AND key_id=?6 AND settled=0",
                     params![
@@ -414,6 +446,10 @@ impl Store {
                         bill.key_id
                     ],
                 )?;
+                if changed == 1 && cost.is_some() {
+                    let row = read(tx.conn, bill.key_id, tx.now)?.row;
+                    crate::account_notices::key_read(tx, &row, false)?;
+                }
             } else {
                 tx.conn.execute(
                     "UPDATE key_holds SET settled=1,cost=0,said=NULL WHERE id=?1 AND settled=0",
