@@ -44,22 +44,30 @@ export function SayAfter({ returnTo, value, onChange, off }: SayAfterProps) {
   )
 }
 
-export function OtherCount({ title, label, anchor, returnTo, isOpen, onOpenChange, off, onChange }: {
+export function OtherCount({ title, label, anchor, returnTo, isOpen, onOpenChange, about, off, onChange }: {
   title: string
   label: string
   anchor: RefObject<HTMLElement | null>
   returnTo: ReturnTo
   isOpen: boolean
   onOpenChange: (open: boolean) => void
+  /** What the number that stands there would do. */
+  about?: (count: number) => { says: string } | { no: string } | undefined
   off?: string | undefined
   onChange: (value: number) => void
 }) {
   const [typed, setTyped] = useState('')
   const count = /^\s*[1-9]\d*\s*$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : null
-  const take = () => {
-    if (count === null) return
+  const does = count === null ? undefined : about?.(count)
+  const no = does && 'no' in does ? does.no : typed.trim() !== '' && count === null ? 'Enter a whole number of 1 or more.' : undefined
+  // It opens empty, also after "Cancel".
+  const open = (to: boolean) => {
     setTyped('')
-    onOpenChange(false)
+    onOpenChange(to)
+  }
+  const take = () => {
+    if (count === null || no !== undefined) return
+    open(false)
     onChange(count)
   }
   return (
@@ -70,10 +78,10 @@ export function OtherCount({ title, label, anchor, returnTo, isOpen, onOpenChang
       side="bottom start"
       width={280}
       isOpen={isOpen}
-      onOpenChange={onOpenChange}
+      onOpenChange={open}
       answers={(close) => (
         <>
-          <Button look="primary" isDisabled={count === null} off={off} onPress={take}>Save</Button>
+          <Button look="primary" isDisabled={count === null || no !== undefined} off={off} onPress={take}>Save</Button>
           <Button look="quiet" onPress={close}>Cancel</Button>
         </>
       )}
@@ -92,7 +100,8 @@ export function OtherCount({ title, label, anchor, returnTo, isOpen, onOpenChang
           inputMode="numeric"
           autoFocus
           value={typed}
-          error={typed.trim() !== '' && count === null ? 'Enter a whole number of 1 or more.' : undefined}
+          error={no}
+          hint={does && 'says' in does ? does.says : undefined}
           onChange={setTyped}
         />
       </div>

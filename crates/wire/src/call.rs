@@ -201,6 +201,10 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         show: Option<i64>,
+        // So many upcoming cycles, 100 without it. Those with issues and those beside `show` always come too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        planned: Option<u32>,
     },
     Roadmap,
     /// Review of a branch before its pull request. Answers a ReviewPage.

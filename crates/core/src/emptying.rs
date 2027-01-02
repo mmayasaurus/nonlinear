@@ -1320,7 +1320,7 @@ const BLANK: &[(TrashKind, &str)] = &[
     (
         TrashKind::Project,
         "DELETE FROM inbox WHERE kind = 'update_drafted' AND event_id IN
-          (SELECT id FROM events WHERE kind = 'update.draft'
+          (SELECT id FROM events WHERE kind IN ('update.draft', 'update.edit')
            AND after ->> 'project' IN (SELECT value FROM json_each(:these)))",
     ),
     (

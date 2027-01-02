@@ -851,4 +851,20 @@ fn a_long_plan_keeps_its_boundaries_and_undo() {
         .is_err()
     );
     assert_eq!(plan(), after);
+    // Of a long plan only the next ones come, with those that have issues and those beside the one that is shown.
+    let far = b.issue("Far away");
+    set(&b, &far, Field::Cycle, Value::Null, json!(after[280].id)).unwrap();
+    let listed = |show, planned| -> Vec<i64> {
+        let all = b.store.cycles_planned(Actor::Owner, "TST", show, planned);
+        all.unwrap()
+            .iter()
+            .map(|one| one.number - after[0].number)
+            .collect()
+    };
+    let first: Vec<i64> = (0..=100).chain([280]).collect();
+    assert_eq!(listed(None, None), first);
+    assert_eq!(
+        listed(Some(after[200].id), Some(2)),
+        vec![0_i64, 1, 2, 199, 200, 201, 280]
+    );
 }

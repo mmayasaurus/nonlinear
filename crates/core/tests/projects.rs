@@ -1009,12 +1009,38 @@ fn each_author_keeps_a_draft_and_only_the_author_or_owner_can_correct_a_publicat
     let revision = correct(&a.ctx(), out.revision, "Corrected").unwrap();
     assert!(correct(&owner_ctx(), out.revision, "Stale").is_err());
     let changed = current();
+    let [was] = &changed.previous[..] else {
+        panic!("{:?}", changed.previous);
+    };
     assert_eq!(
-        changed.previous,
-        [UpdateWords {
-            health: fine,
-            text: "First".into()
-        }]
+        (was.health, &*was.text, changed.versions),
+        (fine, "First", 1)
+    );
+    // The owner hears of it, and the notice names the update that was corrected.
+    let told = || {
+        let lines = b.store.inbox(InboxFilter::Happened, None, 9).unwrap().lines;
+        lines
+            .into_iter()
+            .filter(|line| line.update.is_some())
+            .collect::<Vec<_>>()
+    };
+    let lines = told();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(
+        (
+            lines[0].kind,
+            lines[0].project,
+            lines[0].update,
+            &lines[0].by,
+            &lines[0].text
+        ),
+        (
+            InboxKind::UpdateDrafted,
+            Some(project),
+            Some(out.id),
+            &Some("agent-a".into()),
+            &Some("Corrected".into())
+        )
     );
     assert_eq!(changed.at, out.at);
     assert_eq!(changed.facts, out.facts);
@@ -1023,7 +1049,21 @@ fn each_author_keeps_a_draft_and_only_the_author_or_owner_can_correct_a_publicat
     b.store.undo(&owner_ctx(), edit, None).unwrap();
     let again = current();
     assert_eq!(again.text, "Corrected");
-    assert_eq!(again.previous.len(), 3);
+    assert_eq!((again.previous.len(), again.versions), (3, 3));
+    for words in ["Four", "Five", "Six", "Seven"] {
+        correct(&owner_ctx(), current().revision, words).unwrap();
+    }
+    // The first few come along, and the others when somebody asks for them.
+    let many = current();
+    assert_eq!((many.previous.len(), many.versions), (5, 7));
+    let older = b
+        .store
+        .update_versions(many.id, many.previous[4].id)
+        .unwrap();
+    let older: Vec<&str> = older.iter().map(|one| &*one.text).collect();
+    assert_eq!(older, ["Corrected", "First"]);
+    // What the owner corrects makes no notice.
+    assert_eq!(told().len(), 1);
     assert_eq!(plan(&owner_ctx()).draft.unwrap().id, mine);
 }
 

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use nonlinear_wire::{
     HealthSaid, LateMilestone, Milestone, PlannedProject, ProjectHealth, ProjectPlan,
-    ProjectUpdate, UpdateDraft, UpdateFacts, UpdateWords, UpdatesPage, name_key,
+    ProjectUpdate, UpdateDraft, UpdateFacts, UpdateVersion, UpdateWords, UpdatesPage, name_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -30,6 +30,12 @@ const FORM: i64 = 1;
 
 /// How many updates come at once. The older ones come when somebody asks for them.
 const SHOWN: usize = 20;
+
+/// How many earlier versions come along with an update.
+const VERSIONS: i64 = 5;
+
+/// How many older ones come at once after that.
+const OLDER_VERSIONS: i64 = 20;
 
 /// What is kept of a count: the numbers of issues and milestones, and no word.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -106,6 +112,15 @@ impl Store {
     /// Those that came out before that one, the newest first.
     pub fn project_updates(&self, project: i64, before: i64) -> Result<UpdatesPage, CoreError> {
         self.read(|conn| updates(conn, Actor::Owner, project, Some(before)))
+    }
+
+    /// What an update said before the version with this number, the newest first.
+    pub fn update_versions(
+        &self,
+        update: i64,
+        before: i64,
+    ) -> Result<Vec<UpdateVersion>, CoreError> {
+        self.read(|conn| versions(conn, update, before, OLDER_VERSIONS))
     }
 
     /// Correct only the words and health. Counts, date and authors stay as published.
@@ -281,7 +296,14 @@ fn correct(
         side(&was, &previous),
         side(&word, text),
     )?;
-    Ok(newest_event(tx.conn)?)
+    let written = newest_event(tx.conn)?;
+    // The owner published these words, and can have changed them before that.
+    inbox::tell(
+        tx,
+        InboxKind::UpdateDrafted,
+        inbox::About::default().project(project),
+    )?;
+    Ok(written)
 }
 
 fn save_draft(
@@ -835,27 +857,18 @@ fn updates(
                 });
             }
         }
-        let id = r.get(0)?;
-        let mut versions = conn.prepare_cached(
-            "SELECT id,before FROM events WHERE kind IN ('update.publish','update.edit')
-             AND json_extract(after,'$.update')=?1 ORDER BY id DESC",
-        )?;
-        let mut history = versions.query([id])?;
-        let mut previous = Vec::new();
-        let mut revision = None;
-        while let Some(row) = history.next()? {
-            if revision.is_none() {
-                revision = Some(row.get(0)?);
-            }
-            if let Some(words) =
-                serde_json::from_str::<Option<UpdateWords>>(&row.get::<_, String>(1)?)?
-            {
-                previous.push(words);
-            }
-        }
+        let id: i64 = r.get(0)?;
+        // One of these is its publication, and each of the others replaced an earlier version.
+        let (revision, written): (Option<i64>, u32) = conn
+            .prepare_cached(
+                "SELECT max(id),count(*) FROM events WHERE kind IN ('update.publish','update.edit')
+                 AND json_extract(after,'$.update')=?1",
+            )?
+            .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let update = ProjectUpdate {
             id,
-            previous,
+            previous: versions(conn, id, i64::MAX, VERSIONS)?,
+            versions: written.saturating_sub(1),
             revision: revision
                 .ok_or_else(|| CoreError::Internal("The publication event is missing.".into()))?,
             health: health_of(r.get(1)?)?,
@@ -882,6 +895,30 @@ fn updates(
         updates: found.into_iter().take(SHOWN).map(with_facts).collect(),
         more,
     })
+}
+
+fn versions(
+    conn: &Connection,
+    update: i64,
+    before: i64,
+    most: i64,
+) -> Result<Vec<UpdateVersion>, CoreError> {
+    // The publication itself replaced nothing.
+    let mut query = conn.prepare_cached(
+        "SELECT id,before FROM events WHERE kind IN ('update.publish','update.edit')
+         AND json_extract(after,'$.update')=?1 AND id<?2 AND before<>'null' ORDER BY id DESC LIMIT ?3",
+    )?;
+    let mut rows = query.query([update, before, most])?;
+    let mut all = Vec::new();
+    while let Some(row) = rows.next()? {
+        let words: UpdateWords = serde_json::from_str(&row.get::<_, String>(1)?)?;
+        all.push(UpdateVersion {
+            id: row.get(0)?,
+            health: words.health,
+            text: words.text,
+        });
+    }
+    Ok(all)
 }
 
 fn drafts(conn: &Connection, actor: Actor, project: i64) -> Result<Vec<UpdateDraft>, CoreError> {

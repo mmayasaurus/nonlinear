@@ -13,6 +13,9 @@ fn invalid() -> CoreError {
     CoreError::Invalid("Choose dates that fit between the other cycles.".into())
 }
 
+/// So many upcoming cycles are listed at first. Those with issues always are.
+pub(crate) const LISTED: u32 = 100;
+
 pub(crate) fn today(now: Ms) -> Result<Date, CoreError> {
     days::day_of(now, &TimeZone::system()).ok_or_else(invalid)
 }
@@ -413,8 +416,16 @@ fn end_cycles_through(
 // unplanned weeks and carry each open issue directly to today's cycle.
 fn resume(tx: &Tx, team: i64, settings: &CycleSettings, saved: Ms) -> Result<(), CoreError> {
     let day = today(tx.now)?;
-    let planned = open(tx.conn, team, -1)?;
-    let Some((_, _, last)) = planned.last() else {
+    let last: Option<String> = tx
+        .conn
+        .query_row(
+            "SELECT ends_on FROM cycles WHERE team_id=?1 AND end_event IS NULL
+             ORDER BY number DESC LIMIT 1",
+            [team],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(last) = last else {
         return Ok(());
     };
     let mut start = plus(last.parse().map_err(|_| invalid())?, 1)?;
@@ -425,16 +436,32 @@ fn resume(tx: &Tx, team: i64, settings: &CycleSettings, saved: Ms) -> Result<(),
         start = start.max(plus(aligned, days / width * width)?);
         add(tx, team, start, settings)?;
     }
-    let planned = open(tx.conn, team, -1)?;
     let day = day.to_string();
-    let (past, now) = planned.split_at(planned.partition_point(|c| c.2 < day));
-    if let Some((id, _, last)) = past.last() {
-        let current = now.first().ok_or_else(invalid)?.0;
+    let past: Option<(i64, String)> = tx
+        .conn
+        .query_row(
+            "SELECT id,ends_on FROM cycles WHERE team_id=?1 AND end_event IS NULL AND ends_on<?2
+             ORDER BY number DESC LIMIT 1",
+            params![team, day],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((id, last)) = past {
+        let current: i64 = tx
+            .conn
+            .query_row(
+                "SELECT id FROM cycles WHERE team_id=?1 AND end_event IS NULL AND ends_on>=?2
+                 ORDER BY number LIMIT 1",
+                params![team, day],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(invalid)?;
         end_cycles_through(
             tx,
-            *id,
+            id,
             settings.carry.then_some(current),
-            last,
+            &last,
             Some(saved),
             true,
         )?;
@@ -559,13 +586,25 @@ impl Store {
         self.cycles_showing(actor, prefix, None)
     }
 
-    // The window asks for one graph. Zero follows the running cycle.
-    // The command line can ask for the entire record.
+    /// The entire plan.
     pub fn cycles_showing(
         &self,
         actor: Actor,
         prefix: &str,
         show: Option<i64>,
+    ) -> Result<Vec<Cycle>, CoreError> {
+        self.cycles_planned(actor, prefix, show, Some(u32::MAX))
+    }
+
+    // The window asks for one graph. Zero follows the running cycle.
+    // A plan can have thousands of cycles. So only the next ones come, with
+    // those that have issues and those beside the one that is shown.
+    pub fn cycles_planned(
+        &self,
+        actor: Actor,
+        prefix: &str,
+        show: Option<i64>,
+        planned: Option<u32>,
     ) -> Result<Vec<Cycle>, CoreError> {
         self.read(|conn| {
             let allowed = crate::teams::limits_for(conn, actor)?;
@@ -577,9 +616,19 @@ impl Store {
             let mut query = conn.prepare(
                 "SELECT c.id,c.number,c.starts_on,c.ends_on,c.end_event,t.prefix,c.total,c.completed
                  FROM cycles c JOIN teams t ON c.team_id=t.id WHERE c.team_id=?1
-                   AND (c.number<=?2 OR end_event IS NOT NULL) ORDER BY number",
+                   AND (c.number<=?2 OR c.end_event IS NOT NULL)
+                   AND (c.end_event IS NOT NULL
+                     OR c.number<=?3+(SELECT min(number) FROM cycles WHERE team_id=?1 AND end_event IS NULL)
+                     OR abs(c.number-(SELECT number FROM cycles WHERE id=?4 AND team_id=?1))<=1
+                     OR EXISTS(SELECT 1 FROM issues WHERE cycle_id=c.id))
+                 ORDER BY c.number",
             )?;
-            let mut rows = query.query([team, last_planned(conn, team)?])?;
+            let mut rows = query.query(params![
+                team,
+                last_planned(conn, team)?,
+                planned.unwrap_or(LISTED),
+                show
+            ])?;
             let mut all = Vec::new();
             let mut selected = show;
             while let Some(row) = rows.next()? {

@@ -18,7 +18,7 @@ export const tellings = [
   { id: 'automation', name: 'Automation alerts', usual: false, about: 'An automation sends you a message or Nonlinear turns it off after a problem.' },
   { id: 'activity', name: 'Issue activity', usual: false, about: 'New issues, comments, claims, and handoffs. Settings for individual issues and projects override this preference.' },
   { id: 'in_view', name: 'Saved view notifications', usual: false, about: 'Get Mac notifications when issues appear in a saved view or are completed, based on that view’s settings.' },
-  { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review.' },
+  { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review, or edited one you published.' },
   { id: 'page_note', name: 'Page notes and replies', usual: false, about: 'An agent leaves a note on a page or replies to one.' },
   { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
   { id: 'opinions_ended', name: 'Opinion round ended', usual: false, about: 'The last round ended. Open the issue to see who answered.' },

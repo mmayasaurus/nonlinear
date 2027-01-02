@@ -381,10 +381,19 @@ impl Show {
             } else {
                 " · Edited"
             };
+            // Only its author can correct it from here.
+            let correct = if self.is_me(&update.drafted_by) {
+                format!(" · To correct it, use `--correct {}`", update.revision)
+            } else {
+                String::new()
+            };
             blocks.push(format!(
-                "Update {}{edited}: {}, by {}, {} · To correct your own update, use `--correct {}`\n{}",
-                update.id, update.health.called(), self.who(&update.drafted_by),
-                self.at(update.at), update.revision, quoted_from(&update.text, false)
+                "Update {}{edited}: {}, by {}, {}{correct}\n{}",
+                update.id,
+                update.health.called(),
+                self.who(&update.drafted_by),
+                self.at(update.at),
+                quoted_from(&update.text, false)
             ));
             for earlier in &update.previous {
                 blocks.push(field(
@@ -393,6 +402,16 @@ impl Show {
                     false,
                 ));
             }
+            let more = (update.versions as usize).saturating_sub(update.previous.len());
+            if more > 0 {
+                blocks.push(format!(
+                    "{} on the project’s Updates tab.",
+                    counted(more, "older version")
+                ));
+            }
+        }
+        if !plan.updates.updates.is_empty() {
+            blocks.push("The owner can edit every update on the project’s Updates tab.".into());
         }
         if plan.updates.more
             && let Some(last) = plan.updates.updates.last()

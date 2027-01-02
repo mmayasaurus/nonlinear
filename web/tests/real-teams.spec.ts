@@ -64,6 +64,17 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   if (!current) throw new Error('No current cycle.')
   const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
   if (!next || !planned) throw new Error('Expected two planned cycles.')
+  // A mistyped number is seen before it is saved, and the field opens empty the next time.
+  for (const i of [0, 1]) {
+    await page.getByRole('button', { name: /Cycles to plan ahead$/ }).press('Enter')
+    await page.getByRole('option', { name: 'Other…' }).press('Enter')
+    const ahead = page.getByRole('textbox', { name: 'Cycles ahead' })
+    await expect(ahead).toHaveValue('')
+    await ahead.fill('40000')
+    await expect(page.getByText(/^Plans ahead until .+, \d{4}\.$/)).toBeVisible()
+    if (i === 0) await page.getByRole('button', { name: 'Cancel' }).click()
+    else await page.keyboard.press('Escape')
+  }
   await file(nonlinear.call, 'Later work', { cycle: planned.id })
   await cycles.click()
   await page.getByRole('link', { name: /Cycle \d+, next/ }).press('Enter')

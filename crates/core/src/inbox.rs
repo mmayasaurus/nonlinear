@@ -614,7 +614,8 @@ const LINES: &str = "
         END, e.kind, iif(l.kind='in_view', l.bell_view, NULL),
         l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen,
         p.id,p.project_id,p.name,n.id,substr(coalesce(reply.body,n.body),1,?1),
-        n.pin ->> '$.suggestion' IS NOT NULL
+        n.pin ->> '$.suggestion' IS NOT NULL,
+        iif(l.kind = 'update_drafted' AND e.kind = 'update.edit' AND json_valid(e.after), e.after ->> 'update', NULL)
     FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
     LEFT JOIN teams t ON t.id = i.team_id
@@ -704,6 +705,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         view: r.get(28)?,
         room,
         project: r.get(24)?,
+        update: r.get(36)?,
         page_note: if kind == InboxKind::PageNote {
             Some(nonlinear_wire::PageNoteLink {
                 id: r.get(30)?,
@@ -1183,6 +1185,7 @@ impl Store {
                     by: line.by,
                     issue: line.issue,
                     outside: outside && title.is_some(),
+                    corrected: line.update.is_some(),
                     title,
                 });
             }

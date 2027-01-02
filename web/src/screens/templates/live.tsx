@@ -24,7 +24,7 @@ export function useSaveTemplate() {
   const store = useStore()
   const undoing = useUndoing()
   return (from: IssueTemplate | null, to: IssueTemplate, old?: readonly TemplateView[]) => {
-    const replace = old?.map(({ id, name, default_for }): [number, string, TemplateView['default_for']] => [id, name, default_for])
+    const replace = old?.length ? old.map(({ id, name, default_for }): [number, string, TemplateView['default_for']] => [id, name, default_for]) : undefined
     const { answer } = store.send({ owner: { save_template: { from, to, ...(replace && { replace }) } } }, (saved) => {
       if (saved) undoing.changed(from ? 'Template updated.' : 'Template saved.', saved.events, [])
     })

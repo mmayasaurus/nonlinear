@@ -1060,6 +1060,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Cycles {
                 team: "TST".into(),
                 show: None,
+                planned: None,
             },
             true,
         ),
@@ -4312,6 +4313,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ProjectCourse { .. }
         | WindowOp::ProjectDay { .. }
         | WindowOp::ProjectUpdates { .. }
+        | WindowOp::UpdateVersions { .. }
         | WindowOp::NamedIn { .. }
         | WindowOp::PageCompare { .. }
         | WindowOp::PageFile { .. }
