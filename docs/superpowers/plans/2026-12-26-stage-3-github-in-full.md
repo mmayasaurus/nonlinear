@@ -57,9 +57,9 @@ Read on 2026-12-26 at `docs.github.com` ("Rate limits and query limits for the G
 | **Who goes first** at the same files (`PullSame`): both are told and go on, and the owner can say who goes first. The other one is blocked until that pull request is merged | Nothing more than the files | The relation `blocks` that is there, and `goes_first(from_id, to_id, pull_id, at)`, so that Nonlinear takes away only what it made |
 | **Giving an issue to an agent** (`StartIssue`, `StartDone`): claim, branch and folder are named before the yes. The agent makes the last two itself, with `non start` | `isPrivate`, and the folder of the repository on this Mac | `claims.folder`, `claims.branch` |
 | **The hourly limit** (`GitHubLimit`): how much Nonlinear used and how much is left | `rateLimit { cost remaining resetAt }` in each question. Nonlinear adds up its own costs until the reset; the rest was somebody else | In memory |
-| Finished worktrees are the fourth tab of "Crew and accounts" (`Worktrees`) | | |
+| Finished worktrees open in `Worktrees` from a repository’s Folders on this Mac | | |
 
-**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` moves into the grouped left list under **Tools** once Crew and accounts passes six sections (waits for the owner). `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Who checks an agent's work"` stands beside them.
+**Updated on 2026-12-28 (see [One page, several plans](2026-12-28-one-page-several-plans.md)):** Nonlinear never merges by itself outside of a goal; in a goal it merges by itself only where the owner turned that on for that repository (so `MergeWho` states the rule outside a goal). Who may mark something `"Also on GitHub"` stays a choice for each repository, as drawn in `RepoBoth`: `"Only me"` at first, or `"My agents too"`. `Worktrees` opens from Folders on this Mac, the command menu, an agent’s page or the count that can go. `TeamProof` keeps three levels, with GitHub checks counted under `Checks` and `"Who checks an agent's work"` stands beside them.
 
 **What GitHub can't say as it is drawn.** These drawings change by a few words, in Task 1:
 
@@ -80,8 +80,8 @@ The first choice is in bold. Rights are in sight, on or off; the rest is folded 
 | Who may merge, how the work goes in, and what counts without checks | As drawn (`MergeWho`) | As drawn | Team, GitHub, "Merging". Task 2 |
 | The branch after a merge | **Stays** / Goes | "Somebody who still works on that branch has to begin a new one." | At the repository, folded: one answer for each, also if two teams use it. "Goes" is only for a branch that one of your agents made for that issue, and only at GitHub. A branch on your Mac stays. Task 5: whoever merges by `non merge` takes it away afterwards, by a call of its own, if nobody else builds on it. Stages 6 and 9c do the same |
 | In public repositories | **Only the number** / Also the title | "Everybody can read it." | At each repository, in sight. Task 5 |
-| Finished worktrees | **I tick them** / Those that can go, go by themselves | "Files that git ignores and that no rule here knows are gone then." | Crew and accounts, Worktrees, in sight. Task 7 |
-| A worktree counts as quiet after | **24 hours** / another number / It doesn't matter | "Somebody may still be at work in it." | The same page, folded. Task 6 |
+| Finished worktrees | **I tick them** / Those that can go, go by themselves | "Files that git ignores and that no rule here knows are gone then." | Worktrees, in sight. Task 7 |
+| A worktree counts as quiet after | **24 hours** / another number / It doesn't matter | "Somebody may still be at work in it." | Team settings > GitHub > [repository] > Folders on this Mac. Task 6 |
 | How much of GitHub's hourly allowance Nonlinear takes | **1,500 of 5,000 points** / another number | "Then less is left for your agents." | GitHub, folded. Task 3 |
 | How long it waits for a check that is late | **24 hours** / another number / Until it is there | | The same place, folded. Task 4 |
 

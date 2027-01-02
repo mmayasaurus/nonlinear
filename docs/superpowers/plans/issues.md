@@ -27,7 +27,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 1b/14 | Look at the files of an issue, and add new ones | nothing |
 | 1b/15 | History, undo and the trash in the window | nothing |
 | 1b/16 | Crew, AI accounts and hooks in the window | nothing |
-| 1b/17 | The first start, backups, looking inside one, and preferences | nothing |
+| 1b/17 | The first start, backups, looking inside one, and settings | nothing |
 | 1b/18 | Choose which GitHub repositories a team follows | nothing |
 | 1b/18b | Usage and stats: what is left of each AI plan, and what was done | 1b/16 |
 | 1b/19 | Prove that the window is safe enough for real work | 1b/7, 1b/9 to 18b, 13/1 |
@@ -140,7 +140,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 6d/45 | Check rules at each step, and let only you turn a protection off | |
 | 6d/47 | Say a rule to an agent when it matters | |
 | 6d/48 | Say which step of the work comes next | |
-| 6d/49 | Choose reviewers in Proof and review changes before opening a pull request | |
+| 6d/49 | Choose reviewers in Reviews and review changes before opening a pull request | |
 | 6d/50 | Run a command of your own as a step of the work | |
 | 6d/54 | Ways of working in the window, and how each rule is kept | |
 | 6d/54a | Choose agents once, and save the choice as a team | 6c/34 |
@@ -423,6 +423,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 12/15d | Fork, chapters and more at every message, what a turn changed, suggestions, "Go ahead" | 12/7b, 12/15 |
 | 12/16 | Let one of your own models work, then attack chats that work | 12/15, 9i/3 |
 | 13/1 | Easy settings first, the rest folded, and words explained by a little "i" | |
+| 13/1b | One list of settings, and each setting where one looks for it | 13/1, 12/15d, 9i/7c, 6d/49 |
 | 13/2 | Get the certificate, and try the signed app | 1b/20 |
 | 13/3 | Open the app on a Mac that has nothing else on it | 1b/20 |
 | 13/3b | Start again by itself after a crash, and give up after three tries | 1b/20 |
@@ -438,7 +439,8 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 13/12 | The pages of the setup | 13/8b, 13/9, 2/10b, 12/15 |
 | 13/12b | "How am I set up?": what is connected and what isn't | 13/12 |
 | 13/13 | "Set it up for me": a setup from your own words | 13/12 |
-| 13/14 | The setup works for everybody: by keyboard, by voice, in large letters | 13/10, 13/11, 13/12b, 13/12c, 13/13 |
+| 13/13b | Choose for me | 13/10, 13/12, 13/13, 9i/7b |
+| 13/14 | The setup works for everybody: by keyboard, by voice, in large letters | 13/10, 13/11, 13/12b, 13/12c, 13/13, 13/13b |
 | 13/15 | Watch people who have never seen it, and mend where they stop | 13/14 |
 | 13/16 | Attack the setup, and ask the owner | 13/15 |
 | 14/1 | Draw add-ons, and write down who could misuse them | 14/3 |
@@ -513,6 +515,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | programs/7 | GLM: work in Codex too, and tell its two kinds of key apart | programs/3 |
 | programs/8 | DeepSeek: work on a key, in one of three programs | programs/3, keys/10 |
 | programs/9 | Attack the new AI programs, and try each with a real account | programs/4 to 8 |
+| programs/10 | | 1b/18b |
 | runs/1b | Open lines and rooms for phones and people, also at Cloudflare | runs/1 |
 | runs/2 | A page that says what hangs on the makers of Nonlinear | nothing |
 | runs/3 | Try how the ways to the phone behave: Supabase, Tailscale and a second place | runs/1 |
@@ -680,7 +683,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: A change that an agent made can be undone from the history.
 - Done: The history of everything opens from the menu of All issues and can be filtered by who did it.
 - Done: If something has changed since, undoing shows both values, with "Keep what's there" and "Put back the old one".
-- Done: The trash has a line in the sidebar right above Preferences, without a number, and opens from the menu of All issues and from ⌘K, too.
+- Done: The trash has a line in the sidebar right above Settings, without a number, and opens from the menu of All issues and from ⌘K, too.
 - Done: Emptying the trash removes only what the owner ticks, says until when backups still have it, and needs the word "remove" typed.
 - Done: ⌘Z works on every screen with real data.
 - Done: All other tests that the plan names for this task pass, too.
@@ -957,7 +960,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 2/11
 
 - For: The owner sees at the Mac which phones get in, takes one away, and decides what they hear about.
-- Done: The page Phones shows each phone, when it was last here, what it may do, and how much of the day's allowance is used.
+- Done: The page Phones and other devices shows each phone, when it was last here, what it may do, and how much of the day's allowance is used.
 - Done: Canceling a phone lists what came from it, with "Undo" where there is one.
 - Done: What to do about a lost phone when the Mac isn't near stands on the page before it is needed.
 - Done: "Add a phone…" opens the guide for a phone right there.
@@ -1381,7 +1384,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: The owner follows a conversation, or what agents are asking, while going through other parts of Nonlinear or other apps.
 - Done: A tab can be kept in view at the side of the main window. Whatever is opened next stands beside it, and never in its place, also after Nonlinear was quit and opened again.
-- Done: In Preferences the owner chooses what Nonlinear opens with: as it was left, or a saved layout.
+- Done: In Settings the owner chooses what Nonlinear opens with: as it was left, or a saved layout.
 - Done: Chats as a whole, one conversation and every other screen with an address can become a small window without a sidebar, and go back to their old place in the row of tabs.
 - Done: A small window stays in front of Nonlinear, of all apps, or of nothing, as its owner chose. It comes back after a restart.
 - Done: Words that are being written, the place on the page and Back come along both ways. Nothing is ever open twice.
@@ -2211,7 +2214,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The next step of a piece never depends on what an agent remembers.
 - Done: An agent receives the selected outputs, and a failed check goes back only to the chosen step and only as often as allowed.
 - Done: A piece that goes the way "Careful" is led through each step from start to end.
-- Done: Schedule the higher of the way’s review count and the count in Proof, including when there is no way.
+- Done: Schedule the higher of the way’s review count and the count in Reviews, including when there is no way.
 - Done: Without "stop early" all rounds happen, also if one finds nothing.
 - Done: What is still open after the last round is named.
 - Done: A piece can go back only as often as the way says, and then the try counts as failed.
@@ -2223,9 +2226,9 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Mistakes are found by somebody who tries to prove the work wrong, before a pull request is opened.
 - Done: The shared “Who does it” picker is used for adding an agent as a reviewer, with the same exclusions as other reviews.
-- Done: A review too large for one pass groups related files by folder and calls and says how many parts it read. Above 2,500 lines or 100 files the agent gets one hint to consider splitting the work. Neither limit blocks work. Proof accepts any number or "Never" for each.
+- Done: A review too large for one pass groups related files by folder and calls and says how many parts it read. Above 2,500 lines or 100 files the agent gets one hint to consider splitting the work. Neither limit blocks work. Reviews accepts any number or "Never" for each.
 - Done: Only the reviewed commit goes to GitHub. Any later change gets a review of the difference. If nobody is left or the owner won’t wait, "Open anyway" marks that commit "Changed after the review" in both the pull request and history.
-- Done: Team settings > Proof has "Review before pull requests" with an on/off switch. Each project can have its own settings. The differences table stays.
+- Done: Team settings > Reviews has "Review before pull requests" with an on/off switch. Each project can have its own settings. The differences table stays.
 - Done: "Number of reviews" offers 1 by default, 2, 3 or "Custom…", with "Each review uses the reviewer’s plan or key." beside it.
 - Done: The owner can reorder Reviewers by dragging or using the keyboard. Ways of working set the count and use this same list.
 - Done: "Add reviewer…" searches by account across all connected AIs, keys, models at OpenRouter and other services, models on this Mac and crew members. New connections appear immediately.
@@ -2235,7 +2238,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The reviewer looks by itself first, before it reads what others found.
 - Done: An important finding needs something that can be checked.
 - Done: Only a test the project’s own test command knows runs, as one argument in the same worktree with the owner’s limits. An unknown name or one containing a command runs nothing and says why.
-- Done: The step is called "Review". After the build and the owner's commands, each review goes to the next eligible entry in the project's or team's list in Proof.
+- Done: The step is called "Review". After the build and the owner's commands, each review goes to the next eligible entry in the project's or team's list in Reviews.
 - Done: Every connected account, key, service model, local model and crew member can be added without a fixed list of names.
 - Done: "Skip the AI that wrote it" starts on and uses the model's maker across accounts and services, including Claude through OpenRouter.
 - Done: Removing an account leaves its line off and marked "Not connected". The issue names each reviewer skipped and why, including a missing sign-in or exhausted allowance.
@@ -2266,7 +2269,7 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: In a goal every piece really goes through the steps that the owner chose for it.
 - Done: One run without an issue creates exactly one issue with its steps, files, usage and history, even after a restart.
-- Done: Proof sets the minimum with Quick, a custom way without review, no way, or a way with reviews. A way can ask for more. Quick says "and your reviews" when enabled.
+- Done: Reviews sets the minimum with Quick, a custom way without review, no way, or a way with reviews. A way can ask for more. Quick says "and your reviews" when enabled.
 - Done: A pull request that can't be opened yet is remembered and opened later.
 - Done: With "plan first" no line of code is written before the plan is there.
 - Done: With "show me" a piece needs a picture, a link or a reason why there is none.
@@ -2291,7 +2294,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 6d/53
 
 - For: The owner knows before saving a way of working what it will cost and whether it can be done.
-- Done: With reviews off in Proof, Quick has no reviews, Usual has one, and Careful has three plus a second opinion.
+- Done: With reviews off in Reviews, Quick has no reviews, Usual has one, and Careful has three plus a second opinion.
 - Done: From five finished issues on it uses the owner's own numbers.
 - Done: Whatever can't be done here has a sentence and a way out.
 - Done: A piece that can't go on waits at that step, and says so once.
@@ -2425,7 +2428,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 7/7
 
 - For: The owner writes a page as easily as in the notes apps that they know.
-- Done: Word count while editing starts on. Preferences > Docs and the bar’s context menu change the same setting. Typing stays smooth at 100,000 words and VoiceOver reads counts only on request.
+- Done: Word count while editing starts on. Settings > General > Writing and the bar’s context menu change the same setting. Typing stays smooth at 100,000 words and VoiceOver reads counts only on request.
 - Done: Pressing the count shows reading time and approximate whole-page tokens at four characters each. Only a page whose headings go first gets the one-time hint and its explanation.
 - Done: The word changes open the comparison since editing began. The bar counts words, selected words and characters and links to the other editor’s section. Narrow windows show only words and save state.
 - Done: While editing a page, a large issue description or a Mac note, the bar stays below the text until saved. It shows the save state once, with a way to retry. Readers see no bar.
@@ -3260,7 +3263,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: "Take back what it did today" is one undo.
 - Done: One that was switched off by an error stands at the top with the reason.
 - Done: The history of an issue names the automation that changed it, with a link.
-- Done: "Required before moving" and "Branch checks" stand together under "Proof", and say how many open issues lack something now.
+- Done: "Required before moving" and "Branch checks" stand together under "Reviews", and say how many open issues lack something now.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9b/7
@@ -3288,7 +3291,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Issues can be filtered, grouped and put in order by it.
 - Done: A target can be set or taken away by hand in the issue's menu.
 - Done: The settings show each target as a sentence and how many were met last month.
-- Done: Preferences says how the owner is told.
+- Done: Settings > Notifications says how the owner is told.
 - Done: A thousand such rows use no measurable time while nothing changes.
 
 ### 9b/9
@@ -3558,7 +3561,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The list begins with what holds up the most, then with what is riskiest, and an entry can be put aside.
 - Done: Tests and files that programs made are folded, and the page says how many lines it leaves out.
 - Done: Each finding can be sent to the agent, asked about, called untrue or accepted with a reason, or made into an issue.
-- Done: The pull request column in the Proof differences table starts at "The same" and counts for the next review.
+- Done: The pull request column in the Reviews differences table starts at "The same" and counts for the next review.
 - Done: All other tests that the plan names for this task pass, too.
 
 ### 9c/7
@@ -4530,7 +4533,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/11
 
 - For: The owner sees who is on which team and what they may do, and changes it with a tick.
-- Done: Crew and accounts > Teams uses the shared “For” picker. Keep single members, everybody in a project, all agents of one AI and “Except…” as live choices.
+- Done: Settings > People and sharing > Teams uses the shared “For” picker. Keep single members, everybody in a project, all agents of one AI and “Except…” as live choices.
 - Done: Show “Used in 5 places” with a link to each. Before Add name the projects and permissions gained. Before Trash list all uses. Each remaining reference says “The team Reviewers is in the Trash” with “Choose again”. Grant nothing in its place.
 - Done: Each right in the table of roles is a tick that counts at once.
 - Done: Before a team becomes private, the page names who loses it and what goes with it.
@@ -4556,7 +4559,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9f/11c
 
 - For: The owner sees for each person what they get and what comes from them.
-- Done: "People" in Preferences has a line for each, with what they get and when they were last here.
+- Done: "People and sharing" in Settings has a line for each, with what they get and when they were last here.
 - Done: Search and groups work with 25 and with 100 people.
 - Done: A person's page says what the owner shares with them and what they share.
 - Done: "Share everything with…" stands there and "Share this project with…" in each project, each person with a right of their own.
@@ -4582,10 +4585,10 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner never has to wonder who can see something.
 - Done: "Who can see this" is the first line of "Other people" in "Share…", the same at every kind of thing.
 - Done: It names the people and their number before "Save".
-- Done: The page "Who can see what" also says all that leaves this Mac, and the setup shows a part of it.
+- Done: Settings > People and sharing > Who can see what also says all that leaves this Mac, and the setup shows a part of it.
 - Done: The organization is a choice only where there is one.
 - Done: For a private repository it says that Nonlinear can't find out who may see it.
-- Done: One list in Preferences has everything that somebody else can see, and each line can be changed there.
+- Done: One list in Settings > People and sharing has everything that somebody else can see, and each line can be changed there.
 - Done: "See it as …" shows exactly what that person gets.
 - Done: All other tests that the plan names for this task pass, too.
 
@@ -4596,7 +4599,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Search finds who knows about something.
 - Done: Whoever has left isn't in it.
 - Done: 5,000 people are there within a second.
-- Done: It stands in Preferences under "People" once there is more than one person.
+- Done: It stands in Settings > People and sharing once there is more than one person.
 - Done: It can be sorted by team and by project.
 - Done: From a person's page one comes back to the same place in the list.
 - Done: It works by keyboard, with VoiceOver and in the smallest window.
@@ -5312,7 +5315,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7
 
 - For: The owner sees when a chat is about to forget its beginning, and what a long one costs.
-- Done: Preferences > Chats sets the reminder at 80% by default. Saved turn and run totals match the program. Parts include only attributable input, reported output and a remainder. A helper or review counts exactly once.
+- Done: Settings > Chats and memory sets the reminder at 80% by default. Saved turn and run totals match the program. Parts include only attributable input, reported output and a remainder. A helper or review counts exactly once.
 - Done: It is written down what each AI program says about how full a conversation is, and where it says nothing the page says "Not known".
 - Done: A small mark beside the text field says how full the chat is in words. The default reminder says “This chat is 80% full” with “Refresh context” beside it.
 - Done: A press on it shows what fills it, with what Nonlinear itself added as a line of its own.
@@ -5327,10 +5330,12 @@ Each task has a heading of its own. The first answer is the pick.
 - For: The owner can see what used tokens on this Mac and decide what to change.
 - Done: The shared “For” picker is used for token use settings that support a choice of agents.
 - Done: Tokens and At API prices match Usage and stats for the same scope and days, including source shares, bars, per-issue and per-setting numbers. Unpriced sources keep their token counts and stay out of dollar amounts and shares. Key charges stay separate. A link opens Usage and stats.
-- Done: Token use follows By AI or, with one AI, Permissions. It explains tokens, says "about" for parts, "Counted since …" on day one and "Not known" for gaps. Seven days of bars, counts and shares run largest first, with Thinking and answers for Effort.
+- Done: Token use stands under Agents in Settings. It explains tokens, says "about" for parts, "Counted since …" on day one and "Not known" for gaps. Seven days of bars, counts and shares run largest first, with Thinking and answers for Effort.
+- Done: “Read again after a wait” counts cache rewrites after the reported lifetime for each chat or helper, without adding them to totals again. Missing figures say “Not reported”.
+- Done: The suggestion to let the main chat run builds and tests appears only with evidence from this Mac. It shows the wait count, tokens and share for the selection and changes nothing by itself.
 - Done: Tokens per finished issue appear from the tenth finished issue in the selected scope and period.
 - Done: The eight controls share values with their original pages and show approximate use, a tradeoff and a link. The largest appear first, with changes visible and the rest reachable by keyboard through "Show N more" and "Show fewer".
-- Done: “When a conversation gets long” is the same setting as in Chats. Only supported settings appear or change at each scope. Reviews appear only for all chats, a team or a project. Reset clears just this override. Undo restores the previous choice or absence there. "Apply to all…" previews the changes.
+- Done: “When a conversation gets long” matches Chats and memory. Only supported settings appear or change at each scope. Reviews appear only for all chats, a team or a project. Reset clears just this override. Undo restores the previous choice or absence there. "Apply to all…" previews the changes.
 - Done: Use less, Balanced and Best results change only effort, helpers including Ultracode, review count, the long conversation reminder, room context and initial tool descriptions. Use less lowers effort one step. Balanced restores defaults. A manual change shows Custom.
 - Done: The preview lists every old and new value, five changes from Balanced to Use less. Cancel changes nothing and Undo restores everything, including overrides. Permissions, memory, rule files and models stay untouched.
 - Done: At most three suggestions use only this Mac’s numbers and can be dismissed permanently. No model suggestions, automatic changes, scores or savings forecasts. A limit offers Use less once. Formatting, full answers and access to omitted text are preserved.
@@ -5339,7 +5344,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### 9i/7c
 
 - For: The owner can keep working in one chat when the conversation gets long.
-- Done: Chats and Token use share one setting for all chats, an AI, a project or a chat. It starts at “Remind me” at 80% full. “Refresh context automatically” and “Do nothing” are available where supported.
+- Done: “Chats and memory” and “Token use” share one setting for all chats, an AI, a project or a chat. It starts at “Remind me” at 80% full. “Refresh context automatically” and “Do nothing” are available where supported.
 - Done: The automatic choice says “You stay in the same chat. The agent continues from a handoff.” The i beside “handoff” explains it.
 - Done: The owner can enter a percentage or tokens, choose the first crossing or one after N shortenings and ask to see the handoff first. Missing readings are never guessed.
 - Done: A refresh can be skipped and waits for the answer, commands and questions to finish. A crossing triggers at most one handoff.
@@ -6349,7 +6354,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: New websites and the enabled last stop for dangerous removals still ask. The active warning shows at every width even with Permissions hidden, including when inherited from All chats, an AI, a team, a project or an agent. The Permissions row says "Go ahead always shows".
 - Done: If "Go ahead" expires while the program runs, only the current step can finish without asking. The next step asks in the same chat.
 - Done: Each AI can have permissions, tools and memory settings of its own, and the owner chooses what counts when a project and an AI don't match.
-- Done: In Preferences > Permissions, "Apply to all…" lists every AI, team, project, agent and chat setting it replaces. Undo restores them all.
+- Done: In Settings > Permissions, "Apply to all…" lists every AI, team, project, agent and chat setting it replaces. Undo restores them all.
 
 ### 12/16
 
@@ -6374,6 +6379,20 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Every length of time has "Never" or "For good".
 - Done: The owner has said yes to the drawings.
 - Done: All other tests that the plan names for this task pass, too.
+
+### 13/1b
+
+- For: The owner finds each setting in one list, understands what it does and can still follow an old link.
+- Done: The Mac menu, shortcut and sidebar open Settings. One table supplies the eleven entries, both searches and the addresses.
+- Done: Each notification group keeps its three main choices in sight. With the group off they show that they are off and why. The rest are under More options.
+- Done: By AI is a section of Permissions with no separate entry. Its old address opens that section.
+- Done: Local models stays in the list. Each model running elsewhere says on its own line where it runs and what goes there.
+- Done: Crew and Worktrees open in the app. The worktree wait is with the repository and Practice opens from General.
+- Done: Each team has seven entries at the left and one Triage switch. Each project has one page with the review choices and a link to change them.
+- Done: Every old address opens the right section and every old name works in both searches. Every path in the app and guide exists.
+- Done: More options hides no rights, spending, possible loss, weakened protection or current problem.
+- Done: The whole list and both searches work by keyboard. The existing tests moved with the controls and the four checks in the plan pass.
+- Done: The saved choices and their names in the database are unchanged.
 
 ### 13/2
 
@@ -6408,7 +6427,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: After three tries within ten minutes it stays down, says so, and waits for a press.
 - Done: Two starts at once give one app.
 - Done: An agent or a goal that the owner had stopped stays stopped.
-- Done: It can be turned off in Preferences.
+- Done: It can be turned off in Settings > General > When Nonlinear opens.
 - Done: One quiet line says when it was gone, and for how long.
 
 ### 13/4
@@ -6435,7 +6454,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: No page and no agent can start an update.
 - Done: An older version is never put in by itself.
 - Done: A file with a false signature is refused.
-- Done: What is new stands on the page "New versions", and nothing opens by itself after an update.
+- Done: What is new stands in Settings > General > Setup > New versions, and nothing opens by itself after an update.
 - Done: The owner can go back to an older one.
 - Done: A backup is made first, and if that fails, it is asked.
 - Done: All other tests that the plan names for this task pass, too.
@@ -6520,8 +6539,8 @@ Each task has a heading of its own. The first answer is the pick.
 
 - For: Whoever starts for the first time is asked one thing at a time and can stop anywhere.
 - Done: The first page asks one question, and "Skip this and start" leads to the board.
-- Done: The setup uses the same parts as Preferences.
-- Done: What is changed here is saved at once and shows in Preferences.
+- Done: The setup uses the same parts as Settings.
+- Done: What is changed here is saved at once and shows in Settings.
 - Done: Each chapter can be left for later and opened from the list at the left.
 - Done: How much is asked can be changed on every page, and nothing is asked twice.
 - Done: What isn't built or isn't there isn't shown.
@@ -6563,6 +6582,17 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The page says how much of the AI plan each try used.
 - Done: Everything that it proposes is shown first, and counts only after the owner's press.
 - Done: The owner has started the trial with real models, and it is written down how many lines were right.
+
+### 13/13b
+
+- For: Someone who would rather press buttons than describe how they work can choose a setup without using AI.
+- Done: Choose for me comes last in the first walk, after AI accounts, GitHub, the team and the first project. It can be skipped and opens again from Settings > General > Setup and the command menu.
+- Done: At most five useful questions appear one at a time. Each has two to four answers and Skip.
+- Done: The same answers with the same available features give the same one of the six examples and the same individual choices without asking a model.
+- Done: The page from Set it up for me shows old and new values by chapter and counts what stays the same before anything changes.
+- Done: Each line can be left out. Every proposed change to a manual choice is shown unticked and needs the owner’s tick, even if the choice changed during the preview.
+- Done: No answer or blanket approval turns on spending, grants a right or opens a way in. Each such choice is only offered and needs its own yes.
+- Done: Take all of it back preserves later edits. The three tests in the plan pass.
 
 ### 13/14
 
@@ -6607,7 +6637,7 @@ Each task has a heading of its own. The first answer is the pick.
 - For: Add-ons can put something into the window only where there is a place for them.
 - Done: Without an add-on nothing in the window looks different.
 - Done: chat.above, chat.line, chat.beside, chat.panel and chat.message each have types for what they receive and return. The old composer slot is gone. A slot alone grants no access to messages.
-- Done: The sidebar and Preferences can take entries from add-ons.
+- Done: The sidebar and Settings can take entries from add-ons.
 - Done: A key of an add-on never takes the place of one of the Mac's or of Nonlinear's.
 - Done: Marks on issues by add-ons are off until they are turned on.
 - Done: Such a mark counts among the at most four quiet marks of a card.
@@ -6625,7 +6655,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: After two crashes in a row Nonlinear starts without add-ons and says so.
 - Done: The page "Add-ons" shows what is there, with switches, and can be read in every look.
 - Question 1: Where does "Add-ons" stand in the settings?
-- Pick: Under "This Mac", between "Finding" and "New versions"
+- Pick: Settings > Tools and skills > Add-ons
 - Choice: Somewhere else, which I will name
 - Because: There are quiet links to it from the pages where one would look for them.
 
@@ -7490,6 +7520,16 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has read one page that says which programs were tried with a real account, and when.
 - Done: What wasn't tried says "Not tried yet" and can be used.
 
+### programs/10
+
+- For: The owner hears in time that an AI account or a key runs low, and not only once the work stops.
+- Done: At each account and key, and for all of them, the owner sets at which share or amount they are told. More than one number is possible.
+- Done: A plan goes by percent, a key or credit by what is left, by what was spent this month or by its limit, in the currency that the company reports.
+- Done: Each number rings once until the allowance starts anew, also after a restart, in the Inbox and as a Mac notification that can be turned off.
+- Done: If wanted, a notice comes when an account is full again, or when much is left shortly before it starts anew.
+- Done: What a program doesn't report never rings, and the window says so.
+- Done: The share of a limit at which an agent is told to save its work is a number of the owner's.
+
 ### runs/1b
 
 - For: A change reaches phones and people within a second, also when it goes over Cloudflare.
@@ -7505,7 +7545,7 @@ Each task has a heading of its own. The first answer is the pick.
 ### runs/2
 
 - For: Everybody can see what would stop if the makers of Nonlinear stopped, and change it.
-- Done: "What hangs on the makers" stands in Preferences on the page "New versions", made from the same list as `docs/hosting.md`.
+- Done: "What hangs on the makers" stands in Settings > General > Setup > New versions, made from the same list as `docs/hosting.md`.
 - Done: Each line says who asks, when, what goes along and how to change it.
 - Done: A test fails if an address is on the page and not in the list, or the other way round.
 
@@ -7829,7 +7869,7 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Only passages that changed are worked on.
 - Done: Nobody has to wait for that work.
 - Done: The newest and the most used pages come first.
-- Done: The page "Finding" says how many pages are done, and goes on after a stop.
+- Done: The page "Search" says how many pages are done, and goes on after a stop.
 - Done: A question goes before the rest of the work.
 - Done: It rests while the Mac is busy.
 - Done: All other tests that the plan names for this task pass, too.
