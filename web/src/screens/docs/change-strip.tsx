@@ -26,6 +26,8 @@ interface ChangeStripProps {
   onTakeBack: ((version: number) => Promise<TakenBack>) | undefined
   /** Somebody here has words in the page that the server doesn't have. */
   isWritten: boolean
+  /** Somebody is writing in the text below. */
+  isWriting: boolean
   returnTo: ReturnTo
   /** Why there is nothing to take back. */
   noUndo?: string | undefined
@@ -34,8 +36,14 @@ interface ChangeStripProps {
 
 /** One quiet line above the text: who has just changed something in it, with one press that takes
     it back. What it sends names the version, so a change that comes meanwhile stays. */
-export function ChangeStrip({ change: { by, at, version, places, people = [by], readAt }, face, isShown, onShow, onNext, onRead, onTakeBack, isWritten, returnTo, noUndo, off }: ChangeStripProps) {
+export function ChangeStrip({ change: { by, at, version, places, people = [by], readAt, isRead = false }, face, isShown, onShow, onNext, onRead, onTakeBack, isWritten, isWriting, returnTo, noUndo, off }: ChangeStripProps) {
   const names = few(people.map(whoIs))
+  // Each save in a marked place makes it unread, and a moment later it is read again. One button less
+  // can take a line from the strip, and the text below would move away under the pointer. So while
+  // somebody writes, the button stays as it is until somebody else changes something.
+  const isUnread = onRead !== undefined && !isRead
+  const [line, setLine] = useState({ at, isUnread })
+  if ((line.at !== at || line.isUnread !== isUnread) && (!isWriting || at > line.at)) setLine({ at, isUnread })
   const { send, stateOf } = useSending()
   /** The version that the server has taken back. The page can be there a moment later. */
   const [taken, setTaken] = useState<number | null>(null)
@@ -60,7 +68,7 @@ export function ChangeStrip({ change: { by, at, version, places, people = [by], 
                 {isShown ? 'Hide changes' : 'Show changes'}
               </Button>
             )}
-            {onRead && <Quietly><Button look="text" off={off} onPress={onRead}>Mark as read</Button></Quietly>}
+            {onRead && line.isUnread && <Quietly><Button look="text" off={off} onPress={onRead}>Mark as read</Button></Quietly>}
             {onTakeBack && <Quietly>
               <Button
                 look="text"

@@ -689,12 +689,25 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
       onGone: () => { active.delete(close) } })
     active.set(close, { id, stamps })
   }
-  const openCheck = (thing: CanvasThing) => {
+  /** The panel isn't there yet, and gets the focus as soon as it is. */
+  const comesToPanel = useRef(false)
+  useLayoutEffect(() => {
+    if (!comesToPanel.current || !panel.current) return
+    comesToPanel.current = false
+    panel.current.focus()
+  })
+  const openCheck = (thing: CanvasThing, fromMenu = false) => {
     setChecking(thing.id)
     setSide('check')
     setHasSide(true)
+    // A frame later it could take the focus from the finding that somebody is pressing by then, and
+    // the press would be lost. Only a menu gives the focus back first when it closes.
+    if (!fromMenu) {
+      if (panel.current) panel.current.focus()
+      else comesToPanel.current = true
+    }
     requestAnimationFrame(() => {
-      panel.current?.focus()
+      if (fromMenu) panel.current?.focus()
       showArea([byN.get(thing.n)])
     })
   }

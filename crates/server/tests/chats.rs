@@ -2546,6 +2546,8 @@ struct Slow {
     reverse: bool,
     sign_in_at: Option<nonlinear_server::Places>,
     ignores_stop: bool,
+    /// The sign-in waits until the test or a stop ends it, and never goes on by itself.
+    waits_for_the_test: bool,
     stopping: Arc<AtomicBool>,
     inner: Prepared,
     account: AtomicI64,
@@ -2567,7 +2569,7 @@ impl Slow {
         let since = Instant::now();
         while self.wait.load(Ordering::SeqCst)
             && !stop.load(Ordering::SeqCst)
-            && since.elapsed() < Duration::from_secs(6)
+            && (self.waits_for_the_test || since.elapsed() < Duration::from_secs(6))
         {
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -3920,6 +3922,7 @@ async fn a_waiting_message_to_a_running_chat_passes_a_slow_sign_in() {
 fn a_stop_keeps_its_place_and_a_slow_sign_in_leaves_the_clock_free() {
     let slow = Arc::new(Slow {
         ignores_stop: true,
+        waits_for_the_test: true,
         ..Slow::default()
     });
     let s = Open::with(|given| {
@@ -3946,19 +3949,17 @@ fn a_stop_keeps_its_place_and_a_slow_sign_in_leaves_the_clock_free() {
     let stopped = since.elapsed();
     common::open::until("the next sign-in", || slow.asking.load(Ordering::SeqCst));
     slow.inner.reply(writing, Heard::Words("two".into()));
-    let since = Instant::now();
+    // The sign-in ends only after this save. If the clock waited for it, neither would ever come.
+    // How long a save takes says nothing here: the disk can be busy with other tests.
     common::open::until("a save during sign-in", || {
         s.store.chat(writing, None).unwrap().said[1].words == "one two"
     });
-    let saved = since.elapsed();
+    slow.wait.store(false, Ordering::SeqCst);
     common::open::until("the waiting message", || slow.inner.sent().len() == 3);
     let live = slow.inner.begun().len() - slow.inner.ended().len();
     assert!(
-        !too_early
-            && live <= 2
-            && stopped < Duration::from_secs(1)
-            && saved < Duration::from_secs(2),
-        "started during Stop {too_early}, {live} running, Stop took {stopped:?}, save took {saved:?}"
+        !too_early && live <= 2 && stopped < Duration::from_secs(1),
+        "started during Stop {too_early}, {live} running, Stop took {stopped:?}"
     );
 }
 
