@@ -31,6 +31,7 @@ The approved look, and the scripts that draw it.
 - `phone.py`: stage 2, the phone: pairing, Waiting on you, Inbox, issues, no internet, the locked screen, its settings; the crew; and on the Mac the page Phones, Notices at night (off at first) and the bell of an issue
 - `phone_more.py`: stage 2 and stage 9h (Task 21), the missing and updated phone screens (set `phone2`): `PhonesNow` (+ Dark, + Small) in the grouped left-list Preferences frame with the four permission levels per phone, Notices at night (off at first), folded More options and away-from-Mac note; `PhoneLevelPane` confirming a phone's level in the Mac window; `PhonesCancelNow` listing what came from that phone (agents first, then undoable changes) and the 30-day rule; `PhonesReplace` ("Is this in the place of an older phone?"); `PhonesNoKey` (copied to another Mac and missing key in Keychain); `PhonesFilesWrong` (+ Dark) stopping sending and taking when online files don't match, offering "Put our files up again…" only after looking at Cloudflare; `MailWaits` in Inbox with "Do it" and "Leave it"; `ProjectBell` with its three levels; updated `PhoneListNow` (NON-21 as Stuck) and `PhoneSettingsNow` (Notices at night off at first, answer wait 5 sec / Other… / Not at all, Guide row, folded 30 days / Never, and Disconnect this phone explaining how to cancel on the Mac); 3-phone flows `PhonePairTrouble` (camera refused, unknown box keeping local data, Mac put back), `PhoneCopyLimits` (4 KB cut text and Mac-only files, waiting mail "Do it again" / "Leave it", accept came too late), and `PhoneChatWays` (Give and start naming branch and folder, read-only below 3rd level with Stop, chats off for a repository); `PhoneChat` (+ Dark) with load earlier, yesterday stamp, redacted secret, waiting message and Stop; and the four remaining 320 × 568 small screens (`PhoneWaitsSmall`, `PhoneInboxSmall`, `PhoneListSmall`, `PhoneIssueSmall`)
 - `github.py`: stage 3, GitHub in full: how a pull request stands on cards, in rows and on the page of an issue; comments to answer; two agents at the same files; starting an issue; finished worktrees; GitHub when it doesn't answer; who may merge
+- `github_on_issue.py` shows one pull request on every issue it links to, with its checks and conversations.
 - `github_issues.py`: stage 3, a repository and its issues on GitHub, an issue that is on both sides, one from a stranger
 - `moving.py`: stage 3, a team moves over from Linear: the rehearsal, the report, the yes, the last minutes, and the way back
 - `yours.py`: stage 4, make it yours: Appearance with own colors, fonts and icon sets, two more themes, calendar, table, timeline, map, saved views and favorites, tabs, the menu bar's list, a new issue from any app. Six icons are in this file and not in `kit.py` yet
@@ -293,6 +294,11 @@ The owner said yes to all of these on 2026-12-26, or on the day that stands at t
 
 | What | Drawings |
 |---|---|
+| These drawings show a later moment than `github.PULLS` and `CodeReview`, when pull request 33 links NON-12, NON-14 and NON-15. | `GitHubOnIssue`, `GitHubOnIssueSmall` |
+| Open conversations, with comments from bots folded together | `GitHubOnIssueOpen`, `GitHubOnIssueDark` |
+| The last lines of a failed check and the option to ask an agent to fix it | `GitHubOnIssueRed` |
+| Checks and open conversations on the board and in the list | `GitHubOnBoard` |
+| A new issue from a comment, on its own or under any linked issue | `GitHubCommentToIssue` |
 | Every state of a pull request; on the board; in rows; on the page of an issue | `PullStates`, `PullBoard`, `PullList`, `PullIssue`, `PullBoardDark`, `PullIssueDark`, `PullIssueSmall` |
 | Comments that wait for an answer; two agents at the same files | `PullThreads`, `PullSame` |
 | Who may merge; being asked each time | `MergeWho`, `PullMerge` |
@@ -303,7 +309,8 @@ The owner said yes to all of these on 2026-12-26, or on the day that stands at t
 | Moving a team over from Linear, and back | `MoveTry`, `MoveReady`, `MoveReport`, `MoveYes`, `MovePause`, `MoveDone`, `MoveStopped`, `MoveBack`, `MoveReportSmall` |
 
 - The agent that has the issue may merge by itself, once every check passes and every comment is answered. The setting offers "after my yes" and "only me" too.
-- Review comments open on GitHub for now. Nonlinear shows where each one is and who wrote it.
+- Comments stay with the pull request. All linked issues open the same review under Code → Review changes. No issue takes precedence. Activity gets one link to the new comments, never a copy of them.
+- The number by the ring counts open conversations. The issue also shows the total number of comments, including replies. In the example, two people’s comments and twelve from bots make up five open conversations. Four other comments bring the total to eighteen.
 - An agent writes one plain sentence for each check, once. The owner can change it.
 - Two agents at the same files: both are told and go on. The owner can say who goes first.
 - Finished work folders are a tab of their own in "Crew and accounts".

@@ -610,7 +610,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AskUnknown` | Command approval for an unrecognized local script | `not built` | | Ask for another way opens `AskAnotherWay`. The command stays refused. |
 | `AskChanged` | Warning pane when a previously allowed script changed | `not built` | | Changed-script before/now diff approval pane |
 | `CodeMain` | Read-only main branch tree with edit-target chooser | `not built` | | Main-copy read-only browser and "Where shall this be changed?" popover |
-| `CodeReview` | Pull request Review tab with GitHub comment threads | `not built` | | Issue Review tab, viewed-file ticks, GitHub threads, and pending-send bar |
+| `CodeReview` | Pull request review with GitHub comment threads | begun | code/review-threads.tsx | For the way in, see `GitHubOnIssue`. Review changes is built, on the Code tab. This older drawing shows a separate Review tab. |
 | `CodeReviewSend` | Confirmation dialog before posting review replies | `not built` | | Batch send-to-GitHub review confirmation dialog |
 | `PhoneCode`, `PhoneCodeDark` | Phone summary of what changed and file list | `not built` | | Phone "What changed" screen |
 | `PhoneFile` | Phone view of one diff with inline note | `not built` | | Phone file diff and note thread |
@@ -729,8 +729,8 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AutomationRefused`, `AutomationRefusedDark` | Stopped automation with repair actions | built | rules/rules.tsx | Edit automation opens the full form. Restore from Trash appears when the missing item can be identified. |
 | `AutomationPhone` | Phone list to view and toggle automations | begun | rules/rules.tsx, rules/rules.css | The narrow web layout keeps editing available. There’s no separate phone screen. |
 | `PullStates` | Reference sheet of every pull request card state | not built | | |
-| `PullBoard`, `PullBoardDark` | Board with PR check rings and why-not-ready popover | begun | issues/row.tsx, issue/pulls.tsx | Reasons appear on hover. There’s no popover. |
-| `PullList` | Issue list grouped by PR readiness with chips | begun | issues/list.tsx, row.tsx, issue/pulls.tsx | Rows show checks but can’t be grouped by pull request readiness. |
+| `PullBoard`, `PullBoardDark` | Board with PR check rings and why-not-ready popover | begun | issues/row.tsx, issue/pulls.tsx | `GitHubOnBoard` replaces the counts on cards. Reasons appear on hover. There’s no popover. |
+| `PullList` | Issue list grouped by PR readiness with chips | begun | issues/list.tsx, row.tsx, issue/pulls.tsx | `GitHubOnBoard` replaces the counts in rows. Grouping by pull request readiness is still drawn only. |
 | `PullIssue`, `PullIssueDark`, `PullIssueSmall` | Pull request detail block on issue page | replaced | | Replaced by `PullIssueFixed` |
 | `PullThreads` | Unresolved PR review comments popover | replaced | | Replaced by `PullThreadsAccount` |
 | `PullSame` | Same-files conflict warning between two agents | not built | | |
@@ -751,8 +751,13 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `StrangerIn` | Stranger's issue after pressing Let it in | not built | | |
 | `TeamProofChecks` | Team Proof with GitHub checks and PR reviewer row | begun | `/team/:team/settings/proof` (proof.tsx) | The reviewer picker is live. The GitHub checks note and folded More options are missing. See `TeamReviews` for the new layout. |
 | `PullOutside`, `PullOutsideDark` | Fork/outside PR shown on issue without moving status | built | issue/issue-page.tsx, pulls.tsx | |
-| `PullThreadsAccount` | PR review threads showing account, bots, outside logins | begun | issue/pulls.tsx | Open threads show file and line without reviewer accounts or bot labels. |
-| `PullIssueFixed` | PR detail on issue with manual link/unlink | begun | issue/issue-page.tsx, pulls.tsx | Manual linking and unlinking are missing. |
+| `PullThreadsAccount` | Review conversations across issues | begun | issue/pulls.tsx | For conversations on one issue, use `GitHubOnIssueOpen`. Keep this drawing for the list across issues. |
+| `PullIssueFixed` | Pull request details and manual linking | begun | issue/issue-page.tsx, pulls.tsx | `GitHubOnIssue` replaces the pull request block. Keep this drawing for linking and unlinking by hand. |
+| `GitHubOnIssue`, `GitHubOnIssueSmall` | Checks, comments and links to the other issues | begun | issue/issue-page.tsx, issue/pulls.tsx | The checks and file locations exist. The compact summary, links to the other issues and one Activity link to the shared review are drawn here. |
+| `GitHubOnIssueOpen`, `GitHubOnIssueDark` | People’s comments open, bots folded together | not built | issue/pulls.tsx | Reply opens the same review from every linked issue. Each comment belongs to the pull request alone. |
+| `GitHubOnIssueRed` | Failed check with the last lines of its log | not built | issue/pulls.tsx | Ask an agent to fix it or open the check on GitHub. |
+| `GitHubOnBoard` | Checks and open conversations on cards and in rows | begun | issues/row.tsx, issue/pulls.tsx | The check ring exists. Show the conversation count beside it only when there’s at least one open conversation. |
+| `GitHubCommentToIssue` | New issue from a review comment | not built | | Keep a link to the comment. Offer all linked issues as possible parents, with none selected by default. |
 | `MergeWhoFixed` | Who-may-merge setting with inbox prompt and Pro limits | not built | | |
 | `GitHubLimitFixed` | GitHub 5,000-point hourly allowance breakdown | not built | | |
 | `RepoSyncFull`, `RepoSyncFullDark`, `RepoSyncFullSmall` | Repository trust, public titles, sync, and Secret files | not built | | |
