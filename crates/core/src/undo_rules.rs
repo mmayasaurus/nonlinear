@@ -197,6 +197,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         Err("The work folder is on disk. End the claim to stop working there."),
     ),
     ("set_crew_talk", Ok(())),
+    ("stop_all", Err("Choose Resume work in Crew instead.")),
+    ("resume_all", Err("Choose Stop everything in Crew instead.")),
     ("pause", Ok(())),
     ("ask_pause", Ok(())),
     ("undo_since", Ok(())),
@@ -349,6 +351,10 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     (
         "write_page",
         Err("Open Versions to restore an earlier version of this page."),
+    ),
+    (
+        "answer_suggestions",
+        Err("Open the page’s past suggestions to undo this answer."),
     ),
     ("change_page", Err("Open the page to change it again.")),
     ("check_page", Err("Open the page to check it again.")),

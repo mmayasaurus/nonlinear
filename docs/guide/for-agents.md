@@ -88,6 +88,13 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
   shows the current issues in each live list. In Markdown, a live list is a code
   block named `issues`, with lines such as `label: claims`. Read notes with `non notes --page 12`.
   To reply after an edit, use `non note NUMBER "What changed" --change VERSION`.
+- **Suggestions:** where you can only suggest, `non page write` and `non page add` leave the page as it
+  is and keep your change beside it. Say why with `--why "…"`. Where you can write, add `--suggest` to
+  let somebody decide. Carry on: the answer comes with a later turn. `non page 12 --suggestions` lists
+  them, and `non suggestion 7 --withdraw` takes yours back. Their words aren't the page until they are
+  accepted. If the owner lets you decide on a page, read the suggestion, then use the command that
+  stands below it. Its `--version` and `--revision` say what you read: if the page or the suggestion
+  changed meanwhile, nothing is decided.
 - **Questions:** don't wait for the answer. Go on, or claim something else, which lets go of this
   issue. The end of a reply says once there is an answer. Read it with `non view ABC-12`, and
   claim the issue again if you let it go.

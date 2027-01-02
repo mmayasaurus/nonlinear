@@ -1,0 +1,48 @@
+@layer screens {
+  .canvas-check {
+    padding: 16px;
+
+    h3 {
+      margin: 0;
+      font-size: 17px;
+    }
+    p, small {
+      font-size: 13px;
+      color: var(--mut);
+    }
+    [data-key] {
+      border-bottom: 1px solid var(--line);
+    }
+    > .button {
+      margin-top: 14px;
+      width: 100%;
+    }
+    .canvas-check-actions {
+      display: flex;
+      flex-wrap: wrap;
+      margin: 0 0 8px 30px;
+    }
+    [data-key] > .button {
+      width: 100%;
+      height: auto;
+      padding: 14px 0;
+      align-items: flex-start;
+      justify-content: flex-start;
+      text-align: left;
+      white-space: normal;
+
+      > span:last-child {
+        display: grid;
+        gap: 5px;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        font-weight: 400;
+      }
+    }
+  }
+  .canvas-location {
+    position: absolute;
+    translate: -50% -50%;
+    pointer-events: none;
+  }
+}

@@ -90,7 +90,12 @@ impl Jobs {
             return Folder::InPlace;
         }
         self.job("housekeeping", Trouble::Housekeeping, |app| {
-            app.store.housekeeping()
+            let retry = app.store.work_stopped() && !app.store.stop_file_saved();
+            let result = app.store.housekeeping();
+            if retry && app.store.stop_file_saved() {
+                app.live.name(nonlinear_core::Part::Crew);
+            }
+            result
         });
         end_what_has_gone(&self.app);
         if !app.is_practice() {

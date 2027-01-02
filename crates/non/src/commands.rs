@@ -183,6 +183,13 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Folders
         | Command::Folder { .. }
         | Command::Pages { .. }
+        | Command::Suggestion {
+            accept: false,
+            decline: false,
+            withdraw: false,
+            undo: false,
+            ..
+        }
         | Command::Page {
             what: None | Some(crate::args::PageCommand::Versions { .. }),
             ..
@@ -204,6 +211,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Resume { .. }
         | Command::EditFolder { .. }
         | Command::Page { .. }
+        | Command::Suggestion { .. }
         | Command::Canvas { .. }
         | Command::Note { .. }
         | Command::SignOn { .. }
@@ -1155,7 +1163,8 @@ impl Ready {
             | Command::Folder { .. }
             | Command::EditFolder { .. }
             | Command::Pages { .. }
-            | Command::Page { .. } => self.pages(command),
+            | Command::Page { .. }
+            | Command::Suggestion { .. } => self.pages(command),
             Command::Projects { name } if !name.is_empty() => {
                 let op = Op::ProjectPlan {
                     project: name.join(" "),

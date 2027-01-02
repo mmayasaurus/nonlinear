@@ -1,3 +1,4 @@
+import { StoppedLink, useStopped } from '../crew/live-stop.tsx'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -65,6 +66,7 @@ function reminder(question: string): string | undefined {
 export function WaitingOnYou() {
   const store = useStore()
   const { crew, teams, projects } = useBasics()
+  const stopped = useStopped()
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const team = useTeamShown()
@@ -142,7 +144,7 @@ export function WaitingOnYou() {
           search="Find an agent, project or team" value={filter} onChange={choose} />
       )}
       player={playerFor}
-      limit={summary && <Limit value={summary.waits_for_me} off={off} />}
+      limit={<>{stopped && <StoppedLink />}{summary && <Limit value={summary.waits_for_me} off={off} />}</>}
       write={store.write}
       open={open === '' ? null : open}
       onOpen={setOpen}

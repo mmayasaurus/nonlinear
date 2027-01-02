@@ -4,9 +4,9 @@ import type { Store } from '../../store/store.ts'
 import type { CanvasAnswer } from '../../wire/CanvasAnswer.ts'
 import type { CanvasAsk } from '../../wire/CanvasAsk.ts'
 import { pictureOfCanvas } from './along.ts'
-import { cssOf, inFrame } from './frames.ts'
+import { targetsOf } from './called.ts'
 import { placeOf } from './marks.ts'
-import { measure } from './measure.ts'
+import { checkScreen, putAway } from './measure.ts'
 import { isDark, NotThere } from './screen-picture.ts'
 import type { Shape } from './sync.ts'
 
@@ -60,12 +60,12 @@ export async function answerTo(store: Store, { canvas, wants, look }: CanvasAsk,
   const page = await store.call({ canvas_html: { canvas, thing: `#${String(thing)}`, version: its.screen.version, part: null } })
   const shape = its.body as unknown as Shape
   const [{ w, h }, dark] = [placeOf(shape), isDark(shape)]
-  const parts = new Map(page.parts.map((part) => [part.path, part]))
-  const measured = await inFrame(page.html, cssOf(look, dark), dark, w, h, isOver, async (doc) => {
-    // Another picture or letters of its own can move everything below.
-    await Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))])
-    return measure(doc, parts, page.version, w, h, dark, after)
-  }, PATIENCE)
+  const { stamps, measured } = await checkScreen(page, look, dark, w, h, targetsOf(view.things), isOver, PATIENCE)
+  const hidden = new Set(putAway(shape))
+  measured.findings = measured.findings.filter((_, i) => !hidden.has(stamps[i] ?? ''))
+  measured.total = measured.findings.length
+  // The command reads twenty at a time. The window already has the whole list.
+  measured.findings = measured.findings.slice(after, after + 20)
   return { check: { change: view.canvas.change, measured } }
 }
 

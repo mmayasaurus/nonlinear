@@ -567,6 +567,7 @@ fn an_agent_hears_once_that_the_owner_commented_on_an_issue_that_it_has() {
     owner_comments(&b, "TST-1", "One more thing.");
     let far = Notice {
         reviews: Vec::new(),
+        stop: None,
         votes: Vec::new(),
         news: vec![commented(1000)],
         ..notice

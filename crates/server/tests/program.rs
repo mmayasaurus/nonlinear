@@ -1110,3 +1110,47 @@ fn a_hard_stop_never_sends_a_message_twice() {
         }
     }
 }
+
+#[test]
+fn stop_all_survives_a_hard_stop_before_the_database_can_save_it() {
+    let place = Place::new();
+    let (mut server, printed) = with_a_page_and(&place, &[]);
+    let page = Page::at(&printed);
+    assert!(page.does(&json!({"window":"work_stop"}))["at"].is_null());
+    let db = Connection::open(place.data.join("nonlinear.db")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let marker = place.data.join("stopped");
+    let before = fs::read(&marker).unwrap();
+    thread::scope(|all| {
+        all.spawn(|| {
+            page.repeat(
+                &page.key,
+                &json!({"window":{"stop_all":{"after_step":false}}}),
+                uuid::Uuid::new_v4(),
+            )
+        });
+        let start = Instant::now();
+        while fs::read(&marker).unwrap() == before {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            thread::sleep(Duration::from_millis(5));
+        }
+        server.child.kill().unwrap();
+        server.child.wait().unwrap();
+    });
+    drop(db);
+    let (mut server, printed) = with_a_page_and(&place, &[]);
+    let page = Page::at(&printed);
+    let stopped = page.does(&json!({"window":"work_stop"}));
+    assert!(
+        stopped["at"].is_number() && stopped["event"].is_number(),
+        "{stopped}"
+    );
+    // The other disagreement: the file changed, but a resume never committed.
+    server.child.kill().unwrap();
+    server.child.wait().unwrap();
+    fs::write(&marker, before).unwrap();
+    let (_server, printed) = with_a_page_and(&place, &[]);
+    let page = Page::at(&printed);
+    assert_eq!(page.does(&json!({"window":"work_stop"})), stopped);
+    assert_ne!(fs::read(&marker).unwrap(), nonlinear_wire::WORK_ALLOWED);
+}

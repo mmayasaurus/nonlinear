@@ -15,9 +15,9 @@ interface Had {
 
 /** A table goes by its label: what is in it is just what changes. */
 const saidBy = (one: Element) => `${one.tagName} ${one.getAttribute('aria-label') ?? one.textContent}`
-/** What the page itself has put into the text knows by itself where the focus goes. The answer to one
+/** What the page itself has put into the text, or beside it, knows by itself where the focus goes. The answer to one
     question is never that to another, whatever its words are. */
-const isOurs = (one: Element) => one.closest('.markdown-slot') === null
+const isOurs = (one: Element) => one.closest('.markdown-slot, .suggested-list') === null
 const reachedIn = (box: Element) => [...box.querySelectorAll<HTMLElement>(REACHED)].filter(isOurs)
 
 /** For a text that is drawn anew when somebody else changes it, as with the marks of a change. A

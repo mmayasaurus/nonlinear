@@ -93,7 +93,7 @@ fn together(diff: &Compared) -> Vec<(usize, usize)> {
 }
 
 /// `writers` says who wrote each part of the newer text.
-fn stretches(was: &str, now: &str, writers: &[String]) -> Vec<PageStretch> {
+pub(super) fn stretches(was: &str, now: &str, writers: &[String]) -> Vec<PageStretch> {
     let (old, new) = (Text::of(was), Text::of(now));
     let mut names = Names::default();
     let (old_keys, new_keys) = (names.of(&old.side), names.of(&new.side));

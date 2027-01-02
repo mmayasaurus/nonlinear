@@ -91,6 +91,17 @@ test('Mark all as read turns off when nothing is unread and stays on when unread
   expect(renderInbox({ lines: [{ ...readLine, read_at: null }], unreadCount: 0 })).not.toContain('No unread activity')
 })
 
+test('more suggestions than are shown are counted, and the next ones are one press away', () => {
+  const line = (id: number): InboxLine => ({ ...readLine, id, kind: 'page_suggested', issue: null, page_suggested: { id, project: null, name: 'Notes', waiting: 1 } })
+  const lines = Array.from({ length: 15 }, (_, i) => line(i + 1))
+  const more = { lines, suggestedTotal: 40, onMoreSuggested: () => undefined }
+  expect(renderInbox(more)).toMatch(/15 of 40 suggested.*Show 15 more/s)
+  expect(renderInbox({ ...more, suggestedTotal: 20 })).toContain('Show 5 more')
+  expect(renderInbox({ ...more, suggestedTotal: 15 })).not.toContain('more</')
+  // Unread ones among those aren't called nothing.
+  expect(renderInbox({ ...more, unreadCount: 2 })).not.toContain('No unread activity')
+})
+
 test('Send follows the Inbox comment in keyboard order', () => {
   const html = renderInbox({
     useDrafts: () => ({

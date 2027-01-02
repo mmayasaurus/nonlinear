@@ -140,7 +140,7 @@ pub(super) fn covers(property: &str, name: &str) -> bool {
         }
         "border-radius" => name.starts_with("border-") && name.ends_with("-radius"),
         "gap" => matches!(name, "row-gap" | "column-gap"),
-        "font" => matches!(name, "font-weight" | "font-size"),
+        "font" => matches!(name, "font-weight" | "font-size" | "font-family"),
         _ => false,
     }
 }
