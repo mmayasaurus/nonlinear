@@ -76,6 +76,8 @@ export function bringBack(frame: HTMLElement, entry: string, focusPage = true): 
     began = performance.now()
   }
   const attempt = () => {
+    // A reused list can still have the focus of the visit we just left.
+    // Only an actual press, key or scroll in giveUp cancels the return.
     const all = lists()
     const isThere = all.every((one) => one.isThere)
     const canReach = all.every((one) => one.isLongEnough)

@@ -6,6 +6,11 @@ import { button, choose, column, fact, field, file, has, heading, part, row, sta
 
 // The window with its real screens, on a real server with a real database: the page that ships.
 
+/** Whether the place at this point, or something in it, says that it would take the card. */
+const takes = ([x, y]: readonly [number, number]) => {
+  const place = document.elementFromPoint(x, y)?.closest('[role="grid"], .issue-strip')
+  return [...document.querySelectorAll('[data-drop-target]')].some((one) => place?.contains(one) === true || one.contains(place ?? null))
+}
 /** As a hand does it: the page hears of it on the way, and it is let go once the page says where
     it would land. */
 async function drag(card: Locator, to: Locator, at?: { x: number; y: number }) {
@@ -19,7 +24,8 @@ async function drag(card: Locator, to: Locator, at?: { x: number; y: number }) {
   await expect(async () => {
     await page.mouse.move(x + 1, y)
     await page.mouse.move(x, y)
-    await expect(page.locator('[data-drop-target]').first()).toBeAttached({ timeout: 200 })
+    // The place under the pointer, not one that the card only passed on its way.
+    await expect.poll(() => page.evaluate(takes, [x, y] as const), { timeout: 200 }).toBe(true)
   }).toPass()
   await page.mouse.up()
 }

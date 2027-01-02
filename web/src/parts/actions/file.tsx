@@ -16,7 +16,7 @@ import { entryNow, useGo } from '../../screens/shell/router.tsx'
 import { useUndoing } from '../../screens/shell/undoing.tsx'
 import { MenuItem, MenuRule } from './offer.tsx'
 import { toast } from '../toast.tsx'
-import { Destinations } from './actions.tsx'
+import { Destinations, WithDestinations } from './actions.tsx'
 
 const wrong = (text: string) => (why: unknown) => {
   toast({ text, note: why instanceof Error ? why.message : String(why), wrong: true })
@@ -80,15 +80,15 @@ export function FoundFileLines({ id, version, href }: { id: number; version: num
 
 /** Ask only for the version whose name was on the menu. */
 export function FileLines(props: Props) {
-  return props.actions ? <Lines {...props} actions={props.actions} /> : <FromList {...props} />
+  return props.actions ? <Lines {...props} page actions={props.actions} /> : <FromList {...props} />
 }
 
 function FromList(props: Props) {
   const actions = useFileActions(props.file.name, props.file.id, props.shown.version, props.damaged)
-  return <Lines {...props} actions={actions} />
+  return <Lines {...props} page={false} actions={actions} />
 }
 
-function Lines({ file: { name, id }, shown: { version, sha }, href, changes, damaged, actions }: Props & { actions: ReturnType<typeof useFileActions> }) {
+function Lines({ file: { name, id }, shown: { version, sha }, href, changes, damaged, actions, page }: Props & { page: boolean; actions: ReturnType<typeof useFileActions> }) {
   const { onOpen, onSave, onShowInFinder } = actions
   const off = useNotNow()
   const store = useStore()
@@ -134,9 +134,7 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
   }
   const allowed = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'].includes(endingOf(name))
   const useFile = damaged ? 'This file is damaged' : off
-  return <>
-    <Destinations href={href} />
-    <MenuRule />
+  return <WithDestinations page={page} href={href}>
     <MenuItem icon="file" {...(opensOnMac(name) ? { off: useFile, onAction: onOpen } : { href })}>Open</MenuItem>
     <MenuItem icon="away" off={off} onAction={onSave}>{damaged ? 'Save as it is…' : 'Save as…'}</MenuItem>
     <MenuItem icon="folder" off={off} onAction={onShowInFinder}>Show in Finder</MenuItem>
@@ -148,5 +146,5 @@ function Lines({ file: { name, id }, shown: { version, sha }, href, changes, dam
         undoing.changed(`“${name}” is in Trash.`, events ?? [], [...changes])
       }).answer)
     }}>Move to Trash</MenuItem>
-  </>
+  </WithDestinations>
 }

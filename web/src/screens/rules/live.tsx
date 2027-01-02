@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { labelInFull } from '../issues/edits.ts'
@@ -394,7 +395,7 @@ function Runs({ automation, onTrash, words, recent, date, historyState, before, 
   const toggling = useSend(undoing.sent)
   const summary = useRef<HTMLDivElement>(null)
   const toSummary = () => summary.current?.querySelector('button') ?? summary.current
-  const toRun = (event: number) => document.querySelector<HTMLElement>(`[data-run="${String(event)}"]`) ?? summary.current
+  const toRun = (event: number) => activeScreen().querySelector<HTMLElement>(`[data-run="${String(event)}"]`) ?? summary.current
   const [limit, show] = useState(20)
   const [batch, confirm] = useState<{ date: string; events: number[] }>()
   if (batch && batch.date !== date) confirm(undefined)

@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { LabelDot, labelName, priorities, PriorityMark, priorityName, ProjectMark } from '../../icons/marks.tsx'
@@ -212,7 +213,7 @@ function Similar({ of, have, ids, issue, row, hrefOf, onRelate, off }: SimilarPr
 function Relate({ id, no, off, onRelate }: { id: string; no: string; off: string | undefined; onRelate: () => Promise<unknown> }) {
   const { send, stateOf } = useSendingTold()
   const { isSending, problem } = stateOf(id)
-  const box = useGoesAway<HTMLDivElement>(() => document.querySelector<HTMLElement>(`[data-similar="${CSS.escape(id)}"] .link`), () => true)
+  const box = useGoesAway<HTMLDivElement>(() => activeScreen().querySelector<HTMLElement>(`[data-similar="${CSS.escape(id)}"] .link`), () => true)
   return (
     <div ref={box}>
       <Button

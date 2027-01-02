@@ -12,6 +12,13 @@
     box-sizing: border-box;
   }
 
+  /* The gallery root has no sidebar. Only examples with their own
+     .gallery-window reserve space for one. */
+  .gallery-root,
+  .gallery-window {
+    container: pane / inline-size;
+  }
+
   body {
     margin: 0;
     background: var(--side);

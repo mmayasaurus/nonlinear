@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
-import { readPage, REMEMBERED, saves, type Change, type Page } from './layout.ts'
+import { readPage, REMEMBERED, saves, type Change, type Page } from '../../parts/panes/layout.ts'
 
 /** So long a change is watched, in milliseconds. Whatever another window wrote over it comes
     much sooner. */

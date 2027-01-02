@@ -1,3 +1,4 @@
+import { activeMain } from '../../parts/panes/active.ts'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mineViews } from '../../keys.ts'
 import { useClock } from '../../parts/ago.tsx'
@@ -88,7 +89,7 @@ export function Mine() {
   }
   useLayoutEffect(() => {
     if (!focusAfterSwitch.current) return
-    const main = document.querySelector('main')
+    const main = activeMain()
     const selected = focusAfterSwitch.current === 'segment' && main?.querySelector<HTMLElement>(`${switcher} .segment[data-selected]`)
     focusAfterSwitch.current = null
     ;(selected || main)?.focus({ preventScroll: true })

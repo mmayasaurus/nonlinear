@@ -418,4 +418,18 @@
       border-top: 1px solid var(--line);
     }
   }
+
+  @container pane (width < 620px) {
+    .team-line, .who-line, .who-checks-head {
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .team-line-means, .team-line-note {
+      flex-basis: 100%;
+      order: 1;
+    }
+    .team-ways {
+      grid-template-columns: 1fr;
+    }
+  }
 }

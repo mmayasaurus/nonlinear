@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { use, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { StatusMark } from '../../icons/marks.tsx'
 import { Portrait } from '../../icons/portraits.tsx'
@@ -51,8 +52,10 @@ export function writeInto(writing: Pick<ChatWriting, 'write' | 'drafts'>, words:
     has no room beside the page, such as opening it on the page of the chats. */
 export function goToLine(elsewhere?: () => void) {
   // The words that were just written into it come first.
+  const screen = activeScreen()
   requestAnimationFrame(() => {
-    const line = document.querySelector<HTMLTextAreaElement>('.lead-talk .chat-write textarea')
+    if (screen !== activeScreen()) return
+    const line = screen.querySelector<HTMLTextAreaElement>('.lead-talk .chat-write textarea')
     if (!line || !isShown(line)) {
       elsewhere?.()
       return

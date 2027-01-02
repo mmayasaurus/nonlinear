@@ -398,7 +398,7 @@ export function Rules(props: RulesProps) {
     },
   })
   const { problem } = stateOf('move')
-  const newButton = live && <Button ref={add} look="primary" off={off} icon="plus" onPress={() => { begin(NEW) }}>
+  const newButton = live && <Button compactIcon ref={add} look="primary" off={off} icon="plus" onPress={() => { begin(NEW) }}>
     {fresh?.isChanged ? 'Resume editing automation' : 'New automation'}
   </Button>
   return (
