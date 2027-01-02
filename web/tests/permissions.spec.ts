@@ -24,6 +24,12 @@ test('one_ai_only_shows_no_group and Apply to all has one Undo', async ({ nonlin
   const picker = page.getByRole('button', { name: / One$/ })
   await expect(picker).toBeEnabled()
   await expect(page.getByRole('heading', { name: 'By AI' })).toHaveCount(0)
+  // An old link to that group says why it isn't there.
+  const old = await openWindow({ path: '/preferences/permissions?group=ai' })
+  const why = old.locator('[data-setting="by-ai"]')
+  await expect(why).toContainText('add accounts for at least two AIs')
+  await expect(why).toBeFocused()
+  await old.close()
   await picker.click()
   await page.getByRole('option', { name: 'Ask me for the risky things' }).click()
   await expect(picker).toContainText('Ask me for the risky things')

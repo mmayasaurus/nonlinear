@@ -11,7 +11,7 @@ import type { ChatRow } from '../../wire/ChatRow.ts'
 import { OwnTime, readOwnTime } from '../crew/own-time.tsx'
 import { focusSetting } from '../shell/settings-find.ts'
 import { useWords } from '../shell/router.tsx'
-import { settingsHref } from '../settings/table.ts'
+import { settingById, settingsHref } from '../settings/table.ts'
 import { ProjectMark } from '../../icons/marks.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Choices } from '../../parts/choices.tsx'
@@ -157,6 +157,7 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
   const overrides = requested.filter((id) => live.chat.has(id))
   const { ais, showByAI, off } = useAIs()
   const [group] = useWords('group')
+  const [named] = useWords('setting')
   const panel = useRef<HTMLDivElement>(null)
   const focused = useRef('')
   useEffect(() => {
@@ -210,7 +211,10 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
           {open && <PermissionChoice scope={all} title="Permissions for all chats" raw={raw} close={() => { show(false) }} />}
           <p>Some AI programs call Go ahead “Bypass permissions” or “Full Access.”</p>
           <p>Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after Go ahead ends. It can also read files outside the folder. It always asks for extra access.</p>
-          {showByAI && <ByAI ais={ais} off={off} />}
+          {/* Without a second AI there is nothing to choose. Whoever comes for it reads why. */}
+          {showByAI ? <ByAI ais={ais} off={off} /> : named === 'by-ai' && off !== 'Loading…' && (
+            <section className="permission-group" data-setting="by-ai" tabIndex={-1}><header><h3>By AI</h3></header><p>{settingById('by-ai')?.ifMissing}</p></section>
+          )}
           {projects.length > 0 && <Group name="Projects" setting="permission-projects" count={exceptions.project.size} unit="project">
             <LongList label="Projects" rows={projects} {...list('project')}>{(shown) => shown.map((project) => (
               <ProjectChoices key={project.id} project={project} ais={ais} off={off} mark />

@@ -33,6 +33,9 @@ export interface SettingsPage {
   /** The page that it stands behind: a row there leads to it, and it has no entry of its own. */
   behind?: string
   words?: readonly string[]
+  /** What its address says behind the "?" about whom or what it shows. That stays when somebody looks
+      for a setting on the open page. A form or a question that stands over the page doesn't. */
+  keeps?: readonly string[]
   settings: readonly SettingEntry[]
 }
 
@@ -172,6 +175,7 @@ export const settingsPages = {
     name: 'Rules',
     group: 'Agents',
     words: ['instructions', 'custom instructions', 'system prompt', 'guidelines', 'what agents have to follow', 'claude.md', 'agents.md'],
+    keeps: ['for'],
     settings: [
       { id: 'new-rule', name: 'Add a rule', words: ['new rule', 'write a rule', 'custom instructions', 'what should be different', 'every agent'], focusLabel: 'What should be different?' },
       { id: 'some-agents', name: 'For some agents', words: ['rules for some agents', 'one agent', 'one model', 'one project', 'one team', 'what an agent gets', 'what an agent really gets'] },
@@ -181,6 +185,7 @@ export const settingsPages = {
     name: 'Tools and skills',
     group: 'Agents',
     words: ['mcp', 'servers', 'plug-ins', 'plugins', 'guides', 'connectors', ...programWords],
+    keeps: ['show'],
     settings: [
       { id: 'check-tools', name: 'Refresh', words: ['check now', 'refresh tools', 'look again', 'scan settings'], ifMissing: 'Add an AI account to see its tools and skills.' },
     ],
@@ -315,6 +320,7 @@ export const teamSettingsPages = {
   reviews: {
     name: 'Reviews',
     words: ['proof', 'checks', 'done'],
+    keeps: ['project'],
     settings: [
       { id: 'team-done', name: 'What counts as done', section: 'What counts as done', words: ['proof', 'who reviews completed work', 'requirements', 'checks'] },
       { id: 'team-who-reviews', name: 'Who checks an agent’s work', section: 'Who may review', words: ['another agent', 'pull requests', 'only me', 'no review', 'different model'] },

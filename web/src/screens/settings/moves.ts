@@ -12,15 +12,15 @@ const pages: Readonly<Record<string, (choices: Choices) => string>> = {
   '/preferences/general': (choices) => settingsHref('general', choices),
   '/preferences/look': ({ part, ...choices }) => {
     const setting = part === 'colors' ? 'own-colors' : part === 'fonts' ? 'font' : part === 'icons' ? 'icons' : undefined
-    return settingsHref('appearance', { ...choices, ...(setting && { setting }) })
+    return settingsHref('appearance', { ...(setting && { setting }), ...choices })
   },
-  '/preferences/docs': () => settingHref('word-count'),
+  '/preferences/docs': (choices) => settingsHref('general', { setting: 'word-count', ...choices }),
   // What was begun there, a report or what was thrown away, goes on where it was.
   '/preferences/practice': (choices) => Object.keys(choices).length > 0 ? settingsHref('practice', choices) : settingHref('practice'),
   '/preferences/finding': (choices) => settingsHref('search', choices),
   '/preferences/backups': (choices) => settingsHref('backups', choices),
   '/preferences/permissions': ({ group, ...choices }) =>
-    settingsHref('permissions', { ...choices, ...(group === 'ai' ? { setting: 'by-ai' } : group !== undefined && { group }) }),
+    settingsHref('permissions', { ...(group === 'ai' ? { setting: 'by-ai' } : group !== undefined && { group }), ...choices }),
   '/preferences/chats': (choices) => settingsHref('chats', { setting: 'long-chat', ...choices }),
   '/crew/crew': (choices) => '/crew' + query(choices),
   '/crew/folders': (choices) => settingsHref('permissions', { setting: 'ask-about-folders', ...choices }),
@@ -89,7 +89,10 @@ export function movedTo(address: string): string | undefined {
   const here = pageAt(now.split('?')[0]?.toLowerCase() ?? '')
   if (named !== undefined && here !== undefined) {
     const its = pageOfSetting(named) ?? (outside.some(({ id }) => id === named) ? 'outside' : undefined)
-    if (its !== undefined && its !== here) return settingHref(named)
+    if (its !== undefined && its !== here) {
+      const choices = Object.fromEntries(new URLSearchParams(now.slice(now.indexOf('?'))))
+      return (settingHref(named).split('?')[0] ?? '') + query(choices)
+    }
   }
   return old ? now : undefined
 }

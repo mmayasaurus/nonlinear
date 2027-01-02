@@ -9,16 +9,20 @@ import { addressOfTab, begin, change, current, mirror } from '../tabs/history.ts
 import { screens } from '../all.ts'
 import { PreferencesHead } from '../preferences/head.tsx'
 import { tellings } from '../preferences/telling.ts'
+import { More } from '../settings/section.tsx'
 import { settingById } from '../settings/table.ts'
 import { isBuilt } from './screen.ts'
 import {
+  addressIn,
   afterNavigation,
   bringSetting,
   buildOutside,
   buildSettingsGroups,
+  buildTeamGroups,
   entryFor,
   findSettings,
   isSettingsScreen,
+  looksForSetting,
   onShiftFrom,
   readReturnPlace,
   settingsTarget,
@@ -192,6 +196,45 @@ test('Practice stands behind General: it has no entry of its own, and the search
   expect(entryFor(groups, '/settings/practice')).toBe('/settings')
   expect(entryFor(groups, '/settings/rules')).toBe('/settings/rules')
   expect(entryFor(groups, '/somewhere')).toBe('/somewhere')
+})
+
+test('a setting that the address names is looked for after a reload and in a new tab, and not on the way back', () => {
+  const path = '/settings/search'
+  const was = { path, named: 'finding.when' }
+  const fresh = { came: 'back', path, isSeen: false, mayFocus: true } as const
+  expect(looksForSetting('finding.when', fresh, was, true)).toBe(true)
+  // Back and forward bring back where one was. Closing a tab leaves the focus with the tabs.
+  expect(looksForSetting('finding.when', { ...fresh, isSeen: true }, { path: '/inbox', named: undefined }, false)).toBe(false)
+  expect(looksForSetting('finding.when', { ...fresh, mayFocus: false }, was, false)).toBe(false)
+  // Another choice on the same page takes no focus, and choosing the setting again does.
+  expect(looksForSetting('finding.when', { ...fresh, came: 'instead' }, was, false)).toBe(false)
+  expect(looksForSetting('finding.when', { ...fresh, came: 'instead' }, was, true)).toBe(true)
+  expect(looksForSetting(undefined, fresh, was, true)).toBe(false)
+})
+
+test('a setting found on the open page keeps the project that the page is about', () => {
+  const groups = buildTeamGroups({ name: 'Test', prefix: 'TST' })
+  const path = '/team/TST/settings/reviews'
+  const hit = findSettings(groups, 'number of reviews')[0]
+  if (!hit) throw new Error('not found')
+  expect(addressIn(hit, { path, choices: '?project=5&setting=team-done' })).toBe(`${path}?setting=team-review-first&project=5`)
+  // From another page it is the whole team, and a form that stood over the page is no part of it.
+  expect(addressIn(hit, { path: '/team/TST/settings/planning', choices: '?project=5' })).toBe(`${path}?setting=team-review-first`)
+  const tools = findSettings(buildSettingsGroups(built), 'refresh tools')[0]
+  if (!tools) throw new Error('not found')
+  expect(addressIn(tools, { path: '/settings/tools', choices: '?show=skills&form=1' })).toBe('/settings/tools?setting=check-tools&show=skills')
+  const side = (at: string) => renderToStaticMarkup(<SettingsSide groups={groups} current={at} choices="?project=5" onBack={() => undefined} />)
+  expect(side(path)).toContain(`href="${path}?project=5"`)
+  expect(side('/team/TST/settings/planning')).not.toContain('project=5')
+})
+
+test('More options stays open, and says why, while a protection in it is off', () => {
+  const more = (stays?: string) => renderToStaticMarkup(<More holds={[]} stays={stays}><p>No memory limit</p></More>)
+  expect(more()).not.toContain('No memory limit')
+  const open = more('This stays open while there’s no memory limit.')
+  expect(open).toContain('<p>No memory limit</p>')
+  expect(open).toContain('This stays open while there’s no memory limit.')
+  expect(open).toContain('aria-expanded="true"')
 })
 
 test('readReturnPlace reads a valid ReturnPlace from history state and ignores malformed values', () => {

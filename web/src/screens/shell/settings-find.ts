@@ -20,6 +20,8 @@ export interface SettingsPageItem {
   settings?: readonly SettingEntry[] | undefined
   /** The page that this one stands behind: it has an entry in the list, and this one has none. */
   behind?: { name: string; href: string } | undefined
+  /** See `SettingsPage`. */
+  keeps?: readonly string[] | undefined
 }
 
 /** A group of settings pages under a muted heading. */
@@ -40,6 +42,8 @@ export interface SettingHit {
   /** What the address says behind that: the setting. */
   choices?: string | undefined
   settingId?: string | undefined
+  /** What its page keeps of its address, see `SettingsPage`. */
+  keeps?: readonly string[] | undefined
 }
 
 /** One agent on shift shown in the foot strip of the settings list. */
@@ -73,12 +77,13 @@ export function buildSettingsGroups(offered: readonly Built[]): SettingsGroup[] 
   const all = Object.entries(settingsPages as Readonly<Record<string, SettingsPage>>).filter(([id]) => here.pages && Object.hasOwn(here.pages, id))
   const hrefOf = (id: string) => settingsHref(id as keyof typeof settingsPages)
   const groups: { title: string; pages: SettingsPageItem[] }[] = []
-  for (const [id, { name, group: title, behind, words, settings }] of all) {
+  for (const [id, { name, group: title, behind, words, keeps, settings }] of all) {
     const before = behind === undefined ? undefined : all.find(([other]) => other === behind)
     const page: SettingsPageItem = {
       id, name, href: hrefOf(id), settings,
       ...(before && { behind: { name: before[1].name, href: hrefOf(before[0]) } }),
       ...(words && { words }),
+      ...(keeps && { keeps }),
     }
     const group = groups.find((one) => one.title === title)
     if (group) group.pages.push(page)
@@ -129,6 +134,7 @@ export function findSettings(groups: readonly SettingsGroup[], query: string, ap
         const own = [name, section ?? '', ...others].join(' ')
         add(rankOf(name, section ?? '', own, [own, pageOwn, group.title].join(' ')), {
           key: `setting:${id}`, kind: 'setting', name, href: page.href, settingId: id, choices: choicesFor(id),
+          ...(page.keeps && { keeps: page.keeps }),
           way: section === undefined || section === name ? page.name : `${page.name}, ${section}`,
         })
       }
@@ -150,6 +156,32 @@ const choicesFor = (id: string) => `?${new URLSearchParams({ setting: id }).toSt
 export function targetOf(id: string): SettingTarget | undefined {
   const setting: SettingEntry | undefined = settingById(id) ?? teamSettingById(id) ?? projectSettings.find((one) => one.id === id)
   return setting && { id, name: setting.name, focusLabel: setting.focusLabel, ifMissing: setting.ifMissing }
+}
+
+/** Whether the window looks for the setting that an address names. `again`: somebody chose it just now.
+    Going back leads to where one was. An entry that this window hasn't shown yet has no such place:
+    after a reload, in a new window or in a new tab the setting is looked for there, too. */
+export function looksForSetting(
+  named: string | undefined,
+  now: { came: 'new' | 'back' | 'instead'; path: string; isSeen: boolean; mayFocus: boolean },
+  was: { path: string; named: string | undefined },
+  again: boolean,
+): boolean {
+  if (named === undefined) return false
+  if (now.came === 'back') return !now.isSeen && now.mayFocus
+  return again || was.path !== now.path || was.named !== named
+}
+
+/** The address of a page of the list, or of a setting that was found. On the page that is open it
+    keeps what the page is about, such as the project whose reviews it shows. */
+export function addressIn({ href, choices = '', keeps = [] }: Pick<SettingHit, 'href' | 'choices' | 'keeps'>, open: { path: string; choices: string }): string {
+  if (href !== open.path) return href + choices
+  const [now, next] = [new URLSearchParams(open.choices), new URLSearchParams(choices)]
+  for (const name of keeps) {
+    const value = now.get(name)
+    if (value !== null) next.set(name, value)
+  }
+  return next.size === 0 ? href : `${href}?${next.toString()}`
 }
 
 /** Validates a `ReturnPlace` stored in the current history entry's state. */

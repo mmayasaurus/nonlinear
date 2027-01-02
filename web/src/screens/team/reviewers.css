@@ -17,8 +17,14 @@
     border-top: 1px solid var(--line);
     background: var(--well);
 
+    &:first-child {
+      border-top: 0;
+    }
     &:last-child {
       border-radius: 0 0 9px 9px;
+    }
+    &:only-child {
+      border-radius: 9px;
     }
     --ko: var(--well);
 

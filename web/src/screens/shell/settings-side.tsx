@@ -8,6 +8,7 @@ import { Words } from '../../parts/long-words.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Broke } from './broke.tsx'
 import {
+  addressIn,
   entryFor,
   findSettings,
   type OnShiftAgent,
@@ -36,6 +37,8 @@ export interface SettingsSideProps {
   outside?: readonly OutsideEntry[] | undefined
   /** Address of the currently open page. */
   current: string
+  /** What stands behind the "?" of its address. */
+  choices?: string | undefined
   /** Leaves settings to where one was before, or to the first screen. */
   onBack: () => void
   /** Called when a search hit is chosen. `fromLink` is true when activated via the hit `<Link>`. */
@@ -60,6 +63,7 @@ export function SettingsSide({
   groups,
   outside,
   current,
+  choices = '',
   onBack,
   onChoose,
   initialQuery = '',
@@ -274,7 +278,7 @@ export function SettingsSide({
                     <li key={hit.key}>
                       <RovingLink
                         id={hitId(index)}
-                        href={hit.href + (hit.choices ?? '')}
+                        href={addressIn(hit, { path: current, choices })}
                         className="set-side-hit"
                         data-active={isActive || undefined}
                         aria-current={isActive ? 'true' : undefined}
@@ -328,7 +332,7 @@ export function SettingsSide({
                       return (
                         <li data-actions key={page.id}>
                           <RovingLink
-                            href={page.href}
+                            href={addressIn({ href: page.href, keeps: page.keeps }, { path: current, choices })}
                             className="set-side-entry"
                             // `true` is for the entry of the page before this one: it isn't the page itself.
                             aria-current={isHere ? (page.href === current ? 'page' : 'true') : undefined}

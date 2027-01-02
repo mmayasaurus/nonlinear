@@ -27,6 +27,11 @@ const heading = (page: Page, name: string) => page.getByRole('heading', { name, 
 const findBox = (page: Page) => page.getByRole('searchbox', { name: 'Find a setting' })
 const resultsGroup = (page: Page) => page.getByRole('group', { name: 'Search results' })
 
+/** Whether the focus is on the row of a setting, or on what is in it. */
+const isOn = (page: Page, id: string) => page.evaluate((one) => {
+  const at = document.activeElement?.closest(`[data-setting="${one}"]`)
+  return at !== null && at !== undefined
+}, id)
 const entries = ['General', 'Appearance', 'Notifications', 'Search', 'Backups', 'Permissions', 'Chats and memory', 'Rules', 'Tools and skills', 'AI accounts', 'Local models']
 
 const looked = process.env['PALETTES'] === 'all' ? palettes : twoPalettes
@@ -343,6 +348,7 @@ test('in the real Shell: ⌘-click on a setting opens its own tab with the part 
   expect(new URL(page.url()).search).toBe('?setting=font')
   const tabs = page.getByRole('tablist', { name: 'Window tabs' }).getByRole('tab')
   await expect(tabs).toHaveCount(2)
+  await expect.poll(() => isOn(page, 'font')).toBe(true)
   await tabs.first().click()
   await expect(heading(page, 'General')).toBeVisible()
   await nav(page, 'Settings').getByRole('link', { name: 'Appearance', exact: true }).click()
@@ -495,15 +501,19 @@ for (const size of ['usual', 'least'] as const) {
       ['/preferences?setting=tell-me.stuck', 'Notifications', 'tell-me.stuck'],
       ['/preferences/permissions?group=ai', 'Permissions', 'by-ai'],
       ['/crew/accounts?setting=api-keys', 'AI accounts', 'api-keys'],
+      // Today's address, with a row that is folded.
+      ['/settings/search?setting=finding.words', 'Search', 'finding.words'],
     ] as const) {
       await test.step(old, async () => {
         const page = await openWindow({ ...shell, path: old, size })
         await expect(heading(page, name)).toBeVisible()
         await expect(nav(page).locator('a[data-setting-nav]')).toHaveText(entries)
         await expect(nav(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page')
-        // The focus is on the row itself or on what is in it.
-        await expect.poll(() => page.evaluate((one) => document.activeElement?.closest(`[data-setting="${one}"]`) !== null && document.activeElement?.id !== 'content', id)).toBe(true)
+        await expect.poll(() => isOn(page, id)).toBe(true)
         await expectWellMade(page)
+        await page.reload()
+        await expect.poll(() => isOn(page, id)).toBe(true)
+        await expect(page.locator(`[data-setting="${id}"]`).first()).toBeInViewport()
         await page.close()
       })
     }
