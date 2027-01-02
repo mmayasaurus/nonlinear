@@ -978,6 +978,14 @@ fn each_author_keeps_a_draft_and_only_the_author_or_owner_can_correct_a_publicat
     assert_eq!(view.draft.unwrap().id, first);
     assert!(view.other_drafts.is_empty());
     assert!(write(&a.ctx(), Some(second), "Wrong").is_err());
+    // Another session of the same agent has to read the draft before it writes over it.
+    let later = Ctx {
+        session: Some("another".into()),
+        request_id: None,
+        ..a.ctx()
+    };
+    assert!(write(&later, None, "Unread").is_err());
+    let first = write(&later, Some(first), "First").unwrap();
     let publish = |draft, text| {
         b.store
             .publish_update(&owner_ctx(), project, Some(draft), fine, text)
@@ -1049,6 +1057,10 @@ fn each_change_to_an_update_goes_back_one_after_the_other() {
     // Words that came since are never written over.
     let newer = save(Some(draft), "Newer");
     assert!(b.store.undo(&owner_ctx(), second, None).is_err());
+    // Nor is a choice of the same words again.
+    let newer = save(Some(newer), "Second");
+    assert!(b.store.undo(&owner_ctx(), second, None).is_err());
+    assert_eq!(plan().draft.unwrap().id, newer);
 
     b.store
         .publish_update(&owner_ctx(), project, Some(newer), fine, "One")

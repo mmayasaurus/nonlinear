@@ -145,7 +145,8 @@ function Calendar({ team }: { team: TeamView }) {
     if (!dates || saving) return
     const { id, from, to } = dates
     const entry = entryNow()
-    send({ owner: { cycle_dates: { cycle: id, from: [from.starts_on, from.ends_on], ...to } } }, (events) => {
+    const beside = [before, after].flatMap((one): [number, string, string][] => one ? [[one.id, one.starts_on, one.ends_on]] : [])
+    send({ owner: { cycle_dates: { cycle: id, from: [from.starts_on, from.ends_on], beside, ...to } } }, (events) => {
       if (events && !early) undoing.changed('Cycle dates changed.', events, [])
       if (!here.current || entryNow() !== entry) return
       setDates(undefined)

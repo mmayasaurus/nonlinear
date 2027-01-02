@@ -369,12 +369,12 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
     let project = event.after["project"].as_i64().ok_or_else(newer)?;
     if event.kind == "update.edit" {
         let words: UpdateWords = serde_json::from_value(event.before.clone())?;
-        let stands = still(tx, &event.after, "out")?;
+        let stands = still(tx, event.id, &event.after, "out")?;
         correct(tx, project, stands, words.health, &words.text)?;
         return Ok("Restored the previous version of the update.".into());
     }
     if event.kind == "update.draft" {
-        let stands = still(tx, &event.after, "draft")?;
+        let stands = still(tx, event.id, &event.after, "draft")?;
         if event.before.is_null() {
             discard(tx, project, stands, true)?;
         } else {
@@ -387,7 +387,7 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
     let away = event.before["discarded"] == true;
     if away {
         let written = crate::undo::Event::read(tx.conn, draft)?;
-        draft = still(tx, &written.after, "draft")?;
+        draft = still(tx, written.id, &written.after, "draft")?;
     }
     discard(tx, project, draft, away)?;
     Ok(if away {
@@ -398,10 +398,12 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
     .into())
 }
 
-/// The newest version of an update that still says what one change left there. An undo of a later change writes
-/// these words again under another number, so the words decide.
-fn still(tx: &crate::Tx, left: &Value, state: &str) -> Result<i64, CoreError> {
-    tx.conn
+/// The newest version of an update, if it is the one that `change` left there. An undo of a later change writes the
+/// words of `change` again under another number, and so it still is. Somebody who wrote the same words again made a
+/// choice of their own, and no older undo goes over that.
+fn still(tx: &crate::Tx, change: i64, left: &Value, state: &str) -> Result<i64, CoreError> {
+    let newest: i64 = tx
+        .conn
         .query_row(
             "SELECT iif(state = 'draft', upto, (SELECT max(id) FROM events
                  WHERE kind IN ('update.publish','update.edit') AND json_extract(after,'$.update') = u.id))
@@ -415,7 +417,29 @@ fn still(tx: &crate::Tx, left: &Value, state: &str) -> Result<i64, CoreError> {
             |r| r.get(0),
         )
         .optional()?
-        .ok_or_else(newer)
+        .ok_or_else(newer)?;
+    let mut version = newest;
+    while version > change {
+        // What an undo leaves is the version before the one that it took back.
+        let undone: Option<i64> =
+            tx.conn
+                .query_row("SELECT undoes FROM events WHERE id = ?1", [version], |r| {
+                    r.get(0)
+                })?;
+        let earlier: Option<i64> = tx.conn.query_row(
+            "SELECT max(id) FROM events WHERE id >= ?1 AND id < ?2
+                 AND kind IN ('update.draft','update.publish','update.edit')
+                 AND json_extract(after,'$.update') = ?3",
+            params![change, undone.ok_or_else(newer)?, left["update"].as_i64()],
+            |r| r.get(0),
+        )?;
+        version = earlier.ok_or_else(newer)?;
+    }
+    if version == change {
+        Ok(newest)
+    } else {
+        Err(newer())
+    }
 }
 
 fn newer() -> CoreError {
@@ -468,29 +492,33 @@ fn current_draft(
         )
         .optional()?;
     // An agent that only hears "try again" would be refused again.
-    let changed = || {
+    let changed = |what: &str| {
         if owner {
             return another_draft();
         }
-        CoreError::Invalid(
-            "Your draft was changed or discarded. Run `non projects PROJECT` to check it. If a draft \
-             appears, use `--over VERSION` with the version shown. Otherwise, omit `--over`."
-                .into(),
-        )
+        CoreError::Invalid(format!(
+            "{what} Run `non projects PROJECT` to check it. If a draft appears, use `--over VERSION` with the \
+             version shown. Otherwise, omit `--over`."
+        ))
     };
+    let other = "Your draft was changed or discarded.";
     if over.is_some() && found.is_none() || owner && over.is_none() && found.is_some() {
-        return Err(changed());
+        return Err(changed(other));
     }
     if let Some((_, revision)) = &found
         && over.is_none()
     {
-        let by: String =
-            tx.conn
-                .query_row("SELECT actor FROM events WHERE id=?1", [revision], |r| {
-                    r.get(0)
-                })?;
+        let (by, session): (String, Option<String>) = tx.conn.query_row(
+            "SELECT actor,session_id FROM events WHERE id=?1",
+            [revision],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         if by != author {
-            return Err(changed());
+            return Err(changed(other));
+        }
+        // Two sessions of one agent can write at the same time.
+        if session != tx.ctx.session {
+            return Err(changed("Another session of yours saved a draft."));
         }
     }
     Ok(found.map(|row| row.0))

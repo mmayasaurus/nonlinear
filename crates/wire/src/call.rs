@@ -789,6 +789,10 @@ pub enum OwnerOp {
         starts_on: String,
         ends_on: String,
         from: (String, String),
+        // The adjacent cycles as the preview showed them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        beside: Option<Vec<(i64, String, String)>>,
     },
     /// Asks these crew members how big each of the issues is, apart from each other. Without
     /// `until` the vote ends when the owner says so. Answers the numbers of the votes.

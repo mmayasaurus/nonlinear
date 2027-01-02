@@ -2050,7 +2050,15 @@ impl Asked<'_> {
                 starts_on,
                 ends_on,
                 from,
-            } => value(store.cycle_dates(ctx, cycle, &starts_on, &ends_on, &from)),
+                beside,
+            } => value(store.cycle_dates_beside(
+                ctx,
+                cycle,
+                &starts_on,
+                &ends_on,
+                &from,
+                beside.as_deref().unwrap_or_default(),
+            )),
             OwnerOp::SaveAutomation { from, to, before } => {
                 value(store.save_automation(ctx, from.as_ref(), &to, before))
             }

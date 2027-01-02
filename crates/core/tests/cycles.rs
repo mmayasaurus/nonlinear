@@ -730,6 +730,21 @@ fn moving_a_later_cycle_changes_only_its_neighbors() {
             .cycle_dates(&owner_ctx(), selected.id, &first, &last, &from)
             .is_err()
     );
+    // The preview showed the next cycle too. With other dates it has to be looked at again.
+    let beside = |next: &nonlinear_wire::Cycle| {
+        b.store.cycle_dates_beside(
+            &owner_ctx(),
+            selected.id,
+            &first,
+            &selected.ends_on,
+            &(first.clone(), last.clone()),
+            &[(next.id, next.starts_on.clone(), next.ends_on.clone())],
+        )
+    };
+    assert!(beside(&before[3]).is_err());
+    assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap(), after);
+    let again = beside(&after[3]).unwrap();
+    b.store.undo(&owner_ctx(), again[0], None).unwrap();
     b.store.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap(), before);
 }

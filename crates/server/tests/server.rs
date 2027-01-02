@@ -771,7 +771,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::CycleDates {
             cycle: 1, from: ("2027-01-04".into(), "2027-01-10".into()),
-            starts_on: "2027-01-04".into(), ends_on: "2027-01-09".into(),
+            starts_on: "2027-01-04".into(), ends_on: "2027-01-09".into(), beside: None,
         },
         OwnerOp::SaveAutomation {
             from: None,

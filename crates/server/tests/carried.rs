@@ -2424,6 +2424,11 @@ async fn what_is_added_to_a_team() {
         from: (next.starts_on.clone(), next.ends_on.clone()),
         starts_on: next.starts_on.clone(),
         ends_on: next.starts_on.clone(),
+        beside: Some(vec![(
+            cycles[0].id,
+            cycles[0].starts_on.clone(),
+            cycles[0].ends_on.clone(),
+        )]),
     };
     let events: Vec<i64> = owner(&s, dates).await;
     take_back(&s, &events).await;

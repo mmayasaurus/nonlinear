@@ -647,12 +647,43 @@ impl Store {
         end: &str,
         from: &(String, String),
     ) -> Result<Vec<i64>, CoreError> {
+        self.cycle_dates_beside(ctx, cycle, start, end, from, &[])
+    }
+
+    /// `beside`: the adjacent cycles with the dates that the owner saw, because these move too.
+    pub fn cycle_dates_beside(
+        &self,
+        ctx: &Ctx,
+        cycle: i64,
+        start: &str,
+        end: &str,
+        from: &(String, String),
+        beside: &[(i64, String, String)],
+    ) -> Result<Vec<i64>, CoreError> {
         if ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
                 "Only the owner can change cycle dates.".into(),
             ));
         }
-        self.write(ctx, "cycle_dates", &(cycle, start, end, from), |tx| {
+        let request = if beside.is_empty() {
+            json!([cycle, start, end, from])
+        } else {
+            json!([cycle, start, end, from, beside])
+        };
+        self.write(ctx, "cycle_dates", &request, |tx| {
+            for (id, starts, ends) in beside {
+                let same: bool = tx.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM cycles
+                     WHERE id=?1 AND starts_on=?2 AND ends_on=?3 AND end_event IS NULL)",
+                    params![id, starts, ends],
+                    |r| r.get(0),
+                )?;
+                if !same {
+                    return Err(CoreError::Invalid(
+                        "An adjacent cycle has changed. Review the dates and try again.".into(),
+                    ));
+                }
+            }
             let at = newest_event(tx.conn)?;
             dates(tx, cycle, start, end, from)?;
             crate::undo_rules::events_of_step(tx.conn, at)
