@@ -40,10 +40,12 @@ export function ChangeStrip({ change: { by, at, version, places, people = [by], 
   const names = few(people.map(whoIs))
   // Each save in a marked place makes it unread, and a moment later it is read again. One button less
   // can take a line from the strip, and the text below would move away under the pointer. So while
-  // somebody writes, the button stays as it is until somebody else changes something.
+  // somebody writes, the button stays as it is until somebody else changes something, or until they
+  // show or hide the changes themselves.
   const isUnread = onRead !== undefined && !isRead
-  const [line, setLine] = useState({ at, isUnread })
-  if ((line.at !== at || line.isUnread !== isUnread) && (!isWriting || at > line.at)) setLine({ at, isUnread })
+  const [line, setLine] = useState({ at, isUnread, isShown })
+  const isOld = line.at !== at || line.isUnread !== isUnread || line.isShown !== isShown
+  if (isOld && (!isWriting || at > line.at || line.isShown !== isShown)) setLine({ at, isUnread, isShown })
   const { send, stateOf } = useSending()
   /** The version that the server has taken back. The page can be there a moment later. */
   const [taken, setTaken] = useState<number | null>(null)
