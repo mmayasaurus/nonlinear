@@ -1,8 +1,10 @@
+import type { Page } from '@playwright/test'
+import { dayAt, later } from '../src/parts/days.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
-import { field, file, heading } from './real-parts.ts'
+import { field, file, heading, inThePast, moveTo } from './real-parts.ts'
 
-const add = (nonlinear: Nonlinear, name: string, state = 'started', lead: string | null = null) =>
-  nonlinear.call({ owner: { add_project: { team: 'TST', name, goal: '', color: null, state, priority: 0, lead, starts_on: null, due_on: null } } })
+const add = (nonlinear: Nonlinear, name: string, state = 'started', lead: string | null = null, dates: { starts_on?: string; due_on?: string } = {}) =>
+  nonlinear.call({ owner: { add_project: { team: 'TST', name, goal: '', color: null, state, priority: 0, lead, starts_on: null, due_on: null, ...dates } } })
 
 test('the Projects heading leaves the fold alone and Back restores the filtered list, scroll and focus', async ({ nonlinear, openWindow }) => {
   await add(nonlinear, 'Old work', 'completed')
@@ -95,4 +97,38 @@ test('a project’s sidebar and row menus share pins, Trash and Undo', async ({ 
   await nonlinear.call({ owner: { trash: [{ kind: 'project', id: String(first) }] } })
   await expect(menu).toHaveCount(0)
   await expect(row).toHaveCount(0)
+})
+
+test.describe('how much of a project is done', () => {
+  const today = dayAt(Date.now())
+  const beside = (page: Page, project: number) => page.locator(`.timeline-line[data-key="project ${String(project)}"] .timeline-beside`)
+
+  test('the timeline counts what was finished longer than two weeks ago, as the roadmap does', async ({ nonlinear, openWindow }) => {
+    const project = await add(nonlinear, 'Dye garden', 'started', null, { starts_on: today, due_on: later(today, { days: 9 }) })
+    const ids: string[] = []
+    for (const title of ['Dig the beds', 'Plant the seeds', 'Water the rows', 'Pick the leaves']) ids.push(await file(nonlinear.call, title, { project }))
+    for (const id of ids.slice(0, 3)) await moveTo(nonlinear, id, 'done')
+    await inThePast(nonlinear, (database) => { database.prepare('UPDATE issues SET finished_at = finished_at - ? WHERE finished_at IS NOT NULL').run(15 * 24 * 60 * 60_000) })
+    const { planned } = await nonlinear.call('roadmap')
+    expect(planned.map(({ all, done }) => [done, all])).toEqual([[3, 4]])
+    const roadmap = await openWindow({ path: '/roadmap?road=timeline', mayComplain: true })
+    await expect(beside(roadmap, project)).toContainText('75% done')
+    const page = await openWindow({ path: `/project/${String(project)}/issues?view=timeline`, mayComplain: true })
+    await expect(beside(page, project)).toContainText('Until')
+    await expect(beside(page, project)).toContainText('75% done')
+  })
+
+  test('the timeline doesn’t count what was canceled as done', async ({ nonlinear, openWindow }) => {
+    const project = await add(nonlinear, 'Dye garden', 'started', null, { starts_on: today, due_on: later(today, { days: 9 }) })
+    const ids: string[] = []
+    for (const title of ['Dig the beds', 'Plant the seeds', 'Water the rows', 'Pick the leaves']) ids.push(await file(nonlinear.call, title, { project }))
+    const [first = '', ...others] = ids
+    await moveTo(nonlinear, first, 'done')
+    for (const id of others.slice(0, 2)) await moveTo(nonlinear, id, 'canceled')
+    const { planned } = await nonlinear.call('roadmap')
+    expect(planned.map(({ all, done }) => [done, all])).toEqual([[1, 2]])
+    const page = await openWindow({ path: `/project/${String(project)}/issues?view=timeline` })
+    await expect(beside(page, project)).toContainText('% done')
+    await expect(beside(page, project)).toContainText('50% done')
+  })
 })

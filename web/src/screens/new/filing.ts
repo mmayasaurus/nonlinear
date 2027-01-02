@@ -31,6 +31,14 @@ export interface ParentPlace {
   project: number | null
 }
 
+/** What an issue belongs to that is begun on a page. Without `project` only the team is given:
+    the one where the last issue was filed counts, if that was in this team. */
+export interface PagePlace {
+  team: string
+  project?: number | null | undefined
+  cycle?: number | undefined
+}
+
 /** A pasted list that was added before, and what there is of it. */
 export interface Added {
   /** The last one in which it was added, see `listRequest`. */
@@ -329,6 +337,8 @@ export class NewIssues {
   }
 
   #openingAt: string | undefined
+  /** The draft that has the place of a page where "New issue" was pressed. */
+  #ofPage: string | undefined
 
   /** A column, day or milestone starts a fresh draft, leaving any words in the previous one. */
   readonly beginAt = (place: Omit<Begins, 'parent' | 'priority'>) => {
@@ -355,29 +365,77 @@ export class NewIssues {
     }
   }
 
+  readonly #pages: PagePlace[] = []
+
+  /** The page that shows says where an issue belongs that is begun on it. Gives back what says
+      that it has gone. */
+  readonly showsPage = (place: PagePlace) => {
+    this.#pages.push(place)
+    return () => {
+      const at = this.#pages.lastIndexOf(place)
+      if (at >= 0) this.#pages.splice(at, 1)
+    }
+  }
+
+  /** "New issue" was pressed, by whatever button, line or key: it begins where the page says, with
+      this title if there is one. Gives back the address that shows it. */
+  readonly opensHere = (title = ''): string => {
+    const place = this.#pages.at(-1)
+    if (!place) {
+      if (title !== '') this.begin(title)
+      return '/new'
+    }
+    const { team, cycle } = place
+    if (cycle !== undefined) {
+      if (title !== '' || !this.#isWrittenFor(team, cycle)) this.begin(title, { team, cycle, project: null, priority: 0, parent: null })
+    }
+    else if (title !== '') this.begin(title, { team, project: this.#projectOf(place), priority: 0, parent: null })
+    else this.opens(null, place)
+    return cycle === undefined ? '/new' : `/new?cycle=${String(cycle)}`
+  }
+
+  /** Whether somebody has written in the open one, and it is for this cycle. */
+  #isWrittenFor(team: string, cycle: number): boolean {
+    const { open } = this.#now
+    const draft = this.draft(open)
+    return draft.team === team && draft.cycle === cycle && draft.parent === null &&
+      !this.#isAsBegun(null) && !this.#sent.some(({ id }) => id === open)
+  }
+
+  #projectOf({ team, project }: PagePlace): number | null {
+    if (project !== undefined) return project
+    const last = this.#last()
+    return last.team === team ? last.project : null
+  }
+
   /** "New issue" was asked for, or a sub-issue of `parent`. What is on its way isn't what somebody
       goes on writing, and neither is a draft that belongs somewhere else. A sub-issue in which
       somebody has written or picked something stays: they go on with it. `place` comes from the
-      page of a project or from a parent that may no longer be among the current issues. */
-  readonly opens = (parent: string | null = null, place?: ParentPlace, cycle?: number) => {
+      page of a project or team, or from a parent that may no longer be among the current issues. */
+  readonly opens = (parent: string | null = null, place?: PagePlace, cycle?: number) => {
     // It began when there was no team yet, as at the first start, so nobody has written in it.
     if (this.#now.begins.team === '') this.#set({ begins: this.#last() })
     const { open } = this.#now
     const draft = this.draft(open)
     const { parent: its } = draft
     const { cycle: fromCycle, status, dueOn, milestone, owners } = this.#now.begins
-    const leftUntouched = this.#openingAt !== open && (status != null || dueOn != null || milestone != null || !!owners?.length) && this.#isAsBegun(its)
+    const leftUntouched = this.#openingAt !== open && (status != null || dueOn != null || milestone != null || !!owners?.length || this.#ofPage === open) && this.#isAsBegun(its)
     this.#openingAt = undefined
     const isSent = this.#sent.some(({ id }) => id === open)
     if (parent !== null) {
-      const known = this.#knownOf(parent, place)
+      const known = this.#knownOf(parent, place && { team: place.team, project: place.project ?? null })
       if (known) this.#parents.set(parent, known)
       const isOutdated = its === parent && known !== undefined && this.#isAsBegun(its) && (draft.team !== known.team || draft.project !== known.project)
       if (its !== parent || isSent || isOutdated) this.begin('', this.#partOf(parent, known))
     } else if (place) {
-      if (its !== null || draft.team !== place.team || draft.project !== place.project || isSent || leftUntouched) {
-        this.begin('', { ...place, priority: 0, parent: null })
+      const project = this.#projectOf(place)
+      const isElsewhere = draft.team !== place.team || (draft.project !== project && (place.project !== undefined || this.#isAsBegun(its)))
+      if (its !== null || isElsewhere || isSent || leftUntouched || (fromCycle != null && this.#isAsBegun(its))) {
+        this.begin('', { team: place.team, project, priority: 0, parent: null })
       }
+      this.#ofPage = this.#now.open
+      // The form asks once more when it opens.
+      this.#openingAt = this.#ofPage
     } else if (isSent || leftUntouched || ((its !== null || (fromCycle != null && fromCycle !== cycle)) && this.#isAsBegun(its))) this.begin()
   }
 
