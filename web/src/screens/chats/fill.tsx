@@ -94,6 +94,13 @@ function asChoice(value: JsonValue): Choice | undefined {
   return undefined
 }
 
+function inWords(choice: Choice): string {
+  if (choice === 'off') return 'Do nothing'
+  const auto = 'automatic' in choice
+  const at = auto ? choice.automatic : choice
+  return `${auto ? 'Refresh context automatically' : 'Remind me'} at ${'percent' in at ? `${number(at.percent)}% full` : many(at.tokens, 'token')}`
+}
+
 interface ReminderProps {
   raw: JsonValue
   parent?: { raw: JsonValue; source: string } | undefined
@@ -130,7 +137,6 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
   const equivalent = of && !invalid ? (percent ? many(Math.ceil(n * of / 100), 'token') : `${number(Math.round(n * 100 / of))}% full`) : null
   const choices = [{ id: 'remind', name: 'Remind me' }, { id: 'auto', name: 'Refresh context automatically' }, { id: 'off', name: 'Do nothing' }] as const
   const selection = current === 'off' ? 'off' : auto ? 'auto' : 'remind'
-  const summary = current === 'off' ? 'Do nothing' : `${auto ? 'Refresh context automatically' : 'Remind me'} at ${savedUnit === 'percent' ? `${number(saved)}% full` : many(saved, 'token')}`
   const times = 'long chat after'
   const pending = writing.drafts[times]
   const ownTiming = auto !== undefined && !inherited
@@ -165,10 +171,10 @@ export function Reminder({ raw, parent, writing, save, off, refused, fill, progr
       <div className="long-choice">
         <strong className="long-name">Action</strong>
         {parent
-          ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default · ${summary}, from ${parent.source}` }, ...choices]}
+          ? <Picker label={longLabel} choices={[{ id: 'above', name: `Default · ${inWords(asChoice(parent.raw) ?? first)}, from ${parent.source}` }, ...choices]}
               value={inherited ? 'above' : selection} caret off={finish} onOpenChange={onOpenChange} onChange={pick} none="Default" />
           : <Segments label={longLabel} choices={choices} value={selection} off={finish} onChange={pick} />}
-        {inherited && <span>{summary}{current !== 'off' && equivalent && !draft && ` (${equivalent})`}</span>}
+        {inherited && <span>{inWords(current)}{current !== 'off' && equivalent && !draft && ` (${equivalent})`}</span>}
       </div>
       {auto && <><p className="long-stays"><StaysHere /></p><p>Writing a handoff takes an extra reply or two. After that, messages usually use fewer tokens.</p></>}
       {((!inherited && current !== 'off') || draft) && (
