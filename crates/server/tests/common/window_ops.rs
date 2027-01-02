@@ -111,6 +111,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             room: None,
             text: "word".into(),
         },
+        WindowOp::ReadStyles {
+            look: None,
+            css: String::new(),
+            html: None,
+        },
         WindowOp::CanvasSince {
             canvas: 0,
             since: 0,

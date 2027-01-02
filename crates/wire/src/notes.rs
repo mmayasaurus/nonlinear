@@ -314,6 +314,9 @@ pub struct NoteView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub part_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub styles: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

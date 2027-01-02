@@ -1,3 +1,4 @@
+import { inDark } from './look-values.ts'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
@@ -63,13 +64,19 @@ export async function pictureOfPick({ thing, kept }: CanvasPick, { getScreen, ge
   return { why: 'The design couldn’t be drawn as it was when it was picked.' }
 }
 
+/** So many of a kind stand in the text of an issue. The brief says how to read the others. */
+const NAMED = 60
+
 /** The styles of a project in the mode that was picked, a line for each kind. */
 export function stylesSaid(look: ProjectLook, dark: boolean): string[] {
-  const line = (title: string, all: readonly (readonly [string, string])[]) => (all.length === 0 ? [] : [`- ${title}: ${all.map(([name, value]) => `${name} ${value}`).join(', ')}`])
-  const values = (all: ProjectLook['sizes']) => all.map(({ name, value }) => [name, value] as const)
+  const line = (title: string, all: readonly (readonly [string, string])[]) => (all.length === 0 ? [] : [`- ${title}: ${all.slice(0, NAMED).map(([name, value]) => value ? `${name} ${value}` : name).join(', ')}${all.length > NAMED ? `, and ${String(all.length - NAMED)} more` : ''}`])
+  const values = (all: ProjectLook['sizes']) => all.map((one) => [one.name, inDark(one, dark)] as const)
   return [
-    ...line('Colors', look.colors.map((one) => [one.name, dark ? one.dark : one.light])),
+    ...line('Colors', look.colors.map((one) => [one.name, dark && one.dark ? one.dark : one.light])),
     ...line('Fonts', values(look.fonts)), ...line('Text sizes', values(look.sizes)), ...line('Corners', values(look.corners)),
+    ...line('Spacing', values(look.spacing ?? [])), ...line('Shadows', values(look.shadows ?? [])),
+    ...line('Logos', (look.logos ?? []).map((one) => [one.name, `var(--logo-${one.name})`])),
+    ...line('HTML parts', (look.parts ?? []).map((one) => [one.name, ''])),
   ]
 }
 

@@ -561,8 +561,12 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | guide/4 | Read how a screen works right beside it | |
 | guide/6 | Write an article for every screen, and notice when one gets old | guide/2, 1b/18b |
 | guide/7 | The guide on the phone | 2/10, guide/2 |
-| guide/9 | | finding/5 to 7 |
-| guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9 |
+| guide/8b | Agents look Nonlinear up in the guide instead of guessing | guide/2 |
+| guide/9 | | guide/8b, finding/5 to 7 |
+| guide/9b | A chat points at what would help right now, if you want | guide/8b, 13/1b |
+| guide/9c | Check every article of the guide against the app, for the first time | nothing |
+| guide/9d | Try every article by hand in the finished app, at the very end | needless/1 to 18, 13/15, guide/9c |
+| guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9, guide/9c |
 | watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
 | watching/1b | Try out which engine can show pages to an agent | nothing |
 | watching/1c | Try the small browser in ten short tries of two minutes | watching/1b |
@@ -8065,17 +8069,53 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Its pictures are made from the app itself, light and dark.
 - Done: All other tests that the plan names for this task pass, too.
 
+### guide/8b
+
+- For: The owner can ask any agent how something in Nonlinear works and gets an answer that is true.
+- Done: `non guide` and the tool `guide` find articles by words, also while Nonlinear is stopped.
+- Done: If nothing fits, it says so and names what is closest.
+- Done: Every agent is told in one line that the guide is there, and a brief never has the guide itself.
+- Done: A chat whose model has no tools gets up to two articles that fit, and it shows that they were added.
+- Done: A link to an article or a setting in an answer opens that very place, and a made-up one stays plain text.
+- Done: An article says what Nonlinear can't do yet.
+- Done: All other tests that the plan names for this task pass, too.
+
 ### guide/9
 
 - For: People and agents find how Nonlinear works by the same search with which they find everything else.
-- Done: `non guide` answers also while Nonlinear is stopped.
-- Done: If nothing fits, it says so and names what is closest.
-- Done: The search shows articles as its last group, and a brief never has any.
+- Done: The search shows articles as its last group.
 - Done: "Ask the guide" uses nothing before the press, and says first who answers and what that uses.
 - Done: A sentence of the answer that names no article isn't shown.
 - Done: A press on a sentence's number opens its article.
 - Done: Switched off, there is no box to ask in and nothing is called.
 - Done: All other tests that the plan names for this task pass, too.
+
+### guide/9b
+
+- For: The owner hears of a feature at the moment when it would help.
+- Done: Above the text field of a chat stands one tip at most, after a message that was sent and never while somebody writes.
+- Done: It goes by rules on this Mac. No model is asked and nothing is sent.
+- Done: "Show setting" opens that very setting, and "Learn more" the article beside the chat.
+- Done: A closed tip doesn't come back until the owner asks for closed tips again.
+- Done: No tip is about something that is in use already, costs money or gives agents more rights.
+- Done: "Tips" can be switched off in Settings > Chats and memory, for all chats or for one.
+- Done: All other tests that the plan names for this task pass, too.
+
+### guide/9c
+
+- For: What the guide says is true, for people and for the agents that answer from it.
+- Done: Every claim of every article was compared with the code once, and what was wrong is corrected.
+- Done: An AI of another company has read every correction.
+- Done: What no article mentioned has one, the most useful first.
+- Done: Claims that only a try can decide are in `docs/notes/guide-results.md`, each with its article, and so is what the round found.
+
+### guide/9d
+
+- For: Somebody who does what an article says gets what it promises.
+- Done: What no article mentioned by then has one, written before the tries began.
+- Done: Somebody who hasn't seen the code has done the steps of every article in the finished app, and every claim that was left open is decided.
+- Done: No article says `tried: not yet`, apart from those that need somebody's own account or device. Those are named, and they say so.
+- Done: What the round found is in `docs/notes/guide-results.md`.
 
 ### guide/10
 
