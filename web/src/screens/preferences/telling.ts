@@ -25,8 +25,8 @@ const all = [
   { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
   { id: 'opinions_ended', name: 'Opinion round ended', usual: false, about: 'The last round ended. Open the issue to see who answered.' },
   { id: 'page_suggested', name: 'Suggested changes', usual: false, about: 'An agent suggests changes to a page.' },
-  { id: 'pull_comments', name: 'New pull request comments', usual: false, about: 'Notify me in Inbox and on my Mac when someone comments on my agents’ pull requests.', words: ['GitHub', 'review'] },
-  { id: 'pull_failed', name: 'Failed pull request checks', usual: false, about: 'Notify me in Inbox and on my Mac when a check fails on my agents’ pull requests.', words: ['GitHub', 'checks'] },
+  { id: 'pull_comments', name: 'New pull request comments', usual: false, about: 'Notify me in my Inbox and on my Mac when someone comments on a pull request by one of my agents.', words: ['GitHub', 'review'] },
+  { id: 'pull_failed', name: 'Failed pull request checks', usual: false, about: 'Notify me in my Inbox and on my Mac when a check fails on a pull request by one of my agents.', words: ['GitHub', 'checks'] },
 ] as const satisfies readonly TellingShape[]
 
 export type Telling = (typeof all)[number]['id']

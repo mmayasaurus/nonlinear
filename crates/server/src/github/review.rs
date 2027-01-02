@@ -166,10 +166,10 @@ impl GitHub {
             .map_err(|why| match why {
                 No::Answer => self.why_not(app),
                 No::Gone => Refusal::invalid(
-                    "GitHub doesn’t have this log, or you can’t open it. Open the check on GitHub.",
+                    "Couldn’t load the log from GitHub. Check your permissions or open the check on GitHub.",
                 ),
                 _ => Refusal::invalid(
-                    "This log didn’t arrive in full. Try again, or open the check on GitHub.",
+                    "Couldn’t load the log from GitHub. Try again or open the check on GitHub.",
                 ),
             })?;
         let tail = end_of_log(&answer.body);

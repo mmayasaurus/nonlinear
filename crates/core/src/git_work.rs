@@ -662,7 +662,7 @@ impl Store {
             let issue = find_issue(conn, id)?;
             let missing = || {
                 CoreError::NotFound(
-                    "No such failed job. Check the issue and job number again.".into(),
+                    "Couldn’t find that failed job. Check the issue ID and job number.".into(),
                 )
             };
             if !can_see_team(conn, ctx.actor, issue.team)? {

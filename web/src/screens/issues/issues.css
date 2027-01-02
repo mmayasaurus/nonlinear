@@ -190,13 +190,20 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .issue-waited-head {
+  .issue-talk-head, .issue-waited-head {
     margin-left: auto;
     color: var(--mut);
     font-size: 13px;
     font-weight: 400;
   }
-  .issue-group-sum + .issue-waited-head {
+  .issue-talk-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .issue-group-sum + .issue-talk-head,
+  .issue-group-sum + .issue-waited-head,
+  .issue-talk-head + .issue-waited-head {
     margin-left: 0;
   }
   .issue-waited {

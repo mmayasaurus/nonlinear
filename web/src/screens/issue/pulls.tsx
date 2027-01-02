@@ -66,6 +66,8 @@ function CheckRing({ passed, running, failed, total }: PullStatus) {
   )
 }
 
+const passedOf = ({ total }: PullStatus) => total === 1 ? ' check passed' : ' checks passed'
+
 function conversations(status: PullStatus) {
   const count = status.open_conversations
   return (status.conversations_complete ? '' : 'At least ') + String(count) + (count === 1 ? ' open conversation' : ' open conversations')
@@ -82,7 +84,7 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
   return (
     <span className="pull-badge" title={reasons.join(' · ') || label}>
       {status?.checks_complete && status.total > 0 && (
-        <span className="pull-count"><CheckRing {...status} />{status.passed} of {status.total}</span>
+        <span className="pull-count"><CheckRing {...status} />{status.passed} of {status.total}<span className="unseen">{passedOf(status)}</span></span>
       )}
       {status && status.open_conversations > 0 && (
         <span className="pull-count" role="img" aria-label={conversations(status)} title={conversations(status)}>
@@ -129,7 +131,7 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: Iss
         <div className="pull-strip">
           {current && details && details.checks.length > 0 ? <>
             <Button look="plain" size="small" aria-expanded={resultsOpen} onPress={() => { showResults(!resultsOpen) }}>
-              {status.checks_complete ? <><CheckRing {...status} />{status.passed} of {status.total} checks passed</> : 'Partial check results'}
+              {status.checks_complete ? <><CheckRing {...status} />{status.passed} of {status.total}{passedOf(status)}</> : 'Partial check results'}
             </Button>
             {failures.length > 0 && <LongList label="Failed checks" rows={failures.map((check, i) => ({ id: keyFor(check, i), check }))} chosen={({ id }) => id === opened}>
               {(shown) => <div className="pull-failures">{shown.map(({ id: key, check }) => {
@@ -209,6 +211,9 @@ function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullChec
   const [log, show] = useState<string>()
   const [problem, report] = useState<string>()
   const [asking, ask] = useState(false)
+  // A short log has fewer than the 200 lines that the server gives at most.
+  const count = log?.split('\n').length ?? 0
+  const called = `Log (last ${count === 1 ? 'line' : `${String(count)} lines`})`
   // What went wrong stands at the end.
   const lines = useRef<HTMLPreElement>(null)
   useLayoutEffect(() => { lines.current?.scrollTo(0, lines.current.scrollHeight) }, [log])
@@ -224,9 +229,9 @@ function FailedCheck({ issue, check, pull }: { issue: IssueView; check: PullChec
   return (
     <div className="pull-log">
       {job ? log !== undefined ? <>
-        <small>Last lines of the log <FromOutside /></small>
-        <pre ref={lines} tabIndex={0} role="region" aria-label="Last lines of the log"><Words>{log}</Words></pre>
-      </> : <p role="status"><Words>{problem ?? 'Reading the log…'}</Words></p>
+        <small>{called} <FromOutside /></small>
+        <pre ref={lines} tabIndex={0} role="region" aria-label={called}><Words>{log}</Words></pre>
+      </> : <p role="status"><Words>{problem ?? 'Loading the log…'}</Words></p>
         : <p>This check has no GitHub Actions log. Open it on GitHub for details.</p>}
       <div className="pull-strip">
         <Button size="small" icon="send" aria-expanded={asking} onPress={() => { ask(!asking) }}>Ask an agent to fix it…</Button>
@@ -246,7 +251,7 @@ function AskForFix({ issue, number, job }: { issue: IssueView; number: number; j
   const off = useNotNow()
   const [sent, told] = useState<string>()
   const text = `Please fix the failed check on pull request ${String(number)}.` + (job ? ` Read the log with non check-log ${issue.id} ${job}.` : '')
-  if (sent) return <p role="status">Asked <Words>{sent}</Words> in the issue room.</p>
+  if (sent) return <p role="status">Sent your request to <Words>{sent}</Words> in the issue room.</p>
   return <>
     <p><Words>{text}</Words></p>
     <div className="pull-strip">

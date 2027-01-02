@@ -44,7 +44,7 @@ export function PullComments({ work, ...here }: Here & { work: PullWork }) {
   </LongList>
   return (
     <>
-      {loading && <div className="pull-strip" role="status">Reading comments…</div>}
+      {loading && <div className="pull-strip" role="status">Loading comments…</div>}
       {(problem || stale) && <div className="pull-strip" role="status">
         <Words>{problem ?? 'These comments may be out of date.'}</Words>
         <Button size="small" isPending={loading} onPress={refresh}>Refresh</Button>

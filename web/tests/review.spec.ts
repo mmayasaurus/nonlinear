@@ -336,7 +336,7 @@ test('two issues open the same review, keep bot comments folded and read a faile
   await expect(panel.getByText('Check this case too.')).toHaveCount(0)
   expect(existsSync(join(nonlinear.home, 'logs'))).toBe(false)
   await panel.getByRole('button', { name: 'Tests failed' }).click()
-  await expect(panel.getByRole('region', { name: 'Last lines of the log' })).toContainText('Test failed on line 4')
+  await expect(panel.getByRole('region', { name: 'Log (last line)' })).toContainText('Test failed on line 4')
   await panel.getByRole('button', { name: '1 comment from 1 bot' }).click()
   const bot = panel.locator('.pull-comment').filter({ hasText: 'Check this case too.' })
   await expect(bot.getByRole('link', { name: /line 2/ })).toHaveAttribute('href', /conversation=thread-3/)

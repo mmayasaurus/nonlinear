@@ -755,8 +755,8 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `PullIssueFixed` | Pull request details and manual linking | begun | issue/issue-page.tsx, pulls.tsx | `GitHubOnIssue` replaces the pull request block. Keep this drawing for linking and unlinking by hand. |
 | `GitHubOnIssue`, `GitHubOnIssueSmall` | Checks, comments and links to the other issues | built | issue/issue-page.tsx, issue/pulls.tsx, issue/activity.tsx | Review changes opens the Review tab in `CodeReview`. |
 | `GitHubOnIssueOpen`, `GitHubOnIssueDark` | People’s comments open, bots folded together | built | issue/pull-comments.tsx | Reply opens the same review from every linked issue. Each comment belongs to the pull request alone. |
-| `GitHubOnIssueRed` | Failed check with the last lines of its log | built | issue/pulls.tsx | Only GitHub Actions gives a log. Other checks open on GitHub. |
-| `GitHubOnBoard` | Checks and open conversations on cards and in rows | begun | issues/row.tsx, issue/pulls.tsx | The first group of the list has no “Open conversations” at its head. |
+| `GitHubOnIssueRed` | Failed check with its log (up to the last 200 lines) | built | issue/pulls.tsx | Only GitHub Actions gives a log. Other checks open on GitHub. |
+| `GitHubOnBoard` | Checks and open conversations on cards and in rows | built | issues/row.tsx, issues/list.tsx, issue/pulls.tsx | “Open conversations” is at the head of the list only when a row has some. |
 | `GitHubCommentToIssue` | New issue from a review comment | built | `/new` (new-issue.tsx), issue/pull-comments.tsx | The usual New issue form, with the link to the comment and all linked issues as possible parents. |
 | `MergeWhoFixed` | Who-may-merge setting with inbox prompt and Pro limits | not built | | |
 | `GitHubLimitFixed` | GitHub 5,000-point hourly allowance breakdown | not built | | |
