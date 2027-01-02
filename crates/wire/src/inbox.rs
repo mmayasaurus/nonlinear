@@ -81,7 +81,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 24] = [
+    pub const ALL: [InboxKind; 25] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
