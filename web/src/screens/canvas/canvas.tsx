@@ -44,7 +44,8 @@ import { AskOpinions, AskVersions } from './ask.tsx'
 import { targetsOf, lineOf, lower, partAtKey, partKey, titledPart, type Chosen } from './called.ts'
 import { Changes } from './changes.tsx'
 import type { Api, AppState, ExcalidrawProps, HowToSave } from './excalidraw.ts'
-import { IntoIssues, type Wanted } from './into-issues.tsx'
+import { BuildThis, type Drawn } from './build-this.tsx'
+import { IntoIssues, type IssueChoices, type Wanted } from './into-issues.tsx'
 import { Links } from './links.tsx'
 import { areaOf, around, dragged, isWhole, liesOn, markAt, markNow, partAt, partOf, pathOf, placeOf, readPlace, storedMark, whereIs, within, type NotePlace, type PartAt } from './marks.ts'
 import { PictureEditor, type Result } from './picture/editor.tsx'
@@ -55,7 +56,7 @@ import { usePointing, type Points } from './pointing.ts'
 import { boxOf, nameOf, insideOf, titled } from './said.ts'
 import { SaveAs } from './save-as.tsx'
 import { SendTo, type Destination } from './send-to.tsx'
-import { areaOfPart, drawnScreen, elementOf, partAround, partHolding, partUnder, previewPart } from './frames.ts'
+import { areaOfPart, cssOf, drawnScreen, elementOf, partAround, partHolding, partUnder, previewPart } from './frames.ts'
 import { checkedNotes } from './findings.ts'
 import { putAway } from './measure.ts'
 import { AskFix, CheckPanel, type FixRequest, Locations, checkLine, handoff, useChecks } from './check.tsx'
@@ -72,7 +73,7 @@ import { usePicture } from './sketch.tsx'
 import { Start, type Begins } from './start.tsx'
 import type { Shape, Sync } from './sync.ts'
 import { fileNameOf, partsOf, type Part } from './take.tsx'
-import { goesOnIn, Talk, type Askable } from './talk.tsx'
+import { AskWhom, goesOnIn, Talk, type Askable } from './talk.tsx'
 import { Things } from './things.tsx'
 import { Tools, Zoom, type Marking, type ScreenSize, type Tool } from './tools.tsx'
 import './canvas.css'
@@ -110,7 +111,7 @@ export interface CanvasProps {
   /** What a new canvas can begin with. */
   issues: readonly Begins[]
   issueHref: (id: string) => string
-  /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why` and
+  /** The drafts of `canvas-7` are `note`, `note place`, `note part` and `note for`, `look`, a `hand …` for each editing window, `talk`, `ask`, `talk for`, `pick why`, `build title 3`, `build text 3 2` (the thing and its version) and
       `issue 4` for the title of an issue. Those of `note-4` are an `answer`. */
   useDrafts: (about: string) => Drafting
   getPicture: (sha: string) => Promise<Blob>
@@ -120,12 +121,20 @@ export interface CanvasProps {
   onNote: (note: NewNote, saved?: () => void) => Promise<unknown>
   onAnswer: (note: number, text: string) => Promise<unknown>
   onSettle: (note: number, settled: boolean) => Promise<unknown>
+  /** The note is for this agent now. */
+  onGiveNote: (note: number, who: string) => Promise<unknown>
   onTrashNote: (note: number) => Promise<unknown>
   onTakeBack: (event: number) => void
   onTrash: () => void
   onPick: (pick: CanvasPick | null) => Promise<unknown>
   /** Files an issue. The picture of its note goes along. */
   onIssue: (wanted: Wanted & { picture: string | null }) => Promise<unknown>
+  /** Puts it on an issue that is there already. */
+  onAddToIssue: (wanted: Wanted, issue: string) => Promise<unknown>
+  choices: IssueChoices
+  /** Asks another agent for a screen that is still empty, or stops waiting for it. */
+  onAskInstead: (thing: number, who: string) => Promise<unknown>
+  onStopWaiting: (thing: number, why: string) => Promise<unknown>
   /** Takes the background out of a picture that the server has. Answers the hash of the new one. */
   onCutOut: (sha: string) => Promise<string>
   /** Asks where a file goes that the server has. Answers where it is, or `null` if nobody chose a place. */
@@ -257,6 +266,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const [pointed, setPointed] = useState<string | null>(null)
   const [picking, setPicking] = useState<CanvasThing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
+  const [isBuilding, setIsBuilding] = useState(false)
   /** What is being saved, sent or linked, and of which part it began. */
   const start = readOnly && props.panel !== 'look' ? undefined : props.panel
   const [taking, setTaking] = useState<{ what: 'save' | 'send' | 'links'; from?: string; isLinking?: true } | null>(start === 'save' || start === 'send' || start === 'links' ? { what: start } : null)
@@ -1217,6 +1227,34 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   const pointedPart = pointed === null ? null : partAtKey(pointed)
   const part = pointedPart ? partNow(pointedPart) : pointedThing ? partOf(pointedThing, [...byN.values()], inside) : null
   const pickedShape = canvas.picked ? byN.get(canvas.picked.thing) : undefined
+  // Another window can have made the issue. After an Undo this doesn’t open by itself.
+  if (isBuilding && canvas.picked_issue !== null) setIsBuilding(false)
+  /** The thing that was picked, for "Build this". */
+  const pickedThing = canvas.picked ? things.find(({ n }) => n === canvas.picked?.thing) : undefined
+  /** What goes along with "Build this": how it looks now. What can’t be made is said, and the issue can do without. */
+  const drawBuild = async (): Promise<Drawn> => {
+    if (!pickedThing || !canvas.picked) throw new Error('This design isn’t on the canvas anymore. Pick another one.')
+    const part: Part = { id: 'picked', name: canvas.picked.name, note: '', ids: [pickedThing.id], thing: pickedThing.n }
+    const [files, missing]: [Drawn['files'][number][], string[]] = [[], []]
+    const name = `${fileNameOf(part.name, 'design')}${pickedThing.screen ? ` version ${String(pickedThing.screen.version)}` : ''}`
+    const why = (wrong: unknown) => (wrong instanceof Error ? wrong.message : String(wrong))
+    if (typeof pickedThing.screen?.html === 'number') {
+      try {
+        files.push({ says: 'Screen HTML', name: `${name}.html`, file: (await draw(part, { as: 'html', scale: 1, hasGround: true })).picture })
+      } catch (wrong) {
+        missing.push(`The HTML can’t be attached: ${why(wrong)} An agent can read it on the canvas.`)
+      }
+    }
+    let picture: Blob | null = null
+    try {
+      ({ picture } = await draw(part, { as: 'png', scale: 2, hasGround: true }))
+      files.push({ says: 'Picture', name: `${name}.png`, file: picture })
+    } catch (wrong) {
+      missing.push(`The picture couldn’t be made: ${why(wrong)}`)
+    }
+    if (props.look) files.push({ says: 'Project look', name: 'project-look.css', file: new Blob([`/* Light */\n${cssOf(props.look, false)}\n/* Dark */\n@media (prefers-color-scheme: dark){${cssOf(props.look, true)}}\n`], { type: 'text/css' }) })
+    return { files, picture, missing }
+  }
   const unsaved = saving.unsaved
   const dots: CSSProperties = { backgroundPosition: `${String(view.x * view.zoom)}px ${String(view.y * view.zoom)}px`, backgroundSize: `${String(22 * view.zoom)}px ${String(22 * view.zoom)}px` }
 
@@ -1306,6 +1344,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           if (left > box.width || top > box.height || left + w * zoom.value < 0 || top + h * zoom.value < 0) showArea([shape])
         }}
         onPick={(thing) => { if (thing) setPicking(thing); else clearPick.current() }}
+        onBuild={canvas.picked_issue === null ? () => { setIsBuilding(true) } : undefined}
         onShow={(id) => { showArea([shapeOf(id)]) }}
         screens={shownScreens}
         selected={new Set(chosen ? [chosen.path, ...also].map((path) => partKey({ id: chosen.id, path })) : [])}
@@ -1332,7 +1371,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
         }}
       />
     )
-  }, [api, its, things, notes, people, readOnly, off, canvas.picked, showArea, sync, middle, shownScreens, chosen, also, pickPart, openPart])
+  }, [api, its, things, notes, people, readOnly, off, canvas.picked, canvas.picked_issue, showArea, sync, middle, shownScreens, chosen, also, pickPart, openPart])
 
   const showing = preview?.trail?.at(-1) ?? preview?.start
   const comparing = things.find(({ n }) => n === showing)
@@ -1427,6 +1466,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 {designs.length > 1 && <MenuItem icon="beside" off={readOnly ?? off ?? previewOff} onAction={() => {
                   if (api && its) { its.tidy(api, new Set(designs.map(({ id }) => id))); its.show(api) }
                 }}>Tidy up in rows</MenuItem>}
+                {pickedThing && canvas.picked_issue === null && <MenuItem icon="mine" off={readOnly ?? off} onAction={() => { setIsBuilding(true) }}>Build this…</MenuItem>}
                 {selection.length > 0 && selection.every((one) => !one.screen) && <MenuItem icon="comment" off={readOnly} onAction={() => {
                   const marks = selection.map((one) => one.id)
                   const mark = { box: around(selection.flatMap(({ n }) => { const shape = byN.get(n); return shape ? [placeOf(shape)] : [] })) }
@@ -1581,6 +1621,13 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                 checkOf={(thing) => checkLine(reports.get(thing.id), checkStatus.get(thing.id))}
                 {...{ places, notes, people, readOnly, off }}
                 picked={canvas.picked?.thing}
+                built={canvas.picked_issue === null ? null : { issue: canvas.picked_issue, href: props.issueHref(canvas.picked_issue) }}
+                onBuild={() => { setIsBuilding(true) }}
+                changes={changes}
+                askable={props.askable}
+                onRemind={(note) => props.onAnswer(note, 'This screen is still empty. Please make it, or say why you can’t.')}
+                onInstead={props.onAskInstead}
+                onStop={props.onStopWaiting}
                 isMarking={isMarking}
                 onScreen={(area) => ({ ...onScreen(area, view), w: area.w * view.zoom, h: area.h * view.zoom })}
                 versions={shownScreens}
@@ -1741,6 +1788,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
                   </div>
                 </>}
                 onAnswer={props.onAnswer}
+                giving={{ show: (give) => <AskWhom label="Give this note to" askable={props.askable} value={null} onChange={give} people={people} />, send: props.onGiveNote }}
                 onSettle={props.onSettle}
                 onTrash={props.onTrashNote}
                 onClose={() => { setOpenNote(null) }}
@@ -1999,7 +2047,28 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             const picture = wanted.note ? wanted.note.picture : pickedShape ? await drawSpot({ box: placeOf(pickedShape) }, null).then((blob) => blob && keepPicture(blob, 'design.png')).catch(() => null) : null
             return props.onIssue({ ...wanted, picture })
           }}
+          choices={props.choices}
+          onAdd={props.onAddToIssue}
           onClose={() => { setIsMaking(false) }}
+          returnTo={() => maker.current?.querySelector('button')}
+          off={readOnly ?? off}
+        />
+      )}
+      {isBuilding && canvas.picked && canvas.picked_issue === null && pickedThing && (
+        <BuildThis
+          {...{ canvas, drafting, changes }}
+          picked={canvas.picked}
+          version={pickedThing.screen?.version ?? null}
+          notes={props.notes}
+          notesProblem={props.notesProblem}
+          choices={props.choices}
+          check={handoff(things, reports, checkStatus, [pickedThing.id])}
+          onDraw={drawBuild}
+          keep={keepPicture}
+          onMake={(wanted) => props.onIssue({ ...wanted, picture: null })}
+          onAdd={props.onAddToIssue}
+          onSeparate={() => { setIsBuilding(false); setIsMaking(true) }}
+          onClose={() => { setIsBuilding(false) }}
           returnTo={() => maker.current?.querySelector('button')}
           off={readOnly ?? off}
         />

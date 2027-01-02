@@ -2,6 +2,7 @@
 //! transaction, since an issue can move while an agent is drawing.
 mod css;
 mod draw;
+pub(crate) mod filed;
 mod find_again;
 mod html;
 mod links;
@@ -11,6 +12,7 @@ mod screens;
 mod shot;
 pub(crate) mod spots;
 mod undo;
+mod waits;
 
 use nonlinear_wire::{CanvasChange, CanvasOf, CanvasRow, CanvasThing, CanvasView, NewCanvas};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -30,7 +32,7 @@ fn missing() -> CoreError {
     CoreError::NotFound("This canvas isn’t available. Check the canvas list.".into())
 }
 
-const PARENT: &str = " FROM canvases c LEFT JOIN issues i ON i.id=c.issue_id
+pub(crate) const PARENT: &str = " FROM canvases c LEFT JOIN issues i ON i.id=c.issue_id
     LEFT JOIN projects p ON p.id=c.project_id
     JOIN teams t ON t.id=coalesce(i.team_id,p.team_id)
     WHERE c.trashed_at IS NULL AND i.trashed_at IS NULL AND p.trashed_at IS NULL
@@ -119,6 +121,7 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
                 Actor::Owner => links::of(conn, id)?,
                 _ => Vec::new(),
             },
+            designs: Vec::new(),
         },
         team,
         issue,
@@ -227,7 +230,13 @@ impl Store {
             let mut list = Vec::new();
             while let Some(r) = rows.next()? {
                 match get(conn, actor, r.get(0)?) {
-                    Ok(canvas) => list.push(with_people(conn, canvas.row)?),
+                    Ok(canvas) => {
+                        let mut row = with_people(conn, canvas.row)?;
+                        if let (Some(issue), Actor::Owner) = (issue, actor) {
+                            row.designs = filed::shown(conn, row.id, issue)?;
+                        }
+                        list.push(row);
+                    }
                     Err(CoreError::NotFound(_)) => continue,
                     Err(err) => return Err(err),
                 }

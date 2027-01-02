@@ -22,5 +22,11 @@ export function howFar(note: NoteView): { says: string; color: 'done' | 'prog' |
   if (by) return { says: `${by.who} has seen it`, color: 'mut' }
   return { says: who === null ? 'No agent has been asked' : `${who} hasn’t seen it yet`, color: 'mut' }
 }
+/** Who hears what the owner writes here next: whoever it is for, or else the last agent that wrote. The core goes by the
+    same, in `hears_back` of `notes.rs`. On code it is also whoever has the issue, so there this can be nobody. */
+export function whoHears({ for_who: who, author, replies }: NoteView): string | null {
+  if (who !== null && who !== 'owner') return who
+  return replies.findLast((one) => one.author !== 'owner')?.author ?? (author === 'owner' ? null : author)
+}
 /** The one who is asked, by name, and "You" for the owner. */
 export const whoIs = (author: string) => (author === 'owner' ? 'You' : author)

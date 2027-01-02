@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Icon } from '../../icons/icon.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
@@ -7,8 +8,10 @@ import { Field } from '../../parts/field.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
+import { Picker, type PickerChoice } from '../../parts/picker.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
+import type { NewFile } from '../../wire/NewFile.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
@@ -22,10 +25,52 @@ export interface Wanted {
   description: string
   /** Although there may be one like it already. */
   anyway: boolean
+  project: number
+  /** `null`: whoever is free. */
+  owner: string | null
+  /** `null`: the usual one of its team. */
+  status: number | null
+  /** What only “Build this” gives along. `version`: what somebody looked at. */
+  build?: { version: number | null; files: readonly NewFile[]; notes: readonly number[]; doneMeans: readonly string[] }
 }
 
+/** Who an issue can be for, and where it can go. The same people as in “New issue”. */
+export interface IssueChoices {
+  /** `FREE` first. */
+  who: readonly PickerChoice<string>[]
+  projects: readonly PickerChoice<number>[]
+  /** Where the canvas is. */
+  project: number
+  statuses: readonly PickerChoice<number>[]
+  /** What an issue gets if nobody says anything. */
+  status: number | null
+  /** What may be the same work already, by a title. */
+  useAlike: (title: string) => { found: readonly Alike[]; isFor: boolean }
+}
+/** Nobody in particular. No agent is called that. */
+export const FREE = ' free'
+
+export interface Alike {
+  id: string
+  title: string
+}
 /** There may be one like it already. The next press creates it all the same. */
 export class LooksFiled extends Error {}
+
+/** One that may be the same work, and a way to put this there instead. */
+export function AddThere({ alike: [one], off, onAdd }: { alike: readonly Alike[]; off: string | undefined; onAdd: (issue: string) => void }) {
+  return (
+    <div role="status">
+      {one && (
+        <div className="canvas-into-same">
+          <Icon name="same" size={18} color="acc" />
+          <p>Looks like <strong>{one.id}</strong>, <Words>{one.title}</Words></p>
+          <Button look="text" label={`Add it to ${one.id}`} off={off} onPress={() => { onAdd(one.id) }}>Add it there</Button>
+        </div>
+      )}
+    </div>
+  )
+}
 
 interface Row {
   key: string
@@ -50,7 +95,7 @@ export function describe(note: CanvasNote, canvas: { id: number; title: string }
 }
 
 /** "Turn into issues": the design that was picked and every open note, each with a title to change. */
-export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, notes, notesProblem, drafting, getPicture, onMake, onClose, returnTo, off }: {
+export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, notes, notesProblem, choices, drafting, getPicture, onMake, onAdd, onClose, returnTo, off }: {
   canvas: { id: number; title: string }
   check: (selected: Set<number> | null) => string | undefined
   picked: CanvasPick | null
@@ -60,10 +105,13 @@ export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, note
   /** `undefined`: they aren't there yet, or couldn't be loaded. */
   notes: readonly CanvasNote[] | undefined
   notesProblem: string | undefined
+  choices: IssueChoices
   drafting: Drafting
   getPicture: (sha: string) => Promise<Blob>
   /** Files one, and breaks with the server's words if it can't. */
   onMake: (wanted: Wanted) => Promise<unknown>
+  /** Puts it on an issue that is there already. */
+  onAdd: (wanted: Wanted, issue: string) => Promise<unknown>
   onClose: () => void
   returnTo: () => HTMLElement | null | undefined
   off: string | undefined
@@ -79,7 +127,10 @@ export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, note
   const [ticked, setTicked] = useState<ReadonlySet<string>>()
   if (!ticked && notes) setTicked(new Set(rows.map(({ key }) => key)))
   const [made, setMade] = useState<ReadonlySet<string>>(new Set())
-  const [alike, setAlike] = useState<ReadonlySet<string>>(new Set())
+  /** Of which somebody has seen that there is one like it. */
+  const alike = useRef(new Set<string>())
+  const [of, setOf] = useState<ReadonlyMap<string, Of>>(new Map())
+  const ofRow = ({ key }: Row): Of => of.get(key) ?? { project: choices.project, status: null, owner: null }
   const { send, stateOf } = useSending()
   const open = rows.filter(({ key }) => !made.has(key))
   const chosen = open.filter(({ key }) => ticked?.has(key))
@@ -91,23 +142,23 @@ export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, note
   const isDone = notes !== undefined && (open.length === 0 || (made.size > 0 && chosen.length === 0))
   const list = useNextLine()
   const close = () => { if (!isSending) onClose() }
-  const make = () => {
-    for (const row of chosen) {
-      const title = titleFor(row)
-      const description = row.note ? describe(row.note, canvas) : [picked?.why, `The design is “${picked?.name ?? ''}” on canvas ${String(canvas.id)}, “${canvas.title}”.`].filter(Boolean).join('\n\n')
-      send(row.key, async () => {
-        try {
-          await onMake({ note: row.note, title: title.trim(), description, anyway: alike.has(row.key) })
-        } catch (why) {
-          if (why instanceof LooksFiled) setAlike((before) => new Set([...before, row.key]))
-          throw why
-        }
-      }, () => {
-        drafting.putAway(row.key, title)
-        setMade((before) => new Set([...before, row.key]))
-      })
-    }
+  const textOf = (row: Row) => row.note ? describe(row.note, canvas) : [picked?.why, `The design is “${picked?.name ?? ''}” on canvas ${String(canvas.id)}, “${canvas.title}”.`].filter(Boolean).join('\n\n')
+  const sendOne = (row: Row, where?: string) => {
+    const title = titleFor(row)
+    const wanted = { note: row.note, title: title.trim(), description: textOf(row), anyway: alike.current.has(row.key), ...ofRow(row) }
+    send(row.key, async () => {
+      try {
+        await (where === undefined ? onMake(wanted) : onAdd(wanted, where))
+      } catch (why) {
+        if (why instanceof LooksFiled) alike.current.add(row.key)
+        throw why
+      }
+    }, () => {
+      drafting.putAway(row.key, title)
+      setMade((before) => new Set([...before, row.key]))
+    })
   }
+  const make = () => { for (const row of chosen) sendOne(row) }
   return (
     <Dialog
       title="Turn into issues"
@@ -134,21 +185,73 @@ export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, note
         : (
           <ul className="canvas-into" ref={list}>
             {open.map((row) => (
-              <li key={row.key} data-key={row.key} tabIndex={-1} aria-label={row.from}>
-                <Tick label={`Create an issue ${row.from.charAt(0).toLowerCase()}${row.from.slice(1)}`} hideLabel isSelected={ticked?.has(row.key) === true} onChange={(isOn) => {
+              <Line
+                key={row.key}
+                {...{ row, choices, getPicture, off }}
+                title={titleFor(row)}
+                text={textOf(row)}
+                isOn={ticked?.has(row.key) === true}
+                onTick={(isOn) => {
                   setTicked((before) => new Set(isOn ? [...(before ?? []), row.key] : [...(before ?? [])].filter((key) => key !== row.key)))
-                }} />
-                <Spot sha={row.note?.picture ?? null} getPicture={getPicture} />
-                <div>
-                  <Field label="Title" hideLabel look="medium" value={titleFor(row)} onChange={(to) => { drafting.write(row.key, to) }} />
-                  <p>{row.from}</p>
-                  <Problem>{stateOf(row.key).problem}</Problem>
-                </div>
-              </li>
+                }}
+                onTitle={(to) => { drafting.write(row.key, to) }}
+                of={ofRow(row)}
+                onOf={(to) => { setOf((before) => new Map(before).set(row.key, { ...ofRow(row), ...to })) }}
+                onAlike={(is) => { if (is) alike.current.add(row.key); else alike.current.delete(row.key) }}
+                onAdd={(issue) => { sendOne(row, issue) }}
+                isSending={stateOf(row.key).isSending}
+                problem={stateOf(row.key).problem}
+              />
             ))}
           </ul>
         )}
     </Dialog>
+  )
+}
+
+/** What somebody chose for one of them. */
+type Of = Pick<Wanted, 'project' | 'status' | 'owner'>
+
+function Line({ row, title, text, choices, isOn, onTick, onTitle, of, onOf, onAlike, onAdd, getPicture, isSending, problem, off }: {
+  row: Row
+  title: string
+  /** What the issue will say. */
+  text: string
+  choices: IssueChoices
+  isOn: boolean
+  onTick: (isOn: boolean) => void
+  onTitle: (title: string) => void
+  of: Of
+  onOf: (to: Partial<Of>) => void
+  onAlike: (is: boolean) => void
+  onAdd: (issue: string) => void
+  getPicture: (sha: string) => Promise<Blob>
+  isSending: boolean
+  problem: string | undefined
+  off: string | undefined
+}) {
+  const { found: alike, isFor } = choices.useAlike(title)
+  const has = isFor && alike.length > 0
+  const tell = useEffectEvent(onAlike)
+  useEffect(() => { tell(has) }, [has])
+  const [isShown, setShown] = useState(false)
+  return (
+    <li data-key={row.key} tabIndex={-1} aria-label={row.from}>
+      <Tick label={`Create an issue ${row.from.charAt(0).toLowerCase()}${row.from.slice(1)}`} hideLabel isSelected={isOn} onChange={onTick} />
+      <Spot sha={row.note?.picture ?? null} getPicture={getPicture} />
+      <div inert={isSending}>
+        <Field label="Title" hideLabel look="medium" value={title} onChange={onTitle} />
+        <p>{row.from} <Button look="text" size="small" aria-expanded={isShown} onPress={() => { setShown(!isShown) }}>{isShown ? 'Hide the description' : 'Show the description'}</Button></p>
+        {isShown && <p className="canvas-into-text"><Words>{text}</Words></p>}
+        <div className="canvas-into-of">
+          <Picker label="Project" look="pill" none="No project" choices={choices.projects} value={of.project} onChange={(project) => { onOf({ project }) }} />
+          <Picker label="Status" look="pill" none="Status" choices={choices.statuses} value={of.status ?? choices.status} onChange={(status) => { onOf({ status }) }} />
+          <Picker label="Who does it" look="pill" none="Whoever is free" choices={choices.who} value={of.owner ?? FREE} onChange={(who) => { onOf({ owner: who === FREE ? null : who }) }} />
+        </div>
+        <AddThere alike={alike} off={off} onAdd={onAdd} />
+        <Problem>{problem}</Problem>
+      </div>
+    </li>
   )
 }
 

@@ -1138,6 +1138,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("agent-a", "note.answer", "", "Note 1")],
     );
     says(
+        &|| b.store.give_note(&owner(), 1, "agent-a").unwrap(),
+        &[("owner", "note.give", "", "Note 1")],
+    );
+    says(
         &|| b.store.settle_note(&owner(), 1, true).unwrap(),
         &[("owner", "note.settle", "", "Note 1")],
     );
@@ -1150,17 +1154,40 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[
             ("owner", "issue.create", "", "From a note"),
             ("owner", "note.issue", "", "Note 1"),
+            ("owner", "canvas.link", "", "TST-4"),
         ],
     );
+    let built = std::cell::RefCell::new(String::new());
     says(
         &|| {
             let new = serde_json::from_value(json!({"title": "From a design", "team": "TST"}));
             let filed = b.store.pick_to_issue(&owner(), 1, 1, new.unwrap(), true);
-            filed.unwrap();
+            built.replace(filed.unwrap().id);
         },
         &[
             ("owner", "issue.create", "", "From a design"),
             ("owner", "canvas.issue", "", "Canvas 1"),
+            ("owner", "canvas.link", "", "TST-5"),
+        ],
+    );
+    // Free again once its issue is in the trash, it goes onto another one.
+    b.store
+        .trash(&owner(), TrashKind::Issue, &built.take())
+        .unwrap();
+    says(
+        &|| {
+            let (canvas, thing, version) = (1, 1, None);
+            let piece = nonlinear_wire::CanvasPiece::Design {
+                canvas,
+                thing,
+                version,
+            };
+            let put = b.store.add_to_issue(&owner(), &piece, two, "");
+            put.unwrap();
+        },
+        &[
+            // The canvas is of that very issue, so it needs no link.
+            ("owner", "canvas.filed", "Canvas 1", "Canvas 1"),
         ],
     );
     says(

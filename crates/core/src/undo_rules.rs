@@ -70,6 +70,8 @@ pub(crate) enum Way {
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
+    /// A note or a design that was put on an issue.
+    Filed,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -98,10 +100,20 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_new", Err(NEW)),
     ("canvas_draw", Ok(())),
     ("canvas_undo", Ok(())),
+    ("canvas_release", Ok(())),
+    (
+        "give_note",
+        Err("You can’t undo a request once it’s sent. Resolve the note instead."),
+    ),
+    (
+        "ask_instead",
+        Err("You can’t undo a request once it’s sent. Stop waiting for the screen instead."),
+    ),
     ("canvas_screen", Ok(())),
     ("screen_back", Ok(())),
     ("change_part", Ok(())),
     ("canvas_picture", Ok(())),
+    ("add_to_issue", Ok(())),
     (
         "ask_screens",
         Err(
@@ -535,6 +547,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
         "vote.settle" => Way::Settled,
+        "canvas.filed" => Way::Filed,
         "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
         "team.merging"
@@ -710,7 +723,7 @@ impl Verdict {
                     Way::Verdict
                 }
                 (_, "comment.add" | "comment.trash" | "comment.put_back")
-                    if matches!(source, Some("judge" | "automation_run")) =>
+                    if matches!(source, Some("judge" | "automation_run" | "add_to_issue")) =>
                 {
                     Way::Reason
                 }
@@ -729,6 +742,8 @@ impl Verdict {
                 // A plain add, including one from an older program, stays as it was.
                 (Some("add_team_like"), "team.add") => Way::Trash,
                 // The first picture goes to Trash with the canvas. Redo brings both back.
+                // What was said about it stays in the thread. The screen waits again.
+                (Some("canvas_release"), "note.answer") => Way::None,
                 (Some("canvas_picture"), "canvas.new") => Way::Trash,
                 (Some("canvas_picture"), "canvas.change")
                     if matches!(ways.first(), Some((_, Way::Trash))) =>
@@ -991,7 +1006,7 @@ fn original_action(conn: &Connection, event: i64) -> Result<Option<(i64, String)
                    ON e.issue_id=back.issue AND e.step=back.step WHERE e.undoes IS NOT NULL)
          SELECT e.id, e.op FROM back JOIN events e ON e.issue_id=back.issue AND e.step=back.step
          JOIN events it ON it.id=?1
-         WHERE (e.op='automation_run' OR (e.op IN ('check','judge') AND e.kind='comment.add'))
+         WHERE (e.op='automation_run' OR (e.op IN ('check','judge','add_to_issue') AND e.kind='comment.add'))
            AND CASE
              WHEN it.kind IN ('comment.trash','comment.put_back') THEN e.kind='comment.add'
                AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment')

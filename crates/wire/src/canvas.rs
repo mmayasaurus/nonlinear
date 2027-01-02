@@ -46,11 +46,45 @@ pub struct CanvasRow {
     /// Where the owner linked it. Only the window is told.
     #[serde(default)]
     pub links: Vec<CanvasLink>,
+    /// Only in the list of an issue, and only for the window: what the issue is about here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<IssueDesign>>"))]
+    pub designs: Vec<IssueDesign>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub title_by: Option<String>,
+}
+
+/// What of a canvas goes onto an issue that is there already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CanvasPiece {
+    Note(i64),
+    Design {
+        canvas: i64,
+        thing: u32,
+        /// The version that the owner saw. `null` for a drawing.
+        version: Option<u32>,
+    },
+}
+
+/// A design that an issue was made of, or that the owner linked there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct IssueDesign {
+    pub thing: u32,
+    pub name: String,
+    /// The version that the issue was made of. `null` for a drawing, and for a link.
+    pub version: Option<u32>,
+    /// What the canvas shows by now.
+    pub now: Option<u32>,
+    /// It was removed from the canvas since.
+    pub gone: bool,
+    /// How many open notes are on it.
+    pub notes: u32,
 }
 
 /// Something that shows a canvas as it is now: a card that opens it, or a chat that is given
@@ -153,6 +187,34 @@ pub struct ScreenMark {
     pub by: Option<String>,
     /// The agent that was asked to fill it.
     pub waits_for: Option<String>,
+    /// When that was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub since: Option<crate::Ms>,
+    /// Nobody makes it anymore, and why. Whoever was asked can still send it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub ended: Option<WaitEnded>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WaitEnded {
+    /// Who was asked.
+    pub who: String,
+    /// Who ended it: that agent, or `owner`.
+    pub by: String,
+    pub why: String,
+}
+
+/// Asks another agent for a screen that is still empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AskInstead {
+    pub canvas: i64,
+    pub thing: u32,
+    pub who: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

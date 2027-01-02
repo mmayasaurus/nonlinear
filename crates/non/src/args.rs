@@ -1437,6 +1437,19 @@ Example:
         /// Canvas number
         canvas: i64,
     },
+    /// Say that you can’t make a screen you were asked for
+    #[command(
+        about = "Say why you can’t make a requested screen",
+        after_help = "Example:\n  non canvas release 7 '#4' \"I can’t draw maps\""
+    )]
+    Release {
+        /// Canvas number
+        canvas: i64,
+        /// Screen name or number, such as '#4'
+        name: String,
+        /// Why it won’t be made
+        why: String,
+    },
     /// Undo your latest drawing change
     Undo {
         /// Canvas number

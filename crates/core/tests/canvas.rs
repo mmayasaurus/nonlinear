@@ -564,6 +564,12 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert!(s.pick_to_issue(&owner_ctx(), id, 1, invalid, true).is_err());
     assert_eq!(row().picked_issue, None);
     let filed = s.pick_to_issue(&owner_ctx(), id, 1, new(), true).unwrap();
+    // The way back to the canvas comes and goes with the issue.
+    let on_issue = || {
+        let of = CanvasOf::Issue(filed.id.clone());
+        s.canvases(Actor::Owner, of).map(|all| all.len())
+    };
+    assert_eq!(on_issue().unwrap(), 1);
     assert!(
         s.brief(&a.ctx(), &filed.id, None)
             .unwrap()
@@ -582,6 +588,246 @@ fn a_pick_is_the_owners_and_reaches_whoever_builds_it() {
     assert_eq!(sees(), ["agent-a"]);
     common::bin::trash(&b, nonlinear_wire::TrashKind::Crew, crew);
     assert_eq!(sees(), [""; 0]);
+}
+
+#[test]
+fn build_this_makes_one_issue_of_what_the_owner_saw() {
+    use nonlinear_wire::{Change, Edit, Field, NotesOf, PutScreen, What};
+    let b = Bench::quick();
+    let a = b.agent("agent-a", "test");
+    let s = &b.store;
+    let of = CanvasOf::Issue(b.issue("Sketch"));
+    let title = "Settings".into();
+    let id = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let put = |html: &str| {
+        let new = json!({"canvas":id,"name":"B","html":html});
+        s.put_screen(&a.ctx(), serde_json::from_value::<PutScreen>(new).unwrap())
+            .unwrap()
+    };
+    put("<p>One</p>");
+    put("<p>Two</p>");
+    let note = |text: &str| {
+        let change = s.canvas(Actor::Owner, id, None).unwrap().canvas.change;
+        let spot = json!({"change":change,"mark":{"point":{"x":1,"y":1}},
+            "on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1}}]});
+        let new = json!({"pin":{"canvas":{"canvas":id,"spot":spot}},"body":text});
+        s.add_note(&owner_ctx(), serde_json::from_value(new).unwrap())
+            .unwrap()
+    };
+    let (kept, left) = (note("Save both times together."), note("Try another blue."));
+    let pick = json!({"thing":1,"name":"B","why":"Shorter labels."});
+    let (field, from) = (Field::Picked, Value::Null);
+    let changes = vec![Change {
+        field,
+        from,
+        to: pick,
+    }];
+    let what = What::Canvas(id);
+    s.edit(&owner_ctx(), &[Edit { what, changes }]).unwrap();
+
+    let new = || {
+        let it = json!({"title":"Build settings","team":"TST","done_means":["Save both times together."]});
+        serde_json::from_value::<nonlinear_wire::NewIssue>(it).unwrap()
+    };
+    let build = |version, notes: &[i64]| {
+        s.build_pick(&owner_ctx(), (id, 1, Some(version)), notes, new(), true)
+    };
+    let made = || {
+        let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+        let picked = s
+            .canvas(Actor::Owner, id, None)
+            .unwrap()
+            .canvas
+            .picked_issue;
+        (
+            picked,
+            notes.into_iter().map(|one| one.issue).collect::<Vec<_>>(),
+        )
+    };
+    // What the owner looked at isn't there anymore, or a note is from elsewhere: nothing is left behind.
+    assert!(build(1, &[kept]).is_err());
+    assert!(build(2, &[kept, 99]).is_err());
+    assert_eq!(made(), (None, vec![None, None]));
+
+    let filed = build(2, &[kept]).unwrap();
+    let there = Some(filed.id.clone());
+    assert_eq!(made(), (there.clone(), vec![there.clone(), None]));
+    // Another window, or the same press once more.
+    assert!(build(2, &[]).is_err());
+    let again = s.note_to_issue(&owner_ctx(), kept, new(), true);
+    assert!(again.is_err());
+
+    // The issue stays with the version that it was made of.
+    put("<p>Three</p>");
+    let card = || s.canvases(Actor::Owner, CanvasOf::Issue(filed.id.clone()));
+    let design = card().unwrap()[0].designs[0].clone();
+    assert_eq!(
+        (design.version, design.now, design.notes),
+        (Some(2), Some(3), 2)
+    );
+    let brief = s.brief(&a.ctx(), &filed.id, None).unwrap();
+    for said in [
+        "--version 2",
+        "Build version 2",
+        "Shorter labels.",
+        "2 open notes on it.",
+    ] {
+        assert!(brief.contains(said), "{said}\n{brief}");
+    }
+    assert!(!brief.contains("another design"));
+
+    // The other note goes onto an issue that was there before, and back.
+    let other = b.issue("Colors");
+    let piece = nonlinear_wire::CanvasPiece::Note(left);
+    let add = || s.add_to_issue(&owner_ctx(), &piece, &other, "Try another blue.");
+    let on = || {
+        let comments = s.view_issue(&other).unwrap().comments.len();
+        let cards = s.canvases(Actor::Owner, CanvasOf::Issue(other.clone()));
+        (made().1[1].clone(), comments, cards.unwrap().len())
+    };
+    let added = add().unwrap();
+    assert_eq!(on(), (Some(other.clone()), 1, 1));
+    assert!(add().is_err());
+    let back = s.undo(&owner_ctx(), added[0], None).unwrap();
+    assert_eq!(on(), (None, 0, 0));
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(on(), (Some(other.clone()), 1, 1));
+    s.undo(&owner_ctx(), s.newest().unwrap().event, None)
+        .unwrap();
+
+    // Back and forth: all of it goes, and all of it comes back.
+    let back = s.undo(&owner_ctx(), filed.events[0], None).unwrap();
+    assert_eq!(made(), (None, vec![None, None]));
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(made(), (there.clone(), vec![there.clone(), None]));
+    assert_eq!(card().unwrap().len(), 1);
+    // Somebody has begun, so it isn't taken from under their hands.
+    s.claim(&a.ctx(), &filed.id, false, &[]).unwrap();
+    assert!(s.undo(&owner_ctx(), filed.events[0], None).is_err());
+    assert_eq!(made().0, there);
+    s.note_to_issue(&owner_ctx(), left, new(), true).unwrap();
+
+    // An agent took up a note that was for nobody. The owner’s "Not yet" is for that agent.
+    let c = b.agent("agent-b", "test");
+    let drawing = json!([{"add":{"type":"rectangle","name":"Mine","x":900,"y":0}}]);
+    let seen = s.canvas(Actor::Owner, id, None).unwrap().canvas.change;
+    let change = s
+        .draw(&owner_ctx(), self::drawing(id, seen, drawing))
+        .unwrap()
+        .change;
+    let spot = json!({"change":change,"mark":{"point":{"x":901,"y":1}},"on":[]});
+    let new = json!({"pin":{"canvas":{"canvas":id,"spot":spot}},"body":"Round the corners."});
+    let free = s
+        .add_note(&owner_ctx(), serde_json::from_value(new).unwrap())
+        .unwrap();
+    let of = || s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+    let for_who = || of().into_iter().find(|one| one.id == free).unwrap().for_who;
+    assert_eq!(for_who(), None);
+    // Given to somebody later, it reaches them as if it had always been theirs.
+    s.give_note(&owner_ctx(), left, "agent-b").unwrap();
+    let news = s.canvas_news(c.ctx().actor, Some(id), None).unwrap();
+    assert_eq!(news.note, Some(left));
+    let heard = s.notice_for(c.id).unwrap().unwrap();
+    s.told(c.id, &heard).unwrap();
+    s.answer_note(&c.ctx(), free, "Done.", true, None).unwrap();
+    s.answer_note(&owner_ctx(), free, "Not at the top.", false, None)
+        .unwrap();
+    assert_eq!(for_who(), Some("agent-b".into()));
+    let news = s.canvas_news(c.ctx().actor, Some(id), None).unwrap();
+    assert_eq!(news.note, Some(free));
+}
+
+#[test]
+fn waiting_for_a_screen_ends_with_a_reason_and_a_late_one_still_counts() {
+    use nonlinear_wire::{AskInstead, AskScreens, NotesOf, PutScreen};
+    let b = Bench::quick();
+    let (a, other) = (b.agent("agent-a", "test"), b.agent("agent-b", "test"));
+    let s = &b.store;
+    let of = CanvasOf::Issue(b.issue("Sketch"));
+    let title = "Settings".into();
+    let id = s.add_canvas(&owner_ctx(), NewCanvas { of, title }).unwrap();
+    let ask = json!({"canvas":id,"text":"A page for settings.","who":["agent-a","agent-a"],"size":[390,844]});
+    s.ask_screens(
+        &owner_ctx(),
+        serde_json::from_value::<AskScreens>(ask).unwrap(),
+    )
+    .unwrap();
+    let mark = |n: u32| {
+        let all = s.canvas(Actor::Owner, id, None).unwrap().things;
+        all.into_iter()
+            .find(|one| one.n == n)
+            .unwrap()
+            .screen
+            .unwrap()
+    };
+    let put = |who: &nonlinear_core::Ctx, n: u32| {
+        let new = json!({"canvas":id,"name":format!("#{n}"),"html":"<p>Here</p>"});
+        s.put_screen(who, serde_json::from_value::<PutScreen>(new).unwrap())
+    };
+    assert!(mark(1).since.is_some());
+    let end = |who: &nonlinear_core::Ctx, why: &str| s.end_wait(who, id, "#1", why);
+    assert!(end(&other.ctx(), "Not me.").is_err() && end(&a.ctx(), " ").is_err());
+    let over = end(&a.ctx(), "I can’t draw maps.").unwrap();
+    let ended = mark(1).ended.unwrap();
+    assert_eq!(
+        (ended.who.as_str(), ended.why.as_str()),
+        ("agent-a", "I can’t draw maps.")
+    );
+    assert_eq!(mark(1).waits_for, None);
+    // The owner hears it, and the line leads to the canvas.
+    let inbox = || {
+        s.inbox(nonlinear_wire::InboxFilter::Happened, None, 50)
+            .unwrap()
+            .lines
+    };
+    let line = inbox().remove(0);
+    assert_eq!(line.kind, nonlinear_wire::InboxKind::CanvasNote);
+    assert!(line.text.unwrap().contains("I can’t draw maps."));
+    assert_eq!(line.canvas_note.unwrap().title, "Settings");
+    // A drag in the window can’t take the reason away.
+    let body = s.canvas(Actor::Owner, id, None).unwrap().things[0]
+        .body
+        .clone();
+    let mut moved = body.clone();
+    moved["customData"] = json!({});
+    moved["x"] = json!(5);
+    let whole = json!([{"whole":moved}]);
+    s.draw(&owner_ctx(), drawing(id, over.change, whole))
+        .unwrap();
+    assert!(mark(1).ended.is_some());
+
+    // Somebody else gets the same words. What the first one sends late isn’t put in their place.
+    let ask = AskInstead {
+        canvas: id,
+        thing: 1,
+        who: "agent-b".into(),
+    };
+    let note = s.ask_instead(&owner_ctx(), ask.clone()).unwrap();
+    let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+    let its = notes.iter().find(|one| one.id == note).unwrap();
+    assert_eq!(its.for_who.as_deref(), Some("agent-b"));
+    assert_eq!(
+        (its.body.as_str(), its.to_fill.as_slice()),
+        ("A page for settings.", &[1][..])
+    );
+    assert!(put(&a.ctx(), 1).is_err());
+    put(&other.ctx(), 1).unwrap();
+    assert_eq!(
+        (mark(1).version, mark(1).ended, mark(1).since),
+        (1, None, None)
+    );
+    assert!(s.ask_instead(&owner_ctx(), ask).is_err());
+
+    // The owner stops, and takes that back. Stopped again, the late screen still has its place.
+    let stop = || {
+        s.end_wait(&owner_ctx(), id, "#2", "One is enough.")
+            .unwrap()
+    };
+    s.undo(&owner_ctx(), stop().event, None).unwrap();
+    assert_eq!(mark(2).waits_for.as_deref(), Some("agent-a"));
+    stop();
+    put(&a.ctx(), 2).unwrap();
+    assert_eq!((mark(2).version, mark(2).ended), (1, None));
 }
 
 #[test]

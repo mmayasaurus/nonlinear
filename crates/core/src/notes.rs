@@ -236,6 +236,30 @@ fn not_yet(conn: &Connection, note: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
+/// A note for nobody that an agent took up all the same: what the owner answers is for that agent from now
+/// on. Without it a “Not yet” would reach nobody. The window says the same before, in `whoHears`.
+fn hears_back(tx: &Tx, place: &Place, note: i64) -> Result<(), CoreError> {
+    let last: Option<String> = tx
+        .conn
+        .prepare_cached(
+            "SELECT r.author FROM notes n JOIN note_replies r ON r.note_id=n.id
+             WHERE n.id=?1 AND coalesce(n.for_who,'owner')='owner' AND n.author='owner'
+             AND r.author<>'owner' AND r.trashed_at IS NULL ORDER BY r.id DESC LIMIT 1",
+        )?
+        .query_row([note], |r| r.get(0))
+        .optional()?;
+    let Some(who) = last else { return Ok(()) };
+    if let Some(crew) = who.strip_prefix("crew:").and_then(|n| n.parse().ok())
+        && place.allowed(tx.conn, Actor::Crew(crew))?
+    {
+        tx.conn.execute(
+            "UPDATE notes SET for_who=?1 WHERE id=?2",
+            params![who, note],
+        )?;
+    }
+    Ok(())
+}
+
 /// Writes a note for this author, or for nobody.
 pub(crate) fn add_for(
     tx: &Tx,
@@ -288,6 +312,86 @@ fn add_pinned(
         tell_on_page(tx, nonlinear_wire::InboxKind::PageNote, target)?;
     }
     Ok(id)
+}
+
+/// The owner hears what an agent writes in a thread that is theirs too: they began it, it is for them, or
+/// they have answered in it. The bell of the project decides, as for a page.
+fn tell_on_canvas(tx: &Tx, canvas: &canvas::Canvas, note: i64) -> Result<(), CoreError> {
+    let is_theirs = tx
+        .conn
+        .prepare_cached(
+            "SELECT 1 FROM notes WHERE id=?1 AND (author='owner' OR for_who='owner' OR EXISTS(
+                 SELECT 1 FROM note_replies WHERE note_id=?1 AND author='owner'))",
+        )?
+        .exists([note])?;
+    if !is_theirs {
+        return Ok(());
+    }
+    let about = crate::inbox::About::default();
+    let about = canvas.project.map_or(about, |id| about.project(id));
+    crate::inbox::tell(tx, nonlinear_wire::InboxKind::CanvasNote, about)
+}
+
+/// The canvas that a line of the Inbox leads to. Nothing if it isn't there anymore.
+pub(crate) fn canvas_of_line(
+    conn: &Connection,
+    line: i64,
+) -> Result<Option<nonlinear_wire::CanvasNoteLink>, CoreError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT c.id,c.title,n.id FROM inbox l JOIN events e ON e.id=l.event_id
+             JOIN notes n ON n.id=e.after ->> 'note' JOIN canvases c ON c.id=n.pin_ref WHERE l.id=?1",
+        )?
+        .query_row([line], |r| {
+            Ok(nonlinear_wire::CanvasNoteLink {
+                canvas: r.get(0)?,
+                title: r.get(1)?,
+                note: r.get(2)?,
+            })
+        })
+        .optional()?)
+}
+
+/// What was said there, and whether the canvas has words from outside.
+pub(crate) fn said_on_canvas(
+    conn: &Connection,
+    line: i64,
+    most: i64,
+) -> Result<(Option<String>, bool), CoreError> {
+    let found: Option<(Option<String>, i64)> = conn
+        .prepare_cached(
+            "SELECT substr(coalesce(r.body,n.body),1,?2),n.pin_ref FROM inbox l
+             JOIN events e ON e.id=l.event_id JOIN notes n ON n.id=e.after ->> 'note'
+             LEFT JOIN note_replies r ON r.id=e.after ->> 'reply' AND r.trashed_at IS NULL WHERE l.id=?1",
+        )?
+        .query_row(params![line, most], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?;
+    let Some((text, id)) = found else {
+        return Ok((None, false));
+    };
+    match canvas::get(conn, Actor::Owner, id) {
+        Ok(canvas) => Ok((text, canvas.row.outside)),
+        Err(CoreError::NotFound(_)) => Ok((None, false)),
+        Err(error) => Err(error),
+    }
+}
+
+/// A reply that belongs to another change, such as why a screen won’t come.
+pub(crate) fn reply_with(
+    tx: &Tx,
+    canvas: &canvas::Canvas,
+    note: i64,
+    text: &str,
+) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "INSERT INTO note_replies(note_id,author,body,at) VALUES(?1,?2,?3,?4)",
+        params![note, tx.ctx.actor.author()?, text, tx.now],
+    )?;
+    let id = tx.conn.last_insert_rowid();
+    crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
+    let about = json!({"canvas":canvas.row.id,"note":note,"reply":id});
+    tx.event("note.answer", canvas.issue, Value::Null, about)?;
+    tell_on_canvas(tx, canvas, note)
 }
 
 /// The bell of the page's project decides, for a note as for a suggestion.
@@ -489,6 +593,30 @@ impl Store {
                 lines(was.from, was.to),
                 lines(now.from, now.to),
             )
+        })
+    }
+
+    /// The owner says later who a note on a canvas is for. That agent hears of it at the next step.
+    pub fn give_note(&self, ctx: &Ctx, note: i64, who: &str) -> Result<(), CoreError> {
+        self.write(ctx, "give_note", &(note, who), |tx| {
+            if ctx.actor != Actor::Owner {
+                return Err(CoreError::Forbidden("Only the owner can do this.".into()));
+            }
+            let place = place_of(tx.conn, ctx.actor, note)?;
+            if !matches!(place, Place::Canvas(_)) {
+                return Err(missing());
+            }
+            let who = member(tx.conn, |who| place.allowed(tx.conn, who), who)?;
+            let Some(crew) = who.crew else {
+                return Err(CoreError::Invalid("Choose an agent.".into()));
+            };
+            let author = Actor::Crew(crew).author()?;
+            tx.conn.execute(
+                "UPDATE notes SET for_who=?1 WHERE id=?2",
+                params![author, note],
+            )?;
+            let about = place.event(json!({"note":note,"crew":crew}));
+            tx.event("note.give", place.issue(), Value::Null, about)
         })
     }
 
@@ -822,12 +950,18 @@ impl Store {
                 params![note, ctx.actor.author()?, text, change_ref, tx.now],
             )?;
             let id = tx.conn.last_insert_rowid();
+            if ctx.actor == Actor::Owner && matches!(place, Place::Canvas(_)) {
+                hears_back(tx, &place, note)?;
+            }
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
             crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
             if ctx.actor == Actor::Owner && matches!(place, Place::Canvas(_)) {
                 not_yet(tx.conn, note)?;
             }
             tx.event("note.answer", place.issue(), Value::Null, place.event(json!({"note":note,"reply":id})))?;
+            if let Place::Canvas(canvas) = &place {
+                tell_on_canvas(tx, canvas, note)?;
+            }
             // To accept a suggestion without a word is nothing that somebody answers.
             if let Place::Page(page) | Place::Suggestion(page) = place && tx.conn.prepare_cached(
                 "SELECT 1 FROM notes WHERE id=?1 AND (author='owner' OR for_who='owner'

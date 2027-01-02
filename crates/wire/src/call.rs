@@ -176,6 +176,14 @@ pub enum Op {
         change: Option<i64>,
         anyway: Option<String>,
     },
+    /// A screen that somebody was asked for won’t come, and why. For that agent and the owner.
+    /// Answers `Drawn`.
+    CanvasRelease {
+        canvas: i64,
+        /// Its name, or its number as `#3`.
+        thing: String,
+        why: String,
+    },
     Notes(crate::NotesOf),
     AddNote(crate::NewNote),
     AnswerNote {
@@ -713,6 +721,13 @@ pub enum OwnerOp {
     },
     /// Answers `ScreensAsked`.
     AskScreens(crate::AskScreens),
+    /// A note on a canvas that is for nobody, or for somebody who is gone, is for this agent now.
+    GiveNote {
+        note: i64,
+        who: String,
+    },
+    /// Answers the number of the note.
+    AskInstead(crate::AskInstead),
     /// Answers the numbers of the notes, one for each.
     AskOpinions(crate::AskOpinions),
     /// Files an issue made of a note. Answers what `FileIssue` does.
@@ -722,13 +737,27 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
-    /// The same for the design that was picked on a canvas.
+    /// The same for the design that was picked on a canvas. With `version` it is refused if the
+    /// design changed since. The issue answers the `notes` too, so none of them becomes another one.
     PickToIssue {
         canvas: i64,
         thing: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        version: Option<u32>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<i64>>"))]
+        notes: Vec<i64>,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
+    },
+    /// Puts a note or a design on an issue that is there already: `words` as a comment, and the link
+    /// both ways. Answers the numbers of the events that can be taken back.
+    AddToIssue {
+        what: crate::CanvasPiece,
+        issue: String,
+        words: String,
     },
     SaveInitiative {
         from: Option<crate::Initiative>,

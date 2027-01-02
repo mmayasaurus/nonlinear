@@ -52,6 +52,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::CanvasNew(_)
         | Op::CanvasDraw(_)
         | Op::CanvasUndo { .. }
+        | Op::CanvasRelease { .. }
         | Op::CanvasScreen(_)
         | Op::CanvasHtml { .. }
         | Op::CanvasPicture(_)
@@ -142,11 +143,14 @@ fn seen_by(op: &Op) -> fn() {
             OwnerOp::SettleNote { .. }
             | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
+            | OwnerOp::AskInstead(_)
+            | OwnerOp::GiveNote { .. }
             | OwnerOp::ChangePart(_)
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
-            | OwnerOp::PickToIssue { .. } => a_drawing_in_two_places,
+            | OwnerOp::PickToIssue { .. }
+            | OwnerOp::AddToIssue { .. } => a_drawing_in_two_places,
             OwnerOp::WorkRepo { .. }
             | OwnerOp::WorkFolder { .. }
             | OwnerOp::MayMerge { .. }
@@ -3170,11 +3174,22 @@ async fn a_drawing_in_two_places() {
         Op::Owner(OwnerOp::PickToIssue {
             canvas,
             thing,
+            version: None,
+            notes: Vec::new(),
             issue: plain("Build the box"),
             anyway: true,
         })
     };
-    let _: Filed = ask(&s, &window, design(1)).await;
+    let built: Filed = ask(&s, &window, design(1)).await;
+    // It belongs to that issue now, and to no other one beside it.
+    let what = nonlinear_wire::CanvasPiece::Design {
+        canvas,
+        thing: 1,
+        version: None,
+    };
+    let (issue, words) = (built.id, "Here too.".into());
+    let there = Op::Owner(OwnerOp::AddToIssue { what, issue, words });
+    refused(&s, &window, there).await;
     refused(&s, &window, design(1)).await;
     refused(&s, &window, design(99)).await;
     // The window sees who waits, and only as long as they do.

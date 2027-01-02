@@ -33,6 +33,7 @@ import { saidKey } from '../rooms/words.ts'
 import { roomExtras } from '../rooms/write.tsx'
 import { copyLater } from '../copying.ts'
 import { toIssue, useIssueFiles } from '../files/live.ts'
+import { fileKind } from '../files/kinds.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { fitPictures, usePictureUrls } from '../files/pictures.ts'
 import { playerFor } from '../files/player.tsx'
@@ -435,6 +436,11 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
       return latest ? [{ key: String(file.id), sha: latest.sha, name: file.name, size: latest.size }] : []
     }))
   }, [issue.status_kind, issue.attachments])
+  /** What shows the result, for whoever wants to see it beside the design. */
+  const built = useMemo(() => issue.done_means.flatMap(({ text, attachment }) => {
+    const its = attachment && issue.attachments.find(({ id: file }) => file === attachment.id)?.versions.find(({ version }) => version === attachment.version)
+    return its && fileKind(attachment.name) === 'picture' ? [{ sha: its.sha, name: attachment.name, line: text }] : []
+  }), [issue.done_means, issue.attachments])
   const filePictureUrl = usePictureUrls(proofItems, off !== undefined)
 
   return (
@@ -474,7 +480,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             about={() => ({ title: issue.title, hasProject: issue.project !== null })} {...{ off, useSend, useUnsaved, useDrafts }} />
         }}
         underComment={({ attachment }) => attachment && playerFor(attachment, issue)}
-        canvases={<IssueCanvases issue={id} />}
+        canvases={<IssueCanvases issue={id} built={built} />}
         webLinks={<WebLinks answer={links} problem={webLinks.problem} writing={writing}
           again={() => { askAgain(store, linksCall) }}
           onAdd={(address, close) => {

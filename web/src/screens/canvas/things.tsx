@@ -41,6 +41,8 @@ export interface ThingsProps {
   onPoint: (id: string | null) => void
   /** Asks why, first. `null`: none is picked anymore. */
   onPick: (thing: CanvasThing | null) => void
+  /** Makes an issue of the picked one. Nothing once it has one. */
+  onBuild: (() => void) | undefined
   onOpenNote: (id: number) => void
   onNote: (thing: CanvasThing, within?: Area) => void
   /** The screens that are HTML, by the ID of their thing: their parts stand below them. */
@@ -65,7 +67,7 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, onBuild, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' | 'area' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
@@ -201,7 +203,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
     const maker = thing.screen?.by ?? thing.screen?.waits_for ?? thing.by
     const isPicked = picked?.thing === thing.n
     const text = [
-      says, isNamed && kindOf(thing), thing.screen?.waits_for ? `waiting for ${thing.screen.waits_for}` : `by ${maker === 'owner' ? 'you' : maker}`, isPicked && 'picked',
+      says, isNamed && kindOf(thing), thing.screen?.waits_for ? `waiting for ${thing.screen.waits_for}` : thing.screen?.ended ? `not made: ${thing.screen.ended.why}` : `by ${maker === 'owner' ? 'you' : maker}`, isPicked && 'picked',
       count > 0 && counted(count, 'part'), its.length > 0 && counted(its.length, 'open note'),
     ].filter(Boolean).join(', ')
     return (
@@ -336,6 +338,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
           {typeOf(now) === 'image' && <MenuItem icon="brush" off={off} onAction={() => { onTouchUp(now.id) }}>Touch up…</MenuItem>}
           {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="file" off={offline} onAction={() => { onTake('save', now.id) }}>Save as…</MenuItem>}
           {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="send" off={offline} onAction={() => { onTake('send', now.id) }}>Send to…</MenuItem>}
+          {picked?.thing === now.n && onBuild && <MenuItem icon="mine" off={offline} onAction={onBuild}>Build this…</MenuItem>}
           {picked?.thing === now.n
             ? <MenuItem icon="undo" off={offline} onAction={() => { onPick(null) }}>Clear design choice</MenuItem>
             : <MenuItem icon="check" off={offline} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}

@@ -121,7 +121,7 @@ pub(super) fn as_of(
     let mut filed = BTreeMap::new();
     let mut query = conn.prepare(
         "SELECT kind,after,issue_id FROM events WHERE id<=?1
-         AND kind IN ('canvas.pick','canvas.issue','canvas.link') AND after ->> 'canvas'=?2 ORDER BY id",
+         AND kind IN ('canvas.pick','canvas.issue','canvas.filed','canvas.link') AND after ->> 'canvas'=?2 ORDER BY id",
     )?;
     let mut events = query.query((end, row.id))?;
     while let Some(event) = events.next()? {
@@ -135,6 +135,13 @@ pub(super) fn as_of(
                     serde_json::from_value::<u32>(after["thing"].clone())?,
                     event.get::<_, Option<i64>>(2)?,
                 );
+            }
+            "canvas.filed" => {
+                // A note has an issue of its own, and no design has one by that.
+                if let Some(design) = after["thing"].as_u64().and_then(|n| u32::try_from(n).ok()) {
+                    let issue = event.get::<_, Option<i64>>(2)?;
+                    filed.insert(design, issue.filter(|_| after["there"] == true));
+                }
             }
             "canvas.link" if actor == Actor::Owner => {
                 let diff: Diff = serde_json::from_value(after["fields"]["links"].clone())?;

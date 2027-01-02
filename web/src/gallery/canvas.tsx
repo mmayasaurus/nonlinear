@@ -5,6 +5,7 @@ import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.
 import { Canvas } from '../screens/canvas/canvas.tsx'
 import type { Destination } from '../screens/canvas/send-to.tsx'
 import { asPicture } from '../screens/canvas/picture/kind.ts'
+import { FREE } from '../screens/canvas/into-issues.tsx'
 import { beginning } from '../screens/canvas/palette.ts'
 import { Sync } from '../screens/canvas/sync.ts'
 import { useLook } from '../theme/look.ts'
@@ -134,7 +135,21 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       issues={[{ id: 'TST-14', title: 'Answer a question from the lock screen' }, { id: 'TST-9', title: 'Drag a card between columns' }]}
       issueHref={(id) => `/issue/${id}`}
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
-      onIssue={({ note, title: called }) => {
+      choices={{
+        who: [{ id: FREE, name: 'Whoever is free', icon: 'person' }, ...crew.map(({ name }) => ({ id: name, name }))],
+        projects: [{ id: 0, name: 'No project' }, { id: 1, name: 'Phone app' }], project: 1, statuses: [{ id: 1, name: 'To do' }, { id: 2, name: 'Backlog' }], status: 1,
+        useAlike: (title) => ({ found: title.includes('lock screen') ? [{ id: 'TST-9', title: 'Drag a card between columns' }] : [], isFor: true }),
+      }}
+      onAddToIssue={({ note }, issue) => {
+        if (note) server.changeNote(note.id, () => ({ issue }))
+        else server.pickBecomes(issue)
+        toast({ text: `Added to ${issue}.` })
+        return Promise.resolve()
+      }}
+      onIssue={(wanted) => {
+        const { note, title: called, build } = wanted
+        server.filed.push(wanted)
+        for (const id of build?.notes ?? []) server.changeNote(id, () => ({ issue: 'TST-16' }))
         if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
         else server.pickBecomes('TST-16')
         toast({ text: `“${called}” was created.` })
@@ -156,6 +171,8 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       }}
       onAskOpinions={({ asks, ...of }) => server.askOpinions(asks, of)}
       onAskScreens={(ask) => server.askScreens(ask)}
+      onAskInstead={(thing, who) => { server.waitsFor(thing, who); return Promise.resolve() }}
+      onStopWaiting={(thing, why) => { server.waitsFor(thing, null, why); return Promise.resolve() }}
       onPin={(id, _, spot) => {
         server.changeNote(id, () => ({ found: 'sure', pin: { canvas: { canvas: server.row.id, spot } } }))
         return Promise.resolve()
@@ -167,6 +184,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       keepPicture={(file) => server.addFile(file)}
       onNote={(note, saved) => server.note(note).then((id) => { saved?.(); return id })}
       onAnswer={(note, text) => server.reply(note, 'owner', text)}
+      onGiveNote={(note, who) => { server.changeNote(note, () => ({ for_who: who })); return Promise.resolve() }}
       onSettle={(note, settled) => server.settle(note, settled)}
       onTrashNote={(note) => { server.changeNote(note, () => null); return Promise.resolve() }}
       onTakeBack={(event) => { const change = server.changes.find((one) => one.event === event); if (change) server.takeBack(change.n) }}

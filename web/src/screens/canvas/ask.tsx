@@ -105,6 +105,10 @@ const views = [
   { id: 'words', name: 'Wording', asks: 'for its wording. Is every label short, natural and clear, and does every button say what it does?' },
 ] as const
 
+/** How each of these requests begins. Nobody builds an opinion, so a note with one is no work for an issue. */
+const LOOK = 'Please look at this screen '
+export const asksForOpinion = (body: string) => body.startsWith(LOOK)
+
 export interface Opinion {
   who: string
   text: string
@@ -116,7 +120,7 @@ export function AskOpinions({ of, onAsk, ...its }: Asking & { of: string; onAsk:
   const asked = views.filter(({ id }) => chosen.includes(id))
   const all = asked.map(({ asks }, i): Opinion => ({
     who: who[i % Math.max(1, who.length)] ?? '',
-    text: `Please look at this screen ${asks}\n\nAdd a note to each part you would change, and say why. Don’t change the screen itself. When you’re done, reply here with one sentence that sums it up.`,
+    text: `${LOOK}${asks}\n\nAdd a note to each part you would change, and say why. Don’t change the screen itself. When you’re done, reply here with one sentence that sums it up.`,
   }))
   return (
     <Dialog

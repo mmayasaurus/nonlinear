@@ -16,5 +16,5 @@ The Canvases tab keeps a project’s sketches, proposed screens and design feedb
 - In a project, choose **Canvases**. Choose `button:New canvas`, enter a title and choose `button:Create canvas`.
 - Open a canvas by its title to [draw or ask agents for a screen](guide:canvas).
 - Choose **With open notes** to find designs that still need attention. Open one and choose **Notes** in the side panel.
-- To record your choice, open a screen’s menu on the canvas and choose `button:Pick this design…`. Back in the project, choose **Picked** to find canvases with a design choice.
+- To record your choice, open a screen’s menu on the canvas and choose `button:Pick this design…`. Then you can [build it](guide:build-design). Back in the project, choose **Picked** to find canvases with a design choice.
 - If a canvas seems to be missing, switch to **All**. If the filtered list is empty, choose `button:Show all canvases`.

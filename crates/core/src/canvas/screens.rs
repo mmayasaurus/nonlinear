@@ -42,6 +42,7 @@ pub(super) fn check_reservation(tx: &Tx, item: &CanvasThing) -> Result<(), CoreE
     if let Some(who) = waits_for(item)
         && tx.ctx.actor != Actor::Owner
         && who != tx.ctx.actor.author()?
+        && super::waits::is_kept_for(tx, item, who)?
     {
         return Err(CoreError::Invalid(format!(
             "Screen #{} is reserved for {}. Choose another screen.",
@@ -87,7 +88,7 @@ pub(super) fn keep_mark(
     body: &mut Value,
 ) -> Result<(), CoreError> {
     let sent = body["customData"]["screen"].clone();
-    for key in ["screen", "asked"] {
+    for key in ["screen"].into_iter().chain(super::waits::KEPT) {
         let its = old.map(|old| old.body["customData"][key].clone());
         let its = match its {
             Some(its) => its,
@@ -133,16 +134,22 @@ pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<Scree
             version,
             by: by.map(|by| shown(conn, by)).transpose()?,
             waits_for: None,
+            since: None,
+            ended: None,
         }));
     }
-    let Some(who) = waits_for(item) else {
+    let ended = super::waits::ended(conn, item)?;
+    let who = waits_for(item);
+    if who.is_none() && ended.is_none() {
         return Ok(None);
-    };
+    }
     Ok(Some(ScreenMark {
         html: None,
         version: 0,
         by: None,
-        waits_for: Some(shown(conn, who.to_owned())?),
+        waits_for: who.map(|who| shown(conn, who.to_owned())).transpose()?,
+        since: super::waits::since(item),
+        ended,
     }))
 }
 
@@ -469,7 +476,9 @@ fn put(
         item.body["customData"] = json!({});
     }
     if let Some(own) = item.body["customData"].as_object_mut() {
-        own.remove("asked");
+        for key in super::waits::KEPT {
+            own.remove(key);
+        }
         own.remove("gone");
         own.insert(
             "screen".into(),
@@ -886,7 +895,7 @@ impl Store {
                     ask.canvas,
                     &called,
                     size,
-                    json!({"type":"frame","customData":{"asked":author}}),
+                    json!({"type":"frame","customData":{"asked":author,"asked_at":tx.now}}),
                 )?;
                 let place = |key: &str| item.body[key].as_f64().unwrap_or_default();
                 areas.push((place("x"), place("y")));

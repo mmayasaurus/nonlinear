@@ -45,6 +45,53 @@ pub(crate) struct Found {
 enum MadeOf {
     Note(i64),
     Pick(i64, u32),
+    /// The version that the owner saw, and the notes that became lines of "done means".
+    Build {
+        canvas: i64,
+        thing: u32,
+        version: Option<u32>,
+        notes: Vec<i64>,
+    },
+}
+
+/// The note or the design names its issue, and the issue shows the canvas. Both in the step that
+/// files it, so they go and come back with the issue.
+fn made_of(tx: &Tx, from: &MadeOf, issue: &Found) -> Result<(), CoreError> {
+    use crate::canvas::{becomes, filed};
+    match from {
+        MadeOf::Note(note) => {
+            crate::notes::becomes(tx, *note, issue.id)?;
+            match filed::of_note(tx.conn, tx.ctx.actor, *note)? {
+                Some((canvas, on)) => filed::link(tx, canvas, on, issue),
+                None => Ok(()),
+            }
+        }
+        MadeOf::Pick(canvas, thing) => {
+            becomes(tx, *canvas, *thing, issue.id)?;
+            filed::link(tx, *canvas, Some(*thing), issue)
+        }
+        MadeOf::Build {
+            canvas,
+            thing,
+            version,
+            notes,
+        } => {
+            if let Some(version) = version {
+                filed::is_still(tx, *canvas, *thing, *version)?;
+            }
+            becomes(tx, *canvas, *thing, issue.id)?;
+            for note in notes {
+                let on = filed::of_note(tx.conn, tx.ctx.actor, *note)?;
+                if on.is_none_or(|(on, _)| on != *canvas) {
+                    return Err(CoreError::Invalid(format!(
+                        "Note {note} isn’t on this canvas. Close this and try again."
+                    )));
+                }
+                crate::notes::becomes(tx, *note, issue.id)?;
+            }
+            filed::link(tx, *canvas, Some(*thing), issue)
+        }
+    }
 }
 
 impl Store {
@@ -132,6 +179,31 @@ impl Store {
         )
     }
 
+    /// The same with all that whoever builds it needs: `version` is the one that the owner looked at,
+    /// and the issue answers these notes too. All of it or nothing.
+    pub fn build_pick(
+        &self,
+        ctx: &Ctx,
+        (canvas, thing, version): (i64, u32, Option<u32>),
+        notes: &[i64],
+        new: NewIssue,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(
+            ctx,
+            new,
+            anyway,
+            &[],
+            (None, None),
+            Some(MadeOf::Build {
+                canvas,
+                thing,
+                version,
+                notes: notes.to_vec(),
+            }),
+        )
+    }
+
     fn file_from(
         &self,
         ctx: &Ctx,
@@ -170,12 +242,12 @@ impl Store {
             let (mut labels, touches) = checked?;
             let mut new = draft;
             // Notes and their replies share the canvas's outside mark.
-            new.outside |= match from {
+            new.outside |= match &from {
                 Some(MadeOf::Note(note)) => {
-                    crate::notes::place_of(tx.conn, ctx.actor, note)?.outside(tx.conn)?
+                    crate::notes::place_of(tx.conn, ctx.actor, *note)?.outside(tx.conn)?
                 }
-                Some(MadeOf::Pick(canvas, _)) => {
-                    crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
+                Some(MadeOf::Pick(canvas, _) | MadeOf::Build { canvas, .. }) => {
+                    crate::canvas::get(tx.conn, ctx.actor, *canvas)?.row.outside
                 }
                 None => false,
             };
@@ -209,12 +281,8 @@ impl Store {
             }
             crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
-            match from {
-                Some(MadeOf::Note(note)) => crate::notes::becomes(tx, note, issue.id)?,
-                Some(MadeOf::Pick(canvas, thing)) => {
-                    crate::canvas::becomes(tx, canvas, thing, issue.id)?
-                }
-                None => (),
+            if let Some(from) = &from {
+                made_of(tx, from, &issue)?;
             }
             // Keep the whole answer with the request. The issue may be in the trash
             // by the time the window hears it.

@@ -1,3 +1,5 @@
+import type { CanvasNote } from '../../parts/notes/said.ts'
+import type { CanvasChange } from '../../wire/CanvasChange.ts'
 import type { CanvasStep } from '../../wire/CanvasStep.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import { counted } from '../said/said.ts'
@@ -10,6 +12,10 @@ const kinds: Record<string, string> = {
 const drew: Record<string, string> = {
   rectangle: 'Drew a box', ellipse: 'Drew a circle', diamond: 'Drew a diamond', text: 'Added text', line: 'Drew a line', arrow: 'Drew an arrow', frame: 'Added a screen', freedraw: 'Drew by hand', image: 'Added a picture',
 }
+
+/** With this note somebody asked for screens: both came in one change, which can’t be undone for that reason. */
+export const askedFor = ({ at, pin: { canvas: { spot } } }: CanvasNote, changes: readonly CanvasChange[]) =>
+  spot.on.length > 0 && changes.some(({ n, stays, at: then, things }) => stays && n === spot.change && then === at && spot.on.every(({ thing }) => things.includes(thing)))
 
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {})
 /** Half a letter at the cut would make the server refuse the whole request. */

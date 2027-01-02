@@ -2,6 +2,7 @@
 import type { CanvasLink } from "./CanvasLink.ts";
 import type { CanvasOf } from "./CanvasOf.ts";
 import type { CanvasPick } from "./CanvasPick.ts";
+import type { IssueDesign } from "./IssueDesign.ts";
 
 export type CanvasRow = { id: number, of: CanvasOf, title: string, change: number, 
 /**
@@ -27,4 +28,8 @@ project: number | null,
 /**
  * Where the owner linked it. Only the window is told.
  */
-links: Array<CanvasLink>, outside?: boolean, title_by?: string, };
+links: Array<CanvasLink>, 
+/**
+ * Only in the list of an issue, and only for the window: what the issue is about here.
+ */
+designs?: Array<IssueDesign>, outside?: boolean, title_by?: string, };

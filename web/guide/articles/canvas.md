@@ -2,7 +2,7 @@
 title: Canvas
 chapter: Pages and Docs
 screens: [/canvas/:canvas]
-does: [check-design]
+does: [check-design, build-design]
 related: [canvases, pages, chats]
 words: [design, sketch, mockup, screen, note, drawing, touch up, send, export, PNG, SVG, duplicate a part, delete a part, move note, send text only, add a note to these marks, custom size, request a change for all, undo screen edit, redo screen edit, show original, show changes, resume edits]
 files: [web/src/screens/canvas/, web/src/screens/canvas/picture/editor.tsx]

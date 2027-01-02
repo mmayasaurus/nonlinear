@@ -28,7 +28,9 @@ const FILES_NAMED: i64 = 10;
 /// How many of its pull requests are. Strangers can open many that name it.
 const PULLS_NAMED: usize = 5;
 /// How many of its canvases are.
-const CANVASES_NAMED: i64 = 5;
+const CANVASES_NAMED: usize = 5;
+/// How many designs on one of them are.
+const DESIGNS_NAMED: usize = 5;
 /// How many of the open notes on its code are, and how many lines and letters of each.
 const NOTES_NAMED: i64 = 5;
 const NOTE_LINES: usize = 20;
@@ -584,32 +586,33 @@ impl About<'_> {
     }
 
     /// What the owner decided on a canvas, and how many notes are still open there. The notes
-    /// themselves are one command away, because this part is never shortened.
+    /// themselves are one command away, because this part is never shortened. The canvas with the
+    /// design that the issue was made of comes first.
     fn canvases(&self) -> Result<Vec<String>, CoreError> {
+        use crate::canvas::filed::{designs, open_notes};
         let mut statement = self.conn.prepare(
-            "SELECT id, (SELECT count(*) FROM notes WHERE pin_kind = 'canvas'
-                 AND pin_ref = canvases.id AND trashed_at IS NULL AND state <> 'settled'),
-                 (SELECT group_concat('#' || thing, ', ') FROM canvas_links
-                     WHERE canvas_id = canvases.id AND to_kind = 'issue' AND to_ref = ?1 AND thing > 0)
-             FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
+            "SELECT id FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
                  SELECT canvas_id FROM canvas_links WHERE to_kind = 'issue' AND to_ref = ?1))
-             ORDER BY id DESC",
+             ORDER BY id IN (SELECT after ->> 'canvas' FROM events
+                 WHERE issue_id = ?1 AND kind IN ('canvas.issue', 'note.issue')) DESC, id DESC",
         )?;
         let mut rows = statement.query([self.issue.id])?;
         let mut lines = Vec::new();
-        let mut named = 0;
-        while let Some(row) = rows.next()?
-            && named < CANVASES_NAMED
-        {
-            let (id, open): (i64, i64) = (row.get(0)?, row.get(1)?);
+        let (mut named, mut more) = (0, 0);
+        while let Some(row) = rows.next()? {
+            let id: i64 = row.get(0)?;
             // One that is linked here can be another team's.
             let canvas = match crate::canvas::get(self.conn, self.ctx.actor, id) {
                 Err(CoreError::NotFound(_)) => continue,
                 found => found?.row,
             };
+            if named == CANVASES_NAMED {
+                more += 1;
+                continue;
+            }
             named += 1;
-            let notes =
-                nonlinear_wire::counted(usize::try_from(open).unwrap_or_default(), "open note");
+            let open = open_notes(self.conn, id, None)?;
+            let notes = nonlinear_wire::counted(open, "open note");
             let label = format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title");
             lines.push(field_by(
                 &label,
@@ -617,34 +620,111 @@ impl About<'_> {
                 canvas.outside,
                 canvas.title_by.as_deref().and_then(|by| self.another(by)),
             ));
-            if let Some(these) = row.get::<_, Option<String>>(2)? {
+            let designs = designs(self.conn, id, self.issue.id)?;
+            for design in designs.iter().take(DESIGNS_NAMED) {
+                lines.push(self.design(&canvas, design)?);
+            }
+            if designs.len() > DESIGNS_NAMED {
                 lines.push(format!(
-                    "The owner linked {these} on canvas {id} to this issue."
+                    "{} more on canvas {id} are linked to this issue.",
+                    nonlinear_wire::counted(designs.len() - DESIGNS_NAMED, "design")
+                ));
+            }
+            if open > 0 {
+                lines.push(format!(
+                    "To read the notes and answer them: non notes --canvas {id}"
                 ));
             }
             let Some(pick) = canvas.picked else {
                 continue;
             };
-            let label = format!("Design the owner picked on canvas {id} (#{})", pick.thing);
-            lines.push(field(&label, &pick.name, canvas.outside));
-            let is_html: bool = self.conn.query_row(
-                "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
-                     AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
-                params![id, pick.thing],
-                |r| r.get(0),
-            )?;
-            if is_html {
-                lines.push(format!(
-                    "To read its HTML: non canvas html {id} '#{}' --to FILE. The colors and fonts \
-                     it uses: non canvas look {id}",
-                    pick.thing
-                ));
+            // The design of this issue is named above, with its version.
+            let is_this = designs.iter().any(|one| one.thing == pick.thing);
+            if !is_this {
+                let label = if designs.is_empty() {
+                    format!("Design the owner picked on canvas {id} (#{})", pick.thing)
+                } else {
+                    format!(
+                        "For canvas {id} as a whole, the owner picked another design (#{}). This \
+                         issue isn’t about that one",
+                        pick.thing
+                    )
+                };
+                lines.push(field(&label, &pick.name, canvas.outside));
+                let is_html: bool = self.conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM canvas_things WHERE canvas_id = ?1 AND n = ?2
+                         AND NOT gone AND thing ->> '$.body.customData.screen.id' IS NOT NULL)",
+                    params![id, pick.thing],
+                    |r| r.get(0),
+                )?;
+                if is_html && designs.is_empty() {
+                    lines.push(format!(
+                        "To read its HTML: non canvas html {id} '#{}' --to FILE. The colors and \
+                         fonts it uses: non canvas look {id}",
+                        pick.thing
+                    ));
+                }
             }
-            if !pick.why.is_empty() {
+            if !pick.why.is_empty() && (is_this || designs.is_empty()) {
                 lines.push(field("Why", &pick.why, canvas.outside));
             }
         }
+        if more > 0 {
+            lines.push(format!(
+                "{more} more {} on this issue. To see all of them: non canvas list {}",
+                if more == 1 {
+                    "canvas is"
+                } else {
+                    "canvases are"
+                },
+                self.view.id
+            ));
+        }
         Ok(lines)
+    }
+
+    /// One design that the issue is about, and how to read exactly that.
+    fn design(
+        &self,
+        canvas: &nonlinear_wire::CanvasRow,
+        design: &crate::canvas::filed::Design,
+    ) -> Result<String, CoreError> {
+        let (id, n) = (canvas.id, design.thing);
+        let label = match design.version {
+            Some(version) => {
+                format!("This issue is about design #{n} on canvas {id}, version {version}")
+            }
+            None => format!("The owner linked #{n} on canvas {id} to this issue"),
+        };
+        let mut text = field(&label, &design.name, canvas.outside);
+        let open = crate::canvas::filed::open_notes(self.conn, id, Some(n))?;
+        if open > 0 {
+            text.push_str(&format!(
+                "\n{} on it.",
+                nonlinear_wire::counted(open, "open note")
+            ));
+        }
+        match (design.version, design.now) {
+            _ if design.gone => text.push_str("\nIt was removed from the canvas since."),
+            (Some(then), Some(now)) => {
+                if now != then {
+                    text.push_str(&format!(
+                        "\nThe canvas shows version {now} by now. Build version {then}, unless the \
+                         owner says otherwise."
+                    ));
+                }
+                text.push_str(&format!(
+                    "\nTo read its HTML: non canvas html {id} '#{n}' --version {then} --to FILE. The \
+                     colors and fonts it uses: non canvas look {id}"
+                ));
+            }
+            (None, Some(_)) => text.push_str(&format!(
+                "\nTo read its HTML: non canvas html {id} '#{n}' --to FILE. The colors and fonts it \
+                 uses: non canvas look {id}"
+            )),
+            _ => {}
+        }
+        Ok(text)
     }
 
     /// Who added a version of a file, if it wasn't whoever proved with it: a

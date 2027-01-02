@@ -1395,6 +1395,12 @@ When you build a screen:
   ID it would take the place of the first one. Where a canvas can be sent is one list, `useDestinations` in
   `places.tsx`. `goesAlong` in `along.ts` is all that a chat needs of the canvases that belong to it, and
   `pictureOfScreen` in `screen-picture.ts` answers for the picture of a working screen.
+- **From a canvas to an issue** goes through `crates/core/src/canvas/filed.rs`: the note or the design names its
+  issue, and the issue shows the canvas, in the step that files it. The version that an issue was made of is
+  written down nowhere. It is what the design was at the last change before the event `canvas.issue`. The
+  page sends everything in one request, because Undo takes a new issue back only while nothing else has
+  happened to it. Waiting for a screen always ends with a reason (`canvas/waits.rs`), and a late screen
+  still fills its place unless somebody else was asked.
 - **What an agent wants to see of a canvas** is a question to the windows, because only they can lay a screen out.
   It waits in memory in `crates/server/src/canvas_asks.rs`, every whole window hears of it
   (`web/src/screens/canvas/for-agents.tsx`), and the first answer counts. A picture goes into no file. If the
