@@ -58,7 +58,7 @@ const ABOVE = `${VEIL}, .pop, [role=dialog], [role=alertdialog], [role=menu], .t
 /** A press here only puts the caret somewhere, and a double one marks a word. */
 const WRITTEN = 'input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=file]), textarea, select, [contenteditable]'
 /** Attributes that can make the same element another thing. */
-const WATCHED = ['aria-label', 'data-key', 'href']
+const WATCHED = ['aria-label', 'data-key', 'data-means', 'href']
 
 /** In milliseconds. For so long, what was pressed shows that the press was held back. */
 const SHOWN = 400
@@ -164,8 +164,11 @@ export function lineOf(one: Element | null | undefined): string | null {
 
 /** What it says to whoever looks at it. A name that is only for VoiceOver counts where there
     are no words, as on a button that is an icon. Elsewhere such a name also says how things
-    are, "selected" for example, and that makes nothing another thing. */
+    are, "selected" for example, and that makes nothing another thing. `data-means` says what it
+    is where other words in it change by themselves, such as how many a search has found. */
 function wordsOf(one: Element): string {
+  const means = one.getAttribute('data-means')
+  if (means !== null) return means
   if (one.matches(LINES) || one.matches(BOX) || one.matches(VEIL)) return ''
   return (one.textContent.trim() || (one.getAttribute('aria-label') ?? '')).slice(0, 200)
 }
