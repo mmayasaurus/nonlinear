@@ -119,7 +119,7 @@ export function ViewActions({ reload, copy, place, saved, view, table, team, pro
   })
   const isNewer = base && newerView(base.view)
   const blocked = isNewer ? 'Open this view in a newer version.' :
-    saved && saved.revision !== editing?.revision ? `This view changed in another window. ${dirty ? 'Revert to the saved view or save yours as a new one.' : 'Reopen it or save a new view.'}` : undefined
+    saved && saved.revision !== editing?.revision ? `This view changed in another window. ${dirty ? 'Choose “Save as new” to keep both versions or “Revert to saved view” to discard your changes.' : 'Reopen it or save a new view.'}` : undefined
   const close = () => {
     sending.forget()
     setFolder('skip')
