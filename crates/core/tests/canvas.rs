@@ -665,7 +665,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
 
     // The owner takes hold of the frame, and an agent's version comes before it is let go.
     let pin = json!({"canvas":{"canvas":id,"spot":{"change":2,"mark":{"point":{"x":5,"y":5}},"on":[
-        {"thing":1,"html":things[0].screen.as_ref().unwrap().html,"preview":{"width":768,"version":1},
+        {"thing":1,"html":things[0].screen.as_ref().unwrap().html,"preview":{"width":768,"version":1,"finding":"small"},
         "within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":null,"id":null,"role":"","text":"","path":"0"}}]}}});
     let note = json!({"pin":pin,"body":"Taller.","for_who":null,"picture":null});
     let note = s
@@ -703,6 +703,7 @@ fn a_new_version_keeps_the_place_the_number_and_the_notes() {
     };
     let preview = spot.on[0].preview.as_ref().unwrap();
     assert_eq!((preview.width, preview.version), (768, 1));
+    assert_eq!(preview.finding.as_deref(), Some("small"));
     let part = spot.on[0].part.as_ref().unwrap();
     assert_eq!(
         (&*part.path, &*part.called(), notes[0].for_who.as_deref()),
@@ -1289,6 +1290,56 @@ fn edit_first(b: &Bench, id: i64, edits: Value) -> nonlinear_wire::ScreenSaved {
         )
         .unwrap()
         .unwrap()
+}
+
+#[test]
+fn not_yet_keeps_the_disputed_version_through_an_agent_reply() {
+    use nonlinear_wire::{NotesOf, PinnedTo};
+    let (b, a, id) = design("<button data-name=go>Go</button>");
+    let s = &b.store;
+    let view = s.canvas(Actor::Owner, id, None).unwrap();
+    let html = view.things[0].screen.as_ref().unwrap().html;
+    let pin = json!({"canvas":{"canvas":id,"spot":{"change":view.canvas.change,
+        "mark":{"point":{"x":5,"y":5}},"on":[{"thing":1,"html":html,
+        "preview":{"width":390,"version":1,"finding":"small","dark":false},
+        "within":{"x":0,"y":0,"w":1,"h":1},"part":{"name":"go","id":null,"role":"","text":"","path":"0"}}]}}});
+    let note = s
+        .add_note(
+            &owner_ctx(),
+            serde_json::from_value(json!({
+                "pin":pin,"body":"Make it bigger.","for_who":"agent-a","picture":null
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+    send_screen(
+        &b,
+        id,
+        &a.ctx(),
+        "<button data-name=go style='padding:30px'>Go</button>",
+    )
+    .unwrap();
+    s.settle_note(&owner_ctx(), note, false).unwrap();
+    let through = || {
+        let notes = s.notes(Actor::Owner, NotesOf::Canvas(id)).unwrap();
+        let PinnedTo::Canvas { spot, .. } = &notes[0].pin else {
+            panic!("missing pin")
+        };
+        let preview = spot.on[0].preview.as_ref().unwrap();
+        (preview.version, preview.rejected_through)
+    };
+    assert_eq!(through(), (1, Some(2)));
+    s.answer_note(&a.ctx(), note, "On it.", false, None)
+        .unwrap();
+    assert_eq!(through(), (1, Some(2)));
+    let next = send_screen(
+        &b,
+        id,
+        &a.ctx(),
+        "<button data-name=go style='padding:40px'>Go</button>",
+    )
+    .unwrap();
+    assert!(next.version > through().1.unwrap());
 }
 
 #[test]

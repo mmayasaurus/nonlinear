@@ -40,6 +40,7 @@ export function allowed(to: PartTo): boolean {
   if ('style' in to) {
     const { property, value } = to.style
     if (typeof value !== 'string') return false
+    if (property === 'font-family') return /^var\(--font-[a-z][a-z0-9-]{0,39}\)$/.test(value)
     if (property === 'font-weight') return /^\d+$/.test(value) && Number(value) > 0 && Number(value) <= 1000
     if (property === 'border') return ['none', '1px solid', '2px solid', '1px dashed'].includes(value)
     const prefix = property === 'border-radius' ? 'var(--corner-' : 'var(--size-'
@@ -88,7 +89,7 @@ export function textOn(element: Element) {
 /** A normal component cannot override an important inline shorthand on save. */
 export function lockedStyle(style: CSSStyleDeclaration, property: string) {
   return style.getPropertyPriority('all') === 'important' ||
-    ((property === 'font-size' || property === 'font-weight') && style.getPropertyPriority('font') === 'important')
+    ((property === 'font-size' || property === 'font-weight' || property === 'font-family') && style.getPropertyPriority('font') === 'important')
 }
 
 /** Preview in the same script-free frame. Never parse what someone typed as HTML or as a CSS rule. */

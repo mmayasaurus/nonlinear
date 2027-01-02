@@ -197,6 +197,28 @@ pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
     )
 }
 
+// An ordinary reply from the agent cannot undo the owner’s “Not yet”.
+// Keep the original location and version, even if the part has moved since.
+fn not_yet(conn: &Connection, note: i64) -> Result<(), CoreError> {
+    let stored: String =
+        conn.query_row("SELECT pin FROM notes WHERE id=?1", [note], |r| r.get(0))?;
+    let mut pin: PinnedTo = serde_json::from_str(&stored)?;
+    if let PinnedTo::Canvas { canvas, spot } = &mut pin
+        && let Some(on) = spot.on.first_mut()
+        && let Some(preview) = &mut on.preview
+        && preview.finding.is_some()
+    {
+        preview.rejected_through = canvas::last_version(conn, *canvas, on.thing)?
+            .max(preview.rejected_through)
+            .max(Some(preview.version));
+        conn.execute(
+            "UPDATE notes SET pin=?1 WHERE id=?2",
+            params![serde_json::to_string(&pin)?, note],
+        )?;
+    }
+    Ok(())
+}
+
 /// Writes a note for this author, or for nobody.
 pub(crate) fn add_for(
     tx: &Tx,
@@ -771,6 +793,9 @@ impl Store {
             let id = tx.conn.last_insert_rowid();
             tx.conn.execute("UPDATE notes SET state=?1 WHERE id=?2 AND state<>'settled'", (if did { "did" } else { "open" }, note))?;
             crate::pages::link_text(tx.conn, nonlinear_wire::PageSource::Reply(id), text)?;
+            if ctx.actor == Actor::Owner && matches!(place, Place::Canvas(_)) {
+                not_yet(tx.conn, note)?;
+            }
             tx.event("note.answer", place.issue(), Value::Null, place.event(json!({"note":note,"reply":id})))?;
             if let Place::Page(page) = place && tx.conn.prepare_cached(
                 "SELECT 1 FROM notes WHERE id=?1 AND (author='owner' OR for_who='owner'
@@ -798,6 +823,9 @@ impl Store {
                     note
                 ],
             )?;
+            if !settled && matches!(place, Place::Canvas(_)) {
+                not_yet(tx.conn, note)?;
+            }
             tx.event(
                 "note.settle",
                 place.issue(),
