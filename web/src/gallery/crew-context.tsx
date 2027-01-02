@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ContextControl, CrewContext, type Choice, type SettingProps } from '../screens/chats/context.tsx'
 import { Reminder } from '../screens/chats/fill.tsx'
 import { ChatPreferences } from '../screens/preferences/chat-preferences.tsx'
@@ -14,8 +14,9 @@ export function SampleCrewContext() {
   return <CrewContext control={SampleSetting} />
 }
 
-export function useSampleChatPreferences() {
+/** `more`: what else stands on the page, and needs a store. */
+export function useSampleChatPreferences(more?: ReactNode) {
   const [reminder, setReminder] = useState<JsonValue>(null)
   const writing = useMadeUpDrafts()
-  return <ChatPreferences saving="saved"><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} /></ChatPreferences>
+  return <ChatPreferences saving="saved"><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} />{more}</ChatPreferences>
 }

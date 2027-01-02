@@ -40,7 +40,12 @@ else:
         assert os.getenv("CLAUDE_CODE_DISABLE_AUTO_MEMORY") == "1"
     assert "--tools=" in args and "--permission-prompts" in args
 session = args[args.index("--resume")+1] if "--resume" in args else str(uuid.uuid4())
-if "--fork-session" in args: session = str(uuid.uuid4())
+if "--fork-session" in args:
+    session = str(uuid.uuid4())
+    if (home / "wait-fork").exists():
+        import time
+        (home / "forking").touch()
+        while not (home / "continue-fork").exists(): time.sleep(.01)
 def send(**data):
     print(json.dumps(dict(data,session_id=session)))
 for line in sys.stdin:

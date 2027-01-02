@@ -644,7 +644,7 @@ fn a_protected_file_leaves_the_rest_to_review() {
     assert!(!task.contains("must stay private"));
     let result = here.does(&["review", "TST-1"]);
     assert!(
-        result.contains("a folder/.env") && result.contains("1 file"),
+        result.contains("a folder/.env") && result.contains("1 protected file"),
         "{result}"
     );
     let page = here.ok(&["review", "TST-1"]);
@@ -658,6 +658,21 @@ fn a_protected_file_leaves_the_rest_to_review() {
     assert!(
         task.contains("No files") && !task.contains("also private"),
         "{task}"
+    );
+    let page = here.ok(&["review", "TST-1"]);
+    let pass = json!({"hand_in":{"revision":page["revision"],"findings":[]}});
+    other.does(&["review", "TST-1", "--answer", &pass.to_string()]);
+    // A folder takes its name. Git leaves that out as well, so what is in it has to be named.
+    fs::remove_file(tree.join("a folder/.env")).unwrap();
+    fs::create_dir(tree.join("a folder/.env")).unwrap();
+    fs::write(tree.join("a folder/.env/code.rs"), "nobody has read this").unwrap();
+    git(&tree, &["add", "-A"]);
+    git(&tree, &["commit", "-qm", "A folder in its place"]);
+    here.does(&["review", "TST-1", "--request"]);
+    let page = here.ok(&["review", "TST-1"]);
+    assert_eq!(
+        page["protected"],
+        json!(["a folder/.env", "a folder/.env/code.rs"])
     );
 }
 

@@ -87,6 +87,7 @@ struct Running {
     context: nonlinear_core::ChatContext,
     chat: i64,
     program: Box<dyn Talk>,
+    root: Option<nonlinear_wire::Process>,
     account: Option<nonlinear_wire::WhichAccount>,
     spoke: bool,
     /// Its program went on in a copy of the chat that this one began in, so it knows the words.
@@ -565,6 +566,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         }
         ChatOp::TurnFiles { chat, said, from } => {
             return Ok(json!(store.turn_files(*chat, *said, *from)?));
+        }
+        ChatOp::Suggestion { id, put } => {
+            return Ok(json!(store.chat_suggestion(ctx, id, put.as_ref())?));
         }
         ChatOp::SaidAt { said } => return Ok(json!(store.said_at(ctx, *said)?)),
         ChatOp::Chapter {
@@ -1103,6 +1107,14 @@ impl Book {
         None
     }
 
+    // Only a new program comes through here. Sending and stopping a turn put the same one back.
+    fn activate(&mut self, app: &App, run: Running) {
+        if let (Some(root), Some(account)) = (&run.root, run.account) {
+            crate::running::chat_began(app, run.chat, account.program, root.clone());
+        }
+        self.running.insert(run.chat, run);
+    }
+
     fn take_program(&mut self, chat: i64) -> Option<Running> {
         // Stop may have put it back just before giving up its place.
         if self.stopping.contains_key(&chat) {
@@ -1136,7 +1148,16 @@ impl Drop for Place<'_> {
 }
 
 impl Running {
+    // Ask the system before taking the book. Shared programs give no PID.
+    fn root(program: &dyn Talk) -> Option<nonlinear_wire::Process> {
+        let pid = program.pid()?;
+        crate::still_runs::in_time(move || nonlinear_wire::Process::find(pid)).flatten()
+    }
+
     fn end(self, app: &App) {
+        if let Some(root) = self.root {
+            crate::running::chat_ended(app, self.chat, &root);
+        }
         if catch_unwind(AssertUnwindSafe(|| self.program.end())).is_err()
             && let Some(answer) = app.talks.book().answers.get_mut(&self.chat)
         {
@@ -1660,6 +1681,12 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             .flatten();
         let forked = fork.as_deref().and_then(|id| match start(&run, Some(id)) {
             Err(TalkError::Forgotten) => None,
+            // Claude resumes a session by ID. If it advanced while opening, discard the
+            // fork before sending any words and start again with our saved transcript.
+            Ok(program) if app.store.chat_branch_of(chat).ok().flatten().as_deref() != Some(id) => {
+                program.end();
+                None
+            }
             other => Some(other),
         });
         let knows = matches!(forked, Some(Ok(_)));
@@ -1677,17 +1704,13 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             }
             other => other.map_err(wait)?,
         };
-        if work.is_some()
-            && let (Some(pid), ChatPlace::Account { program: of, .. }) = (program.pid(), run.place)
-        {
-            crate::running::chat_began(app, chat, of, pid);
-        }
         let context = run.context;
         Ok((
             run,
             Some(Running {
                 context,
                 chat,
+                root: Running::root(&*program),
                 program,
                 account: account.as_ref().map(|a| a.which()),
                 spoke: false,
@@ -1749,7 +1772,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
     let result = prepared.and_then(|(run, started)| {
         let mut book = talks.book();
         if let Some(started) = started {
-            book.running.insert(chat, started);
+            book.activate(app, started);
         }
         drop(book);
         drop(using_folder);
@@ -3655,6 +3678,7 @@ mod going_back {
                 context: Default::default(),
                 chat,
                 program: Box::new(Gone(ending, wait)),
+                root: None,
                 account: None,
                 spoke: true,
                 knows: false,

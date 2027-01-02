@@ -1,6 +1,7 @@
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
+import { OUTPUT_COMMENT } from '../src/parts/drafts.ts'
 import { answerDraft } from '../src/parts/question.tsx'
 import { CODE_QUOTES_DRAFT } from '../src/parts/side-tabs/code-quote.ts'
 import { checkDrafts } from '../src/parts/verdict.tsx'
@@ -122,7 +123,7 @@ test.skipIf(!existsSync(core))('the core tries the draft names of the window, ga
   check(aboutAgent(4), commentOn(issue))
   check('ask-8', answerDraft(8))
   for (const field of [
-    placeOf('line', 3), placeOf('tick', 3), placeOf('comment', 1), newLine(1), newLine(2), answerDraft(3), ...Object.values(checkDrafts(30)),
+    placeOf('line', 3), placeOf('tick', 3), placeOf('comment', 1), OUTPUT_COMMENT, newLine(1), newLine(2), answerDraft(3), ...Object.values(checkDrafts(30)),
   ]) check(issue, field)
   for (const part of WRITTEN) {
     check('crew', agentDraft(4, part))

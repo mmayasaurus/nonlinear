@@ -29,7 +29,6 @@ import { addressOf } from '../shell/screen.ts'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import { useAfterMenu } from '../issue/in-place.tsx'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
-import { ChatPermission } from '../preferences/permissions.tsx'
 import { Fine } from './fine.tsx'
 import { useChatTools } from './conversation.tsx'
 import { plainWords } from './heard.ts'
@@ -42,17 +41,16 @@ import { appendQuote } from '../issue/quote.ts'
 import { QuoteInComment } from '../issue/quote-button.tsx'
 import { BeganAt, ChapterName, messageHref, useStableActs, WentOn } from './at-message.tsx'
 import { Chapters } from './chapters.tsx'
-import { readAround, suggestWords } from './around.ts'
-import { Above, Foot, useHeld } from './around-field.tsx'
+import { suggestWords } from './around.ts'
+import { Above, useHeld } from './around-field.tsx'
 import { suggestionsFor, type Suggestion } from './suggestions.ts'
-import { Goes } from './keeps-focus.tsx'
 import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
 import { Where } from './where.tsx'
-import { accountOf, chatName, FREE, whereItRuns, isBusy, issueFrom, madeFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
+import { accountOf, chatName, FREE, whereItRuns, isBusy, isGoneFrom, issueFrom, madeFrom, modelOf, noWork, placeIcon, placeName, plainSetting, WORK_NOTICE } from './words.ts'
 import { useWish } from './wish.ts'
 import { useHandoff } from './handoff.tsx'
 import { ContextUsed } from './fill.tsx'
@@ -91,7 +89,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
   const renameNo = saving.rename?.refused === endedNo ? undefined : saving.rename?.refused
   // A saved turn has no record of where its model ran. Only label replies we saw finish here.
   const free = 'mac' in chat.place && whereItRuns(chat.place, about?.runs).costs === FREE
-  const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff }, setOpens, free)
+  const { box, ...tools } = useChatTools({ page, found, does, off, saving, sendOff, around, projectName }, setOpens, free)
   const leaving = use(ChatLeaving)
   // To the trash, for example: then the page has the focus.
   const section = useGoesAway<HTMLElement>(leaving?.returnTo, () => (saving.trash?.isSaving ?? false) || (leaving?.isOwn?.() ?? false))
@@ -130,7 +128,6 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
     noChapter: (one) => { unchapter(one.id) },
     issue: (one) => { const { title, text } = made(one); does.onMakeIssue({ title, description: text }) },
     page: (one) => { const { title, text } = made(one); does.onMakePage?.({ name: title, text }) },
-    files: (one, from) => does.onMoreFiles?.(one.id, from) ?? Promise.resolve([]),
   })
   const openTab = sidebar?.controller.open
   const onTurnFile = openTab && ((id: number, path: string) => { openTab({ kind: 'turn', said: id, path }) })
@@ -156,7 +153,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
     else if (what === 'other_model') setOpens('goes_on')
     else {
       suggestWords(what.words, {
-        sends: (around?.sendsAtOnce ?? false) && !isTyping && files.length === 0 && notNow === undefined,
+        sends: (around?.sendsAtOnce ?? false) && !isTyping && files.length === 0 && readQuotesDraft(writing).length === 0 && notNow === undefined,
         guard: sendGuard,
         say: (text) => does.onSay(text, () => undefined),
         write: (text) => {
@@ -174,6 +171,8 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
   const paid = paidSays(model, about, page.tuning)
   /** Answers to closed questions and settings this model no longer has. */
   const gone = (draft: string) => {
+    const chapter = /^chapter (\d+)$/.exec(draft)
+    if (chapter && isGoneFrom(page, Number(chapter[1]))) return 'in a chapter name for a message no longer in this chat'
     const asked = askOfDraft(draft)
     if (asked !== null) return goneAnswer(said.find((one) => one.ask?.id === asked)?.ask, page.more)
     const setting = settingOfDraft(draft)
@@ -371,7 +370,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
         </div>
       </div>
       {tools.end}
-      {!copy && <QuoteInComment container={box} field={line} disabled={modelOff !== undefined} onQuote={quote} label="Quote" quotable=".said-parts .markdown, .said-written" inCommands={false} />}
+      {!copy && <QuoteInComment container={box} field={line} disabled={modelOff !== undefined} onQuote={quote} label="Quote" quotable=".said-parts, .said-written" inCommands={false} />}
       {!copy && <>
       <Heard said={said} model={chat.model} />
 
@@ -411,12 +410,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
           }
           foot={
             <>
-              {/* Once the chat works nowhere any more, its buttons go, and the field has the focus. */}
-              <Goes key={chat.work ? 'work' : 'talk'} returnTo={field}>
-                <Foot below={(around?.set ?? readAround(null)).below} work={chat.work} projectName={projectName} onReview={tools.review}
-                  permission={does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} />}
-                  context={<ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />} />
-              </Goes>
+              {tools.foot(<ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />)}
               {projectFoot}
               {!chat.work && ('key' in chat.place ? (
                 <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />

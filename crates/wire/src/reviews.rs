@@ -330,6 +330,7 @@ fn protected_paths(paths: &[u8]) -> Result<std::collections::BTreeSet<&str>, &'s
         .map_err(|_| INVALID_TEXT)?
         .split_terminator('\0');
     let mut protected = std::collections::BTreeSet::new();
+    let mut all = Vec::new();
     while let Some(status) = fields.next() {
         let first = fields.next().ok_or(CANNOT_READ)?;
         let name = if status.starts_with(['R', 'C']) {
@@ -337,6 +338,7 @@ fn protected_paths(paths: &[u8]) -> Result<std::collections::BTreeSet<&str>, &'s
         } else {
             first
         };
+        all.extend([first, name]);
         if crate::holds_passwords(first, &[]) || crate::holds_passwords(name, &[]) {
             if !status.starts_with('C') {
                 protected.insert(first);
@@ -344,6 +346,11 @@ fn protected_paths(paths: &[u8]) -> Result<std::collections::BTreeSet<&str>, &'s
             protected.insert(name);
         }
     }
+    // Git leaves out what lies below a name as well, if a folder took its place. So that is named too.
+    let below: Vec<_> = (all.into_iter())
+        .filter(|name| (name.match_indices('/')).any(|(at, _)| protected.contains(&name[..at])))
+        .collect();
+    protected.extend(below);
     Ok(protected)
 }
 

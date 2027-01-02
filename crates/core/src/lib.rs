@@ -218,7 +218,7 @@ pub use home::Home;
 pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use keys_in::{AddedLine, KeyHit, keys_in};
-pub use turn_changes::TurnSteps;
+pub use turn_changes::{TurnBudget, TurnSteps};
 pub const MODEL_NAME_LENGTH: usize = sizes::MODEL;
 pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can
@@ -277,7 +277,7 @@ pub use nonlinear_wire::{Filed, Had, Joining, MadeLike, NewFile};
 pub use prices::{
     BESIDE_FAST, Priced, highest_message_price, message_cost, message_price, plain_word, rate_of,
 };
-pub use remains::{ENGINES, FOR_OTHERS, PROJECT_RULES, Remains, what_remains};
+pub use remains::{ENGINES, FOR_OTHERS, PROJECT_RULES, RUN_COMMANDS, RUNS, Remains, what_remains};
 pub use restore::{Restored, restore_into};
 pub use runs::{Launched, Nameless, Thinks, ToldBy};
 pub use scratch::{Scratch, clear_scratch, folder_for_terminal, scratch_folder};

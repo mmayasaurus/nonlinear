@@ -1,5 +1,5 @@
 import { usePaneActive } from '../../parts/panes/active.ts'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
@@ -11,11 +11,13 @@ import { MatchSteps, ViewSearch } from '../issues/view-search.tsx'
 import '../issues/issues.css'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { useFollowing } from './following.ts'
+import { readAround } from './around.ts'
+import { Foot } from './around-field.tsx'
 import { Goes } from './keeps-focus.tsx'
 import type { ChatProps } from './props.ts'
 import { DayLine, questionText, Transcript } from './transcript.tsx'
 import { ChatPermission } from '../preferences/permissions.tsx'
-import { isBusy, isGoneFrom } from './words.ts'
+import { canLoadEarlier, isBusy } from './words.ts'
 import './conversation.css'
 
 // Put-away chats keep their layout so that they can come back where they were.
@@ -37,7 +39,7 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
 }
 
 /** Shared by the page, a separate window and the project panel. */
-export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff'>,
+export function useChatTools({ page, found, does, off, saving, sendOff, around, projectName }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff' | 'around' | 'projectName'>,
   open: (what: 'goes_on' | 'tune') => void, free = false) {
   const { chat, said } = page
   const review = () => { does.onWork?.(null) }
@@ -64,7 +66,8 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
 
   const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, said.at(-1)?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
-  const [typed, type] = useState<string | null>(found?.words || null)
+  const search = found && found.words !== '' ? found.words : null
+  const [typed, type] = useState<string | null>(search)
   const [at, choose] = useState(0)
   // A workspace hit identifies a message even if it matched by meaning alone.
   const [arrival, setArrival] = useState(found)
@@ -73,19 +76,19 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
     setArrival(found)
     if (found) {
       // A link to a message alone has nothing to look for.
-      type(found.words || null)
+      type(search)
       setTarget(found.id)
       choose(0)
     }
   }
   const first = said[0]?.id
-  const earlier = target !== undefined && first !== undefined && first > target && page.more
+  const earlier = target !== undefined && canLoadEarlier(page, target, saving?.older?.refused)
   const older = useEffectEvent(does.onOlder)
   useEffect(() => {
-    if (earlier && !saving?.older?.isSaving && saving?.older?.refused === undefined) older()
-  }, [earlier, first, saving?.older?.isSaving, saving?.older?.refused])
+    if (earlier && !saving?.older?.isSaving) older()
+  }, [earlier, first, saving?.older?.isSaving])
   // Nobody is left at the end of a chat without a word. The server knows where the message is now.
-  const gone = target !== undefined && isGoneFrom(page, target) ? target : undefined
+  const gone = target !== undefined && !earlier && !said.some((one) => one.id === target) ? target : undefined
   const missing = useEffectEvent((id: number) => { does.onMissing?.(id) })
   useEffect(() => { if (gone !== undefined) missing(gone) }, [gone, found])
   const opener = useRef<HTMLButtonElement>(null)
@@ -113,7 +116,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
     const one = card ?? box.current?.querySelector<HTMLElement>('[data-match]')
     if (one) reveal(one, placeOf(one, query))
   })
-  const hitId = earlier ? undefined : target ?? hit?.id
+  const hitId = earlier || gone !== undefined ? undefined : target ?? hit?.id
   useLayoutEffect(() => { if (hitId !== undefined) jump() }, [hitId, query])
   const find = () => {
     if (typed === null) {
@@ -201,12 +204,18 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
         )}
       </div>
     ),
+    foot: (context: ReactNode) => (
+      <Goes key={chat.work ? 'work' : 'talk'} returnTo={field}>
+        <Foot below={(around?.set ?? readAround(null)).below} work={chat.work} projectName={projectName} onReview={review}
+          permission={does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} />} context={context} />
+      </Goes>
+    ),
     menu: <Transcript {...{ page, does, off, find }} />,
     search: typed !== null && (
       <div className="chat-find">
         <ViewSearch local label="Find in this chat" opener={opener} typed={typed} onClose={close}
           onType={(value) => { setTarget(undefined); type(value); choose(0) }} onFirst={() => { move(1) }} onPrevious={() => { move(-1) }}>
-          <span role="status">{!term ? '' : !query || (earlier && !saving?.older?.refused) ? 'Searching…' : index < 0 && count ? `${String(count)} matches` : count ? `${String(index + 1)} of ${String(count)}` : 'No matches'}</span>
+          <span role="status">{!term ? '' : !query || earlier ? 'Searching…' : index < 0 && count ? `${String(count)} matches` : count ? `${String(index + 1)} of ${String(count)}` : 'No matches'}</span>
           {term && <MatchSteps count={count} move={move} />}
         </ViewSearch>
         {page.more && <p>Earlier messages aren’t loaded. Choose “Show what was said before” above the first message.</p>}
@@ -221,6 +230,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<C
     day: (i: number, at: number) => <DayLine key={`day ${String(said[i]?.id ?? i)}`} at={at} before={said[i - 1]?.at} />,
     message: (id: number) => ({
       found: hitId === id,
+      onMoreFiles: does.onMoreFiles,
       ...ends.get(id),
     }),
   }

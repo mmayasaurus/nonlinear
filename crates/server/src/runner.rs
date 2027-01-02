@@ -19,7 +19,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CHANGED: &str =
     "The folder or its settings changed. Choose Just talk, then choose the folder again.";
@@ -63,6 +63,11 @@ pub enum WorkChoice {
     HideRules,
     SaveMemory,
     SkipMemory,
+    /// The words in the field are the command that is meant.
+    Written,
+    RunIt,
+    RunTests,
+    ChangeCommand,
 }
 
 impl WorkChoice {
@@ -99,6 +104,10 @@ impl WorkChoice {
             Self::HideRules => "Hide",
             Self::SaveMemory => "Save",
             Self::SkipMemory => "Don’t save",
+            Self::Written => "Continue",
+            Self::RunIt => "Run",
+            Self::RunTests => "Run tests",
+            Self::ChangeCommand => "Change command…",
         }
     }
 }
@@ -116,7 +125,7 @@ pub struct WorkAnswer {
 }
 
 impl WorkPane {
-    fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
+    pub(crate) fn show(&self, desk: &dyn Desk) -> Result<Option<WorkAnswer>, Refusal> {
         Ok(desk
             .show_pane(self)
             .map_err(Refusal::invalid)?
@@ -144,7 +153,7 @@ struct Turn {
     steps: nonlinear_core::TurnSteps,
     /// By the number that the program gave each command: since when, and whether it runs tests.
     running: BTreeMap<String, (nonlinear_core::Ms, bool)>,
-    tested: bool,
+    after: Option<i64>,
 }
 
 #[derive(Default)]
@@ -154,6 +163,8 @@ struct Here {
     own: BTreeSet<String>,
     facts: Option<nonlinear_wire::WorkFacts>,
     untested: bool,
+    tested: Option<nonlinear_core::Ms>,
+    latest: i64,
     approved: ChatContext,
     started_with: permissions::Decision,
     warned: bool,
@@ -293,14 +304,14 @@ pub(super) fn trial(app: &App) -> bool {
 
 // Quote the same characters the rest of the app detects, preserving the difference
 // between a real newline and somebody typing a backslash followed by n.
-fn visible_lines(text: &str) -> String {
+pub(crate) fn visible_lines(text: &str) -> String {
     text.split('\n')
         .map(|s| format!("  | {}", visible(s)))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn visible(text: &str) -> String {
+pub(crate) fn visible(text: &str) -> String {
     visible_up_to(text, usize::MAX).0
 }
 
@@ -742,7 +753,7 @@ impl Work {
         if let Some(branch) = nonlinear_wire::branch_at(self.path()) {
             facts.push(format!("Branch · {}", visible(&branch)));
         }
-        match crate::code::uncommitted(app, &self.root) {
+        match crate::code::uncommitted(app, &self.root, None) {
             Ok(names) => facts.extend(
                 names
                     .iter()
@@ -869,7 +880,6 @@ impl Work {
         {
             let mut here = lock(&self.here);
             here.untested |= is_code(name);
-            here.turn.tested &= !is_code(name);
             here.turn.steps.named.insert(name.to_owned());
         }
     }
@@ -892,64 +902,95 @@ impl Work {
             // Also if they failed: then the agent knows, and nobody has to ask for them.
             if tests {
                 here.untested = false;
-                here.turn.tested = true;
+                here.tested = Some(now);
             }
         }
     }
 
-    fn look_at_facts(&self, app: &App) {
-        let own = lock(&self.here).own.clone();
-        let uncommitted = !own.is_empty()
-            && crate::code::uncommitted(app, &self.root)
-                .is_ok_and(|names| names.iter().any(|name| own.contains(name)));
-        let mut here = lock(&self.here);
-        here.facts = Some(nonlinear_wire::WorkFacts {
-            uncommitted,
-            untested: here.untested,
-        });
-    }
-
-    /// A list that can't be made is only missing. The files themselves were kept.
-    fn count(&self, app: &App, said: i64, after: i64) {
-        let (before, steps) = {
-            let turn = &lock(&self.here).turn;
-            let mut steps = turn.steps.clone();
-            let still = turn.running.values().map(|(since, _)| (*since, None));
-            steps.commands.extend(still);
-            (turn.before, steps)
+    fn count(&self, app: &App, said: i64, mut turn: Turn) {
+        let (Some(before), Some(after)) = (turn.before, turn.after) else {
+            return;
         };
-        let Some(before) = before else { return };
-        match app.store.turn_changes(self.path(), before, after, &steps) {
-            Ok(Some(changed)) => {
-                {
-                    let mut here = lock(&self.here);
-                    let by_command = here.turn.steps.named.is_empty() && !here.turn.tested;
-                    here.untested |=
-                        by_command && changed.files.iter().any(|file| is_code(&file.path));
-                    here.own
-                        .extend(changed.files.iter().map(|file| file.path.clone()));
-                }
-                let mut book = app.talks.book();
-                if self.live(&book, said)
-                    && let Some(report) = book
-                        .answers
-                        .get_mut(&self.chat)
-                        .and_then(|answer| answer.report.as_mut())
-                {
-                    report.usage.changed = Some(changed);
-                }
+        turn.steps
+            .commands
+            .extend(turn.running.values().map(|(since, _)| (*since, None)));
+        let mut budget = nonlinear_core::TurnBudget::default();
+        let mut own = BTreeSet::new();
+        let mut code = None;
+        let result =
+            app.store
+                .turn_changes(before, after, &turn.steps, &mut budget, |path, at, ours| {
+                    if ours {
+                        own.insert(path.to_owned());
+                    }
+                    if is_code(path) {
+                        code = code.max(at);
+                    }
+                });
+        let saved = result.and_then(|changed| {
+            let Some(changed) = changed else {
+                return Ok(());
+            };
+            // A failed final save is retried with the same report.
+            let gate = app.talks.gate(self.chat);
+            let _one = lock(&gate);
+            let mut book = app.talks.book();
+            if let Some(report) = book
+                .answers
+                .get_mut(&self.chat)
+                .filter(|answer| answer.id == said)
+                .and_then(|answer| answer.report.as_mut())
+            {
+                report.usage.changed = Some(changed);
+                return Ok(());
             }
-            Ok(None) => (),
-            Err(_) => app
-                .settings
+            drop(book);
+            app.store.save_turn_changes(said, changed)
+        });
+        if saved.is_err() {
+            app.settings
                 .log
-                .line("Couldn't list the files that a chat changed. The files are kept."),
+                .line("Couldn't list the files that a chat changed. The files are kept.");
         }
+        {
+            let mut here = lock(&self.here);
+            here.own.extend(own);
+            here.untested |= code > here.tested;
+            here.latest = here.latest.max(said);
+        }
+        app.live.name(Part::Chats);
+        let names = if Instant::now() < budget.until
+            && budget.bytes > 0
+            && !lock(&self.here).own.is_empty()
+        {
+            crate::code::uncommitted(app, &self.root, Some(&budget)).ok()
+        } else {
+            None
+        };
+        let mut here = lock(&self.here);
+        let untested = here.untested;
+        if here.latest == said {
+            here.facts = Some(nonlinear_wire::WorkFacts {
+                uncommitted: names
+                    .is_some_and(|names| names.iter().any(|name| here.own.contains(name))),
+                untested: here.untested,
+            });
+        } else if let Some(facts) = &mut here.facts {
+            facts.untested = untested;
+        }
+        drop(here);
+        app.live.name(Part::Chats);
     }
 
-    pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &AtomicBool) {
-        if let Some(app) = to.app.upgrade()
-            && !stop.load(Ordering::SeqCst)
+    pub(crate) fn after(
+        &self,
+        to: &ReplyTo,
+        turn: i64,
+        stop: &AtomicBool,
+        end: crate::talk::Heard,
+    ) {
+        let Some(app) = to.app.upgrade() else { return };
+        if !stop.load(Ordering::SeqCst)
             && let Err(TalkError::Says(why)) = self.keep(&app, turn, Some(to.said), stop)
             && !stop.load(Ordering::SeqCst)
         {
@@ -961,6 +1002,19 @@ impl Work {
                 answer.note = Some(why);
             }
         }
+        // Sending the end can start the next turn. Take this turn's steps with us.
+        let finished = {
+            let book = app.talks.book();
+            self.live(&book, to.said)
+                .then(|| std::mem::take(&mut lock(&self.here).turn))
+        };
+        let Some(finished) = finished.filter(|turn| turn.after.is_some()) else {
+            to.send(end);
+            return;
+        };
+        let _counting = app.store.counting_turn(to.said);
+        to.send(end);
+        self.count(&app, to.said, finished);
     }
 
     // Before the turn there is only a starting request. Afterwards the
@@ -1007,8 +1061,13 @@ impl Work {
                 }
             }
             Some(said) => {
-                self.count(app, said, saved.state);
-                self.look_at_facts(app);
+                let book = app.talks.book();
+                if !self.live(&book, said) {
+                    return Err(TalkError::Failed);
+                }
+                let mut here = lock(&self.here);
+                here.turn.after = Some(saved.state);
+                here.turn.steps.recent = saved.recent;
             }
         }
         let mut large = false;

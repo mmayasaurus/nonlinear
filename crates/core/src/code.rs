@@ -6,10 +6,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use nonlinear_wire::{CodeFolder, Ms, name_key};
+use nonlinear_wire::{CodeFolder, Ms};
 use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
-use unicode_normalization::UnicodeNormalization;
 
 use crate::{CoreError, Store, issues::find_issue};
 
@@ -70,6 +69,11 @@ impl Store {
             }
             Ok(folders)
         })
+    }
+
+    /// Whether two IDs mean the same issue, also if one is from before it went to another team.
+    pub fn is_one_issue(&self, one: &str, other: &str) -> Result<bool, CoreError> {
+        self.read(|conn| crate::issues::same_issue(conn, one, other))
     }
 
     pub fn code_root(&self, id: &str, n: &str) -> Result<CodeRoot, CoreError> {
@@ -359,7 +363,9 @@ impl Fenced {
         }
         #[cfg(target_os = "macos")]
         {
+            use nonlinear_wire::name_key;
             use std::os::unix::ffi::OsStrExt;
+            use unicode_normalization::UnicodeNormalization;
             // The disk can write a name with other capitals than git, or an accent as a letter
             // of its own.
             let real = rustix::fs::getpath(&dir)?;

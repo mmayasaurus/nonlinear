@@ -2,7 +2,7 @@
 //! A hook can supply words, but never a process, a place to look or a way to stop.
 
 mod processes;
-pub(crate) use processes::{chat_began, confirmed, launcher, signed_on};
+pub(crate) use processes::{chat_began, chat_ended, confirmed, launcher, signed_on};
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};

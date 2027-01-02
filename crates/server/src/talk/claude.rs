@@ -351,10 +351,12 @@ impl Talk for Chat {
                     link.leave("", to.said);
                     result
                 })();
+                let end = result.unwrap_or_else(ended);
                 if let Some(work) = work {
-                    work.after(&to, turn, &stop);
+                    work.after(&to, turn, &stop, end);
+                } else {
+                    to.send(end);
                 }
-                to.send(result.unwrap_or_else(ended));
             })
             .map_err(|_| TalkError::Failed)?;
         Ok(())

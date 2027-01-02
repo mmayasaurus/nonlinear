@@ -41,10 +41,7 @@ pub(crate) fn signed_on(app: &App, crew: i64, outer: &str, session: &str, proces
 
 /// The server itself started this program, so nothing has to confirm which one it is. Gives no
 /// news: nothing is listed before it has run for a while.
-pub(crate) fn chat_began(app: &App, chat: i64, program: AiProgram, pid: u32) {
-    let Some(root) = still_runs::in_time(move || Process::find(pid)).flatten() else {
-        return;
-    };
+pub(crate) fn chat_began(app: &App, chat: i64, program: AiProgram, root: Process) {
     let mut run = Run::new(Shift {
         agent: 0,
         session: String::new(),
@@ -57,6 +54,17 @@ pub(crate) fn chat_began(app: &App, chat: i64, program: AiProgram, pid: u32) {
     run.root = Some(root);
     run.confirmed = true;
     app.running.lock().push(run);
+}
+
+/// A replacement can belong to the same chat. Only let go of this program's commands.
+pub(crate) fn chat_ended(app: &App, chat: i64, root: &Process) {
+    let mut all = app.running.lock();
+    let before = all.len();
+    all.retain(|run| run.chat != Some(chat) || run.root.as_ref() != Some(root));
+    if all.len() != before {
+        drop(all);
+        app.live.name(Part::Running);
+    }
 }
 
 pub(crate) fn confirmed(app: &App, crew: i64, outer: &str, process: &Process) {
@@ -86,7 +94,10 @@ pub(super) fn look(app: &App) -> Result<(), CoreError> {
             return true;
         }
         seen |= run.left_by(&tree, &roots, &hidden, app.store.now());
-        !run.lines.is_empty() || tree.iter().any(|p| Some(&p.process) == run.root.as_ref())
+        // A chat may have switched programs since this snapshot. Its end releases the root.
+        run.chat.is_some()
+            || !run.lines.is_empty()
+            || tree.iter().any(|p| Some(&p.process) == run.root.as_ref())
     });
     if seen {
         changed(app);

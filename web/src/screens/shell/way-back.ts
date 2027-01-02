@@ -129,6 +129,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   add_status: isNew('Hide it instead.'),
   attach: isNew('Move it to Trash instead.'),
   // It stands in the text of the page, and ⌘Z there takes it out.
+  code_run_send: { ...isGone, instead: 'Open the issue and move both the comment and the attached file to Trash.' },
   attach_to_page: 'passed over',
   attach_text: { ...isGone, instead: 'Open an earlier version of the file and choose Restore as new version.' },
   save_look: isNew('Move it to Trash instead.'),
@@ -172,6 +173,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   'chat rename': 'passed over',
   'chat branch': isNew('Move it to Trash instead.'),
   'chat chapter': 'passed over',
+  'chat suggestion': 'passed over',
   'chat usual': 'passed over',
   'chat mac_change': 'passed over',
   sign_on: 'passed over',

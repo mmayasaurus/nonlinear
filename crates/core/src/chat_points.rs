@@ -146,6 +146,13 @@ pub(crate) fn move_later(tx: &Tx, chat: i64, note: i64, to: i64) -> Result<(), C
         keep_chapters(tx, chat, &stay)?;
         keep_chapters(tx, to, &later)?;
     }
+    // The link back belongs to the chat that holds the copied message.
+    if begun(tx.conn, chat)?.is_some_and(|was| was.here > note) {
+        tx.conn.execute(
+            "UPDATE prefs SET key=?1 WHERE key=?2",
+            (from_key(to), from_key(chat)),
+        )?;
+    }
     tx.conn.execute(
         "UPDATE prefs SET value=json_set(value,'$.chat',?1)
          WHERE key >= 'chat-from.' AND key < 'chat-from/'
@@ -181,7 +188,7 @@ fn turn(conn: &Connection, chat: i64, said: i64) -> Result<(i64, i64), CoreError
     }
 }
 
-fn moved_handoff(text: &str, ids: &BTreeMap<i64, i64>) -> Result<String, CoreError> {
+fn moved_handoff(text: &str, ids: &BTreeMap<i64, i64>) -> Result<ChatHandoff, CoreError> {
     let mut all: ChatHandoff = serde_json::from_str(text)?;
     let lines = [
         &mut all.aim,
@@ -197,10 +204,36 @@ fn moved_handoff(text: &str, ids: &BTreeMap<i64, i64>) -> Result<String, CoreErr
         .chain(all.added.iter_mut())
     {
         // A source is always a message of its own chat.
-        let to = ids.get(&line.source).or_else(|| ids.values().next());
-        line.source = to.copied().unwrap_or_default();
+        line.source = ids.get(&line.source).copied().unwrap_or_default();
     }
-    Ok(serde_json::to_string(&all)?)
+    Ok(all)
+}
+
+/// The copy has the same file comparisons, without another charge for this turn.
+pub(crate) fn files_only(text: Option<&str>) -> Result<Option<String>, CoreError> {
+    let Some(usage) = text
+        .map(serde_json::from_str::<nonlinear_wire::TurnUse>)
+        .transpose()?
+    else {
+        return Ok(None);
+    };
+    let Some(mut changed) = usage.changed else {
+        return Ok(None);
+    };
+    changed.files.truncate(crate::turn_changes::LISTED);
+    Ok(Some(serde_json::to_string(&nonlinear_wire::TurnUse {
+        place: usage.place,
+        requested: usage.requested,
+        agent: None,
+        project: None,
+        tokens: None,
+        instructions: 0,
+        project_text: 0,
+        earlier: 0,
+        files: 0,
+        file_text: 0,
+        changed: Some(changed),
+    })?))
 }
 
 /// Copies everything up to the message. Costs, readings and what a program calls its own
@@ -209,9 +242,9 @@ fn copy(tx: &Tx, chat: i64, said: i64, to: i64) -> Result<BTreeMap<i64, i64>, Co
     let c = tx.conn;
     let until = turn(c, chat, said)?;
     let mut statement = c.prepare(
-        "SELECT id, said_by, state, failed, model, answers, at, words, handoff FROM chat_said
+        "SELECT id, said_by, state, failed, model, answers, at, words, handoff, turn_use FROM chat_said
          WHERE chat_id=?1 AND ((said_by IN ('owner','model') AND state IN ('whole','stopped','failed')
-             AND (coalesce(answers,id), id) <= (?2, ?3))
+             AND id <= ?3 AND coalesce(answers,id) <= ?2)
            OR (said_by='note' AND id < ?3
              AND id IS NOT (SELECT json_extract(refresh,'$.note') FROM chats WHERE id=?1)))
          ORDER BY id",
@@ -221,7 +254,6 @@ fn copy(tx: &Tx, chat: i64, said: i64, to: i64) -> Result<BTreeMap<i64, i64>, Co
     while let Some(row) = rows.next()? {
         let was: i64 = row.get(0)?;
         let by: String = row.get(1)?;
-        let words: String = row.get(7)?;
         let answers = row
             .get::<_, Option<i64>>(5)?
             .and_then(|one| ids.get(&one).copied());
@@ -229,9 +261,14 @@ fn copy(tx: &Tx, chat: i64, said: i64, to: i64) -> Result<BTreeMap<i64, i64>, Co
             .get::<_, Option<String>>(8)?
             .map(|text| moved_handoff(&text, &ids))
             .transpose()?;
+        let words = match &handoff {
+            Some(all) => crate::handoff::handoff_words(all),
+            None => row.get(7)?,
+        };
+        let usage = files_only(row.get::<_, Option<String>>(9)?.as_deref())?;
         c.execute(
-            "INSERT INTO chat_said(chat_id, said_by, state, failed, model, answers, at, words, handoff)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO chat_said(chat_id, said_by, state, failed, model, answers, at, words, handoff, turn_use)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 to,
                 by,
@@ -241,11 +278,15 @@ fn copy(tx: &Tx, chat: i64, said: i64, to: i64) -> Result<BTreeMap<i64, i64>, Co
                 answers,
                 row.get::<_, i64>(6)?,
                 words,
-                handoff
+                handoff.as_ref().map(serde_json::to_string).transpose()?,
+                usage
             ],
         )?;
         let now = c.last_insert_rowid();
         ids.insert(was, now);
+        if usage.is_some() {
+            crate::turn_changes::copy_rest(c, was, now)?;
+        }
         c.execute(
             "INSERT INTO chat_files(said_id, name, sha, size)
              SELECT ?2, name, sha, size FROM chat_files WHERE said_id=?1 ORDER BY id",
@@ -265,7 +306,12 @@ impl Store {
         owner_only(ctx)?;
         let (_, in_copies, _) =
             crate::put_back::highest_known(self.dir(), &self.last_chat_in_copies, false);
-        self.write(ctx, "chat_branch", &(chat, said), |tx| {
+        let mut counting = self
+            .counting
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut pending = Vec::new();
+        let (result, news) = self.write_untold(ctx, "chat_branch", &(chat, said), |tx| {
             let c = tx.conn;
             let Kept { row, .. } = there(c, chat)?;
             if matches!(row.place, ChatPlace::Brought {}) {
@@ -319,8 +365,19 @@ impl Store {
             let was = serde_json::to_string(&Begun { chat, said, here })?;
             save_pref(c, tx.now, &from_key(to), &was)?;
             said_of(tx, "chat.branch", to)?;
+            for (source, original) in counting.iter() {
+                if let Some(copy) = ids.get(source) {
+                    pending.push((*copy, *original));
+                }
+            }
             Ok(to)
-        })
+        });
+        if result.is_ok() {
+            counting.extend(pending);
+        }
+        drop(counting);
+        self.news.tell(news);
+        result
     }
 
     /// The conversation at the program that a new chat can go on from by itself, and nothing if

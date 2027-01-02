@@ -48,6 +48,7 @@ import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { TurnFile } from '../wire/TurnFile.ts'
 import type { CodeFile } from '../wire/CodeFile.ts'
 import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
@@ -145,7 +146,6 @@ import type { WindowTabs } from '../wire/WindowTabs.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 import type { ToolInventory } from '../wire/ToolInventory.ts'
-import type { TurnFile } from '../wire/TurnFile.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -389,6 +389,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   branch: number
   turn_file: CodeFile
   turn_files: TurnFile[]
+  suggestion: null
   said_at: ChatFrom | null
   chapter: null
 }
@@ -572,6 +573,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   code_drafts: CodeDrafts
   code_draft: null
   code_find: CodeHits
+  code_runs: import('../wire/CodeRuns.ts').CodeRuns
+  code_run_text: import('../wire/CodeRunText.ts').CodeRunText
+  code_run_pane: null
+  code_run_stop: null
+  code_run_last: import('../wire/CodeRunLast.ts').CodeRunLast
+  code_run_send: number
   tools: ToolInventory
   same_tool: number[]
   set_chat_context: number[]
@@ -841,6 +848,7 @@ const windowKinds = {
     branch: 'changes',
     turn_file: 'looks',
     turn_files: 'looks',
+    suggestion: 'changes',
     said_at: 'looks',
     chapter: 'changes',
   },
@@ -1016,6 +1024,12 @@ const windowKinds = {
   code_drafts: 'looks',
   code_draft: 'once',
   code_find: 'looks',
+  code_runs: 'looks',
+  code_run_text: 'looks',
+  code_run_pane: 'once',
+  code_run_stop: 'once',
+  code_run_last: 'once',
+  code_run_send: 'changes',
   tools: 'looks',
   same_tool: 'changes',
   set_chat_context: 'changes',
@@ -1035,7 +1049,7 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
   'show_docs_item', 'pick_docs_folder', 'code_save', 'write_docs_text', 'bring_look',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane', 'code_run_pane',
 ])
 
 /** Those that copy a whole backup before they answer. */
@@ -1051,7 +1065,7 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | N
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text', 'bring_in', 'bring_find',
-  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
+  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find', 'code_runs', 'code_run_pane',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
   'worktrees', 'show_folder', 'where_it_would_start', 'work_folder',

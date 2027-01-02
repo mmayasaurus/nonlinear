@@ -18,6 +18,6 @@ by_command: boolean,
  */
 at_least: boolean, 
 /**
- * With a message only the first 300 come. `TurnFiles` answers the others.
+ * The first 300 files. The totals include all files we could count.
  */
-files: Array<TurnFile>, };
+files: Array<TurnFile>, about?: boolean, };

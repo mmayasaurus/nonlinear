@@ -84,8 +84,12 @@ pub(crate) fn read(app: &App, op: WindowOp) -> Result<Value, Refusal> {
 }
 
 /// Use exactly the comparison and visibility rules of the Changes page.
-pub(crate) fn uncommitted(app: &App, root: &Fenced) -> Result<Vec<String>, Refusal> {
-    let folder = Folder::at(app, root)?;
+pub(crate) fn uncommitted(
+    app: &App,
+    root: &Fenced,
+    budget: Option<&nonlinear_core::TurnBudget>,
+) -> Result<Vec<String>, Refusal> {
+    let folder = Folder::limited(app, root, budget)?;
     let (base, _) = folder.base(Against::LastCommit)?;
     let mut said = Said::default();
     let changes = folder.changes(&base, &[], &mut said)?;
@@ -119,6 +123,7 @@ struct Folder<'a> {
     git: Git<'a>,
     begun: Instant,
     until: Instant,
+    list: u64,
     /// How the repository writes the names of commits.
     format: String,
     index: PathBuf,
@@ -130,6 +135,14 @@ struct Folder<'a> {
 
 impl<'a> Folder<'a> {
     fn at(app: &'a App, root: &'a Fenced) -> Result<Self, Refusal> {
+        Self::limited(app, root, None)
+    }
+
+    fn limited(
+        app: &'a App,
+        root: &'a Fenced,
+        budget: Option<&nonlinear_core::TurnBudget>,
+    ) -> Result<Self, Refusal> {
         let how = &app.settings.watching;
         let begun = Instant::now();
         let mut at = Folder {
@@ -141,7 +154,11 @@ impl<'a> Folder<'a> {
                 worktree: root.path(),
             },
             begun,
-            until: begun + how.patience.min(LONGEST),
+            until: budget
+                .map_or(begun + LONGEST, |b| b.until)
+                .min(begun + how.patience.min(LONGEST)),
+            // Split what is left between the git questions, including the index refresh.
+            list: budget.map_or(LIST, |b| b.bytes / 8),
             format: String::new(),
             index: PathBuf::new(),
             head: None,
@@ -180,6 +197,9 @@ impl<'a> Folder<'a> {
         if parts.next().is_some() {
             return Err(unavailable());
         }
+        if budget.is_some() {
+            return Ok(at);
+        }
         let branch = at.git.read(&["symbolic-ref", "-q", "HEAD"], 4096, at.until);
         at.branch = branch
             .and_then(|name| String::from_utf8(name).ok())
@@ -189,13 +209,13 @@ impl<'a> Folder<'a> {
 
     fn ask(&self, args: &[&str]) -> Result<Vec<u8>, Refusal> {
         self.git
-            .read(args, LIST, self.until)
+            .read(args, self.list, self.until)
             .ok_or_else(|| self.no_answer())
     }
 
     fn names(&self, args: &[&str]) -> Result<Vec<u8>, Refusal> {
         self.git
-            .names(args, LIST, self.until)
+            .names(args, self.list, self.until)
             .ok_or_else(|| self.no_answer())
     }
 
@@ -338,7 +358,7 @@ impl<'a> Folder<'a> {
             .ok_or_else(|| self.no_answer())?;
         said.unstaged = self
             .git
-            .unstaged(scratch.path(), &self.index, of, LIST, self.until)
+            .unstaged(scratch.path(), &self.index, of, self.list, self.until)
             .ok_or_else(|| self.no_answer())?;
         let mut args = vec!["--others", "--"];
         args.extend(of);
@@ -615,16 +635,15 @@ pub(crate) fn of_turn(
     said: i64,
     path: &str,
 ) -> Result<CodeFile, Refusal> {
-    let turn = store.turn_changed(chat, said)?;
-    if !turn.files.iter().any(|file| file.path == path) {
-        return Err(missing());
-    }
+    let (old, new) = store
+        .turn_file_states(chat, said, path)?
+        .ok_or_else(missing)?;
     if hides(path, None) {
         return Ok(empty(CodeKind::Hidden));
     }
     let most = PICTURE.max(BYTES as u64) + 1;
-    let before = store.state_bytes(turn.before, path, most)?;
-    let now = store.state_bytes(turn.after, path, most)?;
+    let before = store.state_bytes(old, path, most)?;
+    let now = store.state_bytes(new, path, most)?;
     let secret = |side: &Option<Vec<u8>>| side.as_ref().is_some_and(|b| holds_passwords(path, b));
     if secret(&before) || secret(&now) {
         return Ok(empty(CodeKind::Hidden));
@@ -639,5 +658,8 @@ pub(crate) use notes::{find_all, lines_of};
 mod live;
 pub(crate) use live::follow;
 
+pub(crate) mod commands;
 pub(crate) mod find;
+mod leads;
+pub(crate) mod runs;
 pub(crate) mod save;

@@ -1362,9 +1362,11 @@ fn what_cant_be_counted_of_a_reply_is_said() {
     let counted = |before, after, names: &[String]| {
         let steps = nonlinear_core::TurnSteps {
             named: names.iter().cloned().collect(),
-            commands: Vec::new(),
+            ..Default::default()
         };
-        let all = f.store.turn_changes(&f.path, before, after, &steps);
+        let all =
+            f.store
+                .turn_changes(before, after, &steps, &mut Default::default(), |_, _, _| {});
         all.unwrap().unwrap()
     };
     let two = ["known".to_owned(), "lost".to_owned()];
@@ -1375,12 +1377,15 @@ fn what_cant_be_counted_of_a_reply_is_said() {
     assert_eq!(lines, [Some((1, 1)), None]);
     assert!(changed.at_least);
 
-    // Each of many is there, also those whose lines nobody counts any more.
+    // Counting also reaches past the names that travel with the reply.
     let many: Vec<_> = (0..301).map(|i| format!("many-{i:03}")).collect();
     for name in &many {
         f.write(name, "new");
     }
     let changed = counted(after, f.keep().state, &many);
-    assert_eq!((changed.count, changed.files.len()), (301, 301));
-    assert!(changed.at_least);
+    assert_eq!(
+        (changed.count, changed.files.len(), changed.added),
+        (301, 301, 301)
+    );
+    assert!(!changed.at_least);
 }

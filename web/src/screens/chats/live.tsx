@@ -672,6 +672,10 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const paneActive = usePaneActive()
   const { projects } = useBasics()
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
+  const onMoreFiles = useCallback(
+    (said: number, from: number) => store.call({ window: { chats: { turn_files: { chat, said, from } } } }),
+    [store, chat],
+  )
 
   const sidebar = useLiveChatSidebar(chat, paneActive && !children && (standing?.isActiveSurface ?? true), page?.chat.work !== undefined)
   const around = useLiveAround(chat, sidebar.runningCount ?? 0)
@@ -971,6 +975,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
         go.to(!onCopy ? addressOf('/chat/:chat', { chat: id }) : `${addressOf('/chats')}?chat=${String(id)}`)
       })
     } }),
+    onMoreFiles,
     onChapter: (said, was, name, then) => {
       chapterSend.send({ window: { chats: { chapter: { chat, said, was, name } } } }, () => {
         then()
@@ -980,13 +985,16 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
         } } })
       })
     },
-    onMoreFiles: (said, from) => store.call({ window: { chats: { turn_files: { chat, said, from } } } }),
     onMissing: (said) => {
-      const gone = { text: 'This message is no longer in this chat.', wrong: true }
+      const failed = { text: 'Couldn’t show this message.', wrong: true }
       store.call({ window: { chats: { said_at: { said } } } }).then((at) => {
-        if (store.whichData() !== data || at?.chat === chat) return
-        toast(at ? { text: 'This message is now in another chat.', action: { name: 'Open it there', onPress: () => { go.to(messageHref(at.chat, said)) } } } : gone)
-      }, (why: unknown) => { toast({ ...gone, note: why instanceof Error ? why.message : String(why) }) })
+        if (store.whichData() !== data) return
+        if (!at) toast({ text: 'This message is no longer in this chat.', wrong: true })
+        else if (at.chat === chat) toast({ ...failed, note: olderSend.refused ?? 'Reopen the chat and try again.' })
+        else toast({ text: 'This message is now in another chat.', action: { name: 'Open it there', onPress: () => { go.to(messageHref(at.chat, said)) } } })
+      }, (why: unknown) => {
+        if (store.whichData() === data) toast({ ...failed, note: why instanceof Error ? why.message : String(why) })
+      })
     },
     onMakePage: ({ name, text }) => {
       // A chat is the owner's alone, so the page begins that way too.
