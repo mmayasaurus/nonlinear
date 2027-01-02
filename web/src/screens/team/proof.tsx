@@ -136,7 +136,7 @@ function WhoChecksHere({ reviewers, team, projects, ofTeam, types, levelOf, off,
       </Section>
       {reviewers}
       <Section name={ELSE} setting="team-exceptions" bare
-        note={<>Nonlinear uses the first matching rule. It checks the work type in the project, then the project, then the work type in {team.name}, then {team.name}.</>}
+        note={<>Nonlinear uses the first matching rule. It checks the work type in the project, then the project, then the work type in <Words>{team.name}</Words>, then <Words>{team.name}</Words>.</>}
         end={<Button icon="plus" off={off} label="Add an exception" onPress={() => { setAdding(true) }}>Add…</Button>}>
         <ul ref={list} className="team-list" aria-label={ELSE}>
           {others.map((line) => (

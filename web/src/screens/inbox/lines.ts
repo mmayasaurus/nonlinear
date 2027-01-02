@@ -11,7 +11,7 @@ export type NewsLine = (InboxLine & { circle?: undefined }) | CircleLine
 /** What needs an answer or a check stands under "Waiting on you", and never here as well. The
     core gives none of those either. `other`: a later version of Nonlinear wrote it, and nobody
     here can say what it is about. */
-const mayNeedALook: readonly NewsLine['kind'][] = ['pull_comments', 'pull_failed', 'activity', 'in_view', 'automation', 'vote_ended', 'opinions_ended', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other', 'page_note']
+const mayNeedALook: readonly NewsLine['kind'][] = ['pull_comments', 'pull_failed', 'activity', 'in_view', 'automation', 'vote_ended', 'opinions_ended', 'update_drafted', 'triage', 'stuck', 'needs_somebody', 'sent_back', 'went_in_circles', 'named_you', 'woke', 'reaction', 'other', 'page_note', 'canvas_note']
 const wentWell: readonly NewsLine['kind'][] = ['finished', 'pull_merged']
 
 

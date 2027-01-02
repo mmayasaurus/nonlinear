@@ -270,6 +270,9 @@ impl Store {
             let mut count = 0;
             for (n, mut item) in was {
                 let old = &now[&n];
+                if !old.gone {
+                    super::waits::keep(old, &mut item);
+                }
                 let filled = super::screens::has_html(old) && !super::screens::has_html(&item);
                 let same = old.gone == item.gone && is_same_body(&old.body, &item.body);
                 if item.gone || filled || same {

@@ -170,6 +170,12 @@ fn every_kind_of_edit_goes_back_and_there_again() {
         },
         &[],
     );
+    let (_, note) = common::bin::annotated(&b, &first);
+    let add = || {
+        let piece = nonlinear_wire::CanvasPiece::Note(note);
+        b.store.add_to_issue(&owner_ctx(), &piece, &second, "", &[])
+    };
+    says(&|| drop(add().unwrap()), &[]);
     let relate = || b.store.relate(&owner_ctx(), &first, "blocks", &second);
     says(&|| drop(relate().unwrap()), &[]);
     let unrelate = || b.store.unrelate(&owner_ctx(), &first, "blocks", &second);
@@ -541,7 +547,7 @@ fn every_kind_of_edit_goes_back_and_there_again() {
 }
 
 /// Every kind of event that can be taken back, if somebody made it by hand.
-const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.merging repo.work repo.merge_approval repo.trust pull.link canvas.change canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
+const GO_BACK: &str = "issue.wait_pull issue.release_pull repo.folder team.merging repo.work repo.merge_approval repo.trust pull.link canvas.change canvas.filed canvas.link canvas.pick canvas.title account.rename brain.check_again_on brain.checked_by brain.text comment.body
     crew.account crew.family crew.portrait crew.rename crew.strengths crew.teams
     initiative.save cycle.dates issue.cycle team.cycles team.estimates team.reviewers issue.review
     automation.save issue.own issue.snooze_time owner.favorites owner.sidebar owner.tools owner.chat_context bell.set view.save own_field.save
@@ -566,7 +572,7 @@ const OF_THE_TRASH: &str = "canvas.trash canvas.put_back note.trash note.put_bac
 const NOT_OFFERED: &str = "issue.create";
 
 /// And every kind that can't, or only goes along with another one.
-const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.issue note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
+const STAY: &str = "review.told opinion.ask opinion.say opinion.told opinion.end opinion.writer opinion.summary owner.stop vote.ask vote.end vote.say vote.told claim.started note.pin canvas.new canvas.issue note.add note.answer note.give note.issue note.line note.place note.seen note.settle triage.told account.add account.remove ask.answer ask.new ask.over ask.reopen ask.report ask.told attachment.add
     bell.arrived cycle.end house_rule.told automation.run automation.skip automation.stop automation.tell automation.undo
     import.page import.batch link.add backup.not_copied backup.second_folder board.renumber brain.add check.fail
     check.pass check.wait claim.ask_handoff claim.end claim.override claim.rest run.limit claim.start claim.told clock.gap comment.add crew.add

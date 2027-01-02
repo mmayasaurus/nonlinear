@@ -778,6 +778,10 @@ impl Ready {
             Command::Canvas { what, id, at } => self.drawing(command, what.as_ref(), (*id, *at)),
             Command::Notes { canvas, issue, page, before, limit } => {
                 let of = match (canvas, issue, page) {
+                    (Some(canvas), Some(issue), _) => NotesOf::Filed {
+                        canvas: *canvas,
+                        issue: issue.clone(),
+                    },
                     (Some(canvas), _, _) => NotesOf::Canvas(*canvas),
                     (_, Some(issue), _) => NotesOf::Issue(issue.clone()),
                     (_, _, Some(page)) => NotesOf::PagePart {

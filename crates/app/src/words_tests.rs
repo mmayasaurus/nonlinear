@@ -71,6 +71,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "agent-a suggested changes to a page",
             "New comments on a pull request",
             "A pull request check failed",
+            "agent-a replied on a canvas",
         ]
     );
 }
