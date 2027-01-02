@@ -377,7 +377,7 @@ def TeamReviews():
         setting("For issues marked “Another agent”", rad(p, "Who may review", preferred, preferred, "Any other agent", "Only me", "No review"),
                 "If no different model is on shift, any other agent can review.", True),
     ])
-    ordered = reviewers.review_order(p, False).replace(">Default<", ">Antigravity<")
+    ordered = reviewers.review_order(p, False).replace(">Default<", ">Antigravity<").replace(', Default"', ', Antigravity"')
     body += section("Review before pull requests", [
         toggle("Require a review before opening a pull request", True, "Reviews use the reviewer’s plan or API key.", True),
         setting("Number of reviews", rad(p, "Number of reviews", "1", "1", "2", "3", "Custom…")),
