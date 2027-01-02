@@ -216,7 +216,7 @@ pub use home::Home;
 pub use imported::*;
 pub use keys::{key_hash, new_key, random_bytes, same_hash};
 pub use keys_in::{AddedLine, KeyHit, keys_in};
-pub use turn_changes::TurnSteps;
+pub use turn_changes::{TurnBudget, TurnSteps};
 pub const MODEL_NAME_LENGTH: usize = sizes::MODEL;
 pub use mac_models::{MacEngine, MacModel, MacModelChange, ModelAt, NewMacModel};
 // The shapes that `non` and the server exchange are in `wire`, so that `non` can

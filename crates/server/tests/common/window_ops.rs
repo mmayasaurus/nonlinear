@@ -499,10 +499,9 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             name: word.into(),
         }),
         WindowOp::Chats(ChatOp::Branch { chat: 1, said: 1 }),
-        WindowOp::Chats(ChatOp::TurnFiles {
-            chat: 1,
-            said: 1,
-            from: 0,
+        WindowOp::Chats(ChatOp::Suggestion {
+            id: "own-1".into(),
+            put: Some(("always".into(), word.into())),
         }),
         WindowOp::Chats(ChatOp::SaidAt { said: 1 }),
         WindowOp::Chats(ChatOp::TurnFile {

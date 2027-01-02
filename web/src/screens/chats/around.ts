@@ -3,6 +3,7 @@
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 
+export const SHOW_PERMISSIONS = 'chats.show-permissions'
 export const AROUND_PREF = 'chats.around'
 export const aroundOf = (chat: number) => `chats.around.${String(chat)}`
 export const NEVER_PREF = 'chats.hide'
@@ -42,7 +43,8 @@ function pieces<K extends string>(raw: JsonValue | undefined, all: readonly { id
 export function changedFiles({ said, more }: Pick<ChatPage, 'said' | 'more'>) {
   const all = said.flatMap(({ turn_use }) => turn_use?.changed ?? [])
   const count = new Set(all.flatMap(({ files }) => files.map(({ path }) => path))).size
-  return { count, atLeast: more || all.some((one) => one.count > one.files.length) }
+  const least = all.reduce((n, one) => Math.max(n, one.count), count)
+  return { count: least, atLeast: more || all.some((one) => one.count > one.files.length) }
 }
 
 /** A press on a suggestion that sends at once goes the way of every message, so nothing happens
@@ -59,9 +61,13 @@ export function suggestWords(words: string, { sends, guard, say, write }: {
 
 /** The saved order first. A piece that is newer than what was saved stands behind it, as it is at
     first, and one that this version doesn't know is left out. */
-export function readAround(raw: JsonValue): AroundSet {
+export function readAround(raw: JsonValue, showPermissions = true): AroundSet {
   const set = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
-  return { above: pieces(set['above'], above), below: pieces(set['below'], below) }
+  const lower = pieces(set['below'], below)
+  if (raw === null && !showPermissions) {
+    for (const one of lower) if (one.id === 'permissions') one.on = false
+  }
+  return { above: pieces(set['above'], above), below: lower }
 }
 
 export const keepAround = ({ above, below }: AroundSet): JsonValue => ({

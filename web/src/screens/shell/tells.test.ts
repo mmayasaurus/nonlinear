@@ -67,7 +67,7 @@ const inTheCore: Partial<Record<string, string>> = {
   change_hooks: 'note_hooks',
   'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again', 'chat refresh': 'refresh_action',
-  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat branch': 'chat_branch', 'chat chapter': 'chat_chapter', 'chat usual': 'set_tuning_usual',
+  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat branch': 'chat_branch', 'chat chapter': 'chat_chapter', 'chat suggestion': 'set_pref', 'chat usual': 'set_tuning_usual',
   'chat keep_conversations': 'keep_conversations', 'chat bring_in': 'bring_in', 'chat mac_llama': 'mac_llama',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
   edit_folder: 'write_docs_text',

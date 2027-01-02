@@ -145,7 +145,6 @@ import type { WindowTabs } from '../wire/WindowTabs.ts'
 import type { WindowOp } from '../wire/WindowOp.ts'
 import type { WorkStats } from '../wire/WorkStats.ts'
 import type { ToolInventory } from '../wire/ToolInventory.ts'
-import type { TurnFile } from '../wire/TurnFile.ts'
 
 /** The name of a call: the whole of a short one, or the one key of the others. */
 type Name<O> = O extends string ? O : O extends object ? keyof O : never
@@ -386,7 +385,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   leave_offer: number
   branch: number
   turn_file: CodeFile
-  turn_files: TurnFile[]
+  suggestion: null
   said_at: ChatFrom | null
   chapter: null
 }
@@ -836,7 +835,7 @@ const windowKinds = {
     leave_offer: 'changes',
     branch: 'changes',
     turn_file: 'looks',
-    turn_files: 'looks',
+    suggestion: 'changes',
     said_at: 'looks',
     chapter: 'changes',
   },

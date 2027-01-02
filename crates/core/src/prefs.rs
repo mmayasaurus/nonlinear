@@ -217,6 +217,37 @@ impl Store {
         })
     }
 
+    /// Apply just one addition or removal to the list as it stands in this transaction.
+    pub fn chat_suggestion(
+        &self,
+        ctx: &Ctx,
+        id: &str,
+        put: Option<&(String, String)>,
+    ) -> Result<(), CoreError> {
+        const KEY: &str = "chats.suggestions";
+        crate::chats::owner_only(ctx)?;
+        self.write(ctx, "set_pref", &(KEY, id, put), |tx| {
+            let mut list = pref(tx.conn, KEY)?.unwrap_or_else(|| json!([]));
+            let rows = list
+                .as_array_mut()
+                .ok_or_else(|| CoreError::Invalid("Couldn’t read your suggestions.".into()))?;
+            let at = rows.iter().position(|one| one["id"] == id);
+            match (at, put) {
+                (None, Some((when, words))) => {
+                    rows.push(json!({ "id": id, "when": when, "words": words }));
+                }
+                (Some(i), None) => {
+                    rows.remove(i);
+                }
+                _ => return Ok(()),
+            }
+            let text = list.to_string();
+            fits(KEY, &list, &text)?;
+            save_pref(tx.conn, tx.now, KEY, &text)?;
+            tx.event("pref.set", None, Value::Null, json!({ "pref": KEY }))
+        })
+    }
+
     /// One of the things that the owner chose, if they did.
     pub fn pref(&self, key: &str) -> Result<Option<Value>, CoreError> {
         self.read(|conn| pref(conn, key))

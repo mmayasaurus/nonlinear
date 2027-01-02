@@ -7,13 +7,14 @@ import { useNextLine } from '../../parts/lines.ts'
 import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
+import { Refused } from '../../parts/refused.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { toast } from '../../parts/toast.tsx'
-import { useDrafts, useNotNow, usePref, usePrefValue, useStore } from '../../store/hooks.tsx'
+import { useDrafts, useNotNow, usePref, usePrefValue, useSend, useStore } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { MoveGrip, useMoving } from '../table/moving.tsx'
 import {
-  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, type Piece,
+  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS, type Piece,
 } from './around.ts'
 import { AroundExample } from './around-field.tsx'
 import { names, ownSuggestions, whens, type When } from './suggestions.ts'
@@ -62,15 +63,15 @@ function Pieces<K extends string>({ label, all, set, off, onChange }: PiecesProp
 export function AroundSettings({ chat }: { chat?: number }) {
   const store = useStore()
   const off = useNotNow()
-  const all = readAround(usePrefValue(AROUND_PREF) ?? null)
+  const all = readAround(usePrefValue(AROUND_PREF) ?? null, usePrefValue(SHOW_PERMISSIONS) !== false)
   const here = usePrefValue(chat === undefined ? AROUND_PREF : aroundOf(chat)) ?? null
   const isOwn = chat === undefined || here !== null
   const set = isOwn && chat !== undefined ? readAround(here) : all
   const key = chat === undefined ? AROUND_PREF : aroundOf(chat)
   const save = (to: JsonValue) => { store.setPref(key, to) }
   return (
-    <section className="around-settings" data-setting="around">
-      <h3>{aroundLabel}</h3>
+    <section className="around-settings">
+      <h3 data-setting="around">{aroundLabel}</h3>
       {chat !== undefined && (
         <Picker label="In this chat" off={off} caret none="Default" value={isOwn ? 'own' : 'default'}
           choices={[{ id: 'default', name: 'Use chat defaults' }, { id: 'own', name: 'Customize this chat' }]}
@@ -104,12 +105,12 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
   const writing = useDrafts(ABOUT)
   const words = textOf(writing, TEXT)
   const list = useNextLine()
-  const keep = (all: typeof own) => { store.setPref(OWN_PREF, all.map((one) => ({ ...one }))) }
+  const adding = useSend()
   const nameOf = (id: string) => names[id] ?? own.find((one) => one.id === id)?.words
   const add = () => {
     if (words.trim() === '' || off !== undefined) return
-    keep([...own, { id: `own-${crypto.randomUUID()}`, when, words: words.trim() }])
-    writing.putAway(TEXT, words)
+    const suggestion = { id: `own-${crypto.randomUUID()}`, put: [when, words.trim()] as [string, string] }
+    adding.send({ window: { chats: { suggestion } } }, () => { writing.putAway(TEXT, words) })
   }
   return (
     <>
@@ -119,11 +120,11 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
           <li key={one.id} data-key={one.id} className="team-line around-line">
             <span><Words>{one.words}</Words><small>{whens.find(({ id }) => id === one.when)?.name}</small></span>
             <IconButton icon="close" size={26} label={`Remove “${one.words}”`} off={off} onPress={() => {
-              keep(own.filter(({ id }) => id !== one.id))
-              toast({ text: 'Removed the suggestion.', action: { name: 'Undo', icon: 'undo', onPress: () => {
-                const now = ownSuggestions(store.pref(OWN_PREF) ?? null)
-                if (!now.some(({ id }) => id === one.id)) keep([...now, one])
-              } } })
+              store.send({ window: { chats: { suggestion: { id: one.id, put: null } } } }, () => {
+                toast({ text: 'Removed the suggestion.', action: { name: 'Undo', icon: 'undo', onPress: () => {
+                  store.send({ window: { chats: { suggestion: { id: one.id, put: [one.when, one.words] } } } })
+                } } })
+              })
             }} />
           </li>
         ))}
@@ -132,10 +133,11 @@ function OwnSuggestions({ off }: { off: string | undefined }) {
         <Picker label="When" choices={whens} value={when} none="Choose" caret off={off} onChange={setWhen} />
         <Field label="Suggested message" value={words} onChange={(text) => { writing.write(TEXT, text) }}
           onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add() } }} />
-        <Button off={off ?? (words.trim() === '' ? 'Enter a suggested message first' : undefined)} onPress={add}>Add</Button>
+        <Button isPending={adding.isSaving} off={off ?? (words.trim() === '' ? 'Enter a suggested message first' : undefined)} onPress={add}>Add</Button>
       </div>
+      <Refused what="Suggestion not saved." isKept>{adding.refused}</Refused>
       <Switch label="Send suggested messages immediately" isSelected={atOnce} off={off} onChange={setAtOnce} />
-      <p>If you’ve started a message or attached a file, you can still edit it before sending. With this off, suggestions always go into your draft.</p>
+      <p>If you’ve started a message, quoted something or attached a file, you can still edit it before sending. With this off, suggestions always go into your draft.</p>
       {never.some((id) => nameOf(id) !== undefined) && <>
         <h4>Hidden in all chats</h4>
         <LongList label="Hidden in all chats" rows={never.filter((id) => nameOf(id) !== undefined)}>

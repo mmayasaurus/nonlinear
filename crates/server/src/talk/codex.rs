@@ -614,17 +614,19 @@ impl Talk for Chat {
                     link.leave(&id, to.said);
                     result
                 })();
-                if let Some(work) = work {
-                    work.after(&to, before, &active.stop);
-                }
-                if matches!(result, Err(TalkError::NoLength)) {
+                let end = if matches!(result, Err(TalkError::NoLength)) {
                     servers.refused_length(account, model);
                     if let Some(app) = to.app.upgrade() {
                         app.talks.look_again();
                     }
-                    to.send(Heard::Problem(NO_LENGTH.into()));
+                    Heard::Problem(NO_LENGTH.into())
                 } else {
-                    to.send(result.unwrap_or_else(ended));
+                    result.unwrap_or_else(ended)
+                };
+                if let Some(work) = work {
+                    work.after(&to, before, &active.stop, end);
+                } else {
+                    to.send(end);
                 }
             })
             .map_err(|_| TalkError::Failed)?;

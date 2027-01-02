@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { TurnFile } from '../../wire/TurnFile.ts'
 import { changedFiles, holds, moved, readAround, suggestWords } from './around.ts'
-import { isGoneFrom } from './words.ts'
+import { canLoadEarlier, isGoneFrom } from './words.ts'
 import { suggestionsFor } from './suggestions.ts'
 
 const page = (more: Partial<ChatPage>): ChatPage => ({
@@ -36,6 +36,9 @@ test('nothing moves while one types', () => {
 })
 
 test('a saved order keeps what came later and leaves out what nobody knows', () => {
+  const visible = (raw: Parameters<typeof readAround>[0]) => readAround(raw, false).below.find(({ id }) => id === 'permissions')?.on
+  expect(visible(null)).toBe(false)
+  expect(visible({ below: [['permissions', true]] })).toBe(true)
   const { above } = readAround({ above: [['running', false], ['from-later', true], ['running', true]] })
   expect(above).toEqual([{ id: 'running', on: false }, { id: 'suggestions', on: true }, { id: 'changed', on: false }])
   expect(moved(above, 'changed', 'running', 'before').map(({ id }) => id)).toEqual(['changed', 'running', 'suggestions'])
@@ -55,7 +58,7 @@ test('a count that isn’t whole says so', () => {
   const said = [reply(4, 2, [file('a'), file('b')]), reply(5, 1, [file('a')])]
   expect(changedFiles(page({ said }))).toEqual({ count: 2, atLeast: false })
   expect(changedFiles(page({ said, more: true })).atLeast).toBe(true)
-  expect(changedFiles(page({ said: [reply(4, 301, [file('a')])] })).atLeast).toBe(true)
+  expect(changedFiles(page({ said: [reply(4, 301, [file('a')])] }))).toEqual({ count: 301, atLeast: true })
 })
 
 test('a suggestion sends nothing while a message is on its way', () => {
@@ -68,9 +71,11 @@ test('a suggestion sends nothing while a message is on its way', () => {
   expect(write).not.toHaveBeenCalled()
 })
 
-test('a message is missing only once everything before it is loaded', () => {
+test('a link asks where a missing message is once older pages end or a load fails', () => {
   const said = [reply(4, 0, []), reply(6, 0, [])]
   expect(isGoneFrom(page({ said, more: true }), 3)).toBe(false)
+  expect(canLoadEarlier(page({ said, more: true }), 3)).toBe(true)
+  expect(canLoadEarlier(page({ said, more: true }), 3, 'Couldn’t load earlier messages.')).toBe(false)
   expect(isGoneFrom(page({ said }), 3)).toBe(true)
   expect(isGoneFrom(page({ said, more: true }), 5)).toBe(true)
   expect(isGoneFrom(page({ said }), 6)).toBe(false)

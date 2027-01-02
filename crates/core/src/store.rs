@@ -157,6 +157,8 @@ pub struct Store {
     pub(crate) read: crate::brief::Read,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
+    /// Replies and their copies while the file list is being counted. Taken before the writer.
+    pub(crate) counting: Mutex<std::collections::BTreeMap<i64, i64>>,
     /// A database with its own log can be put back by hand too. Ask the other
     /// copies once, when the first chat starts, without writing at startup.
     pub(crate) last_chat_in_copies: OnceLock<i64>,
@@ -410,6 +412,7 @@ impl Store {
             news: News::since(newest),
             read: crate::brief::Read::default(),
             chat_words: Mutex::default(),
+            counting: Mutex::default(),
             last_chat_in_copies,
             clearing_chats: Mutex::default(),
             chat_saving: Mutex::default(),

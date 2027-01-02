@@ -1042,8 +1042,7 @@ pub(crate) fn said_before(
                     .map(serde_json::from_str::<nonlinear_wire::TurnUse>)
                     .transpose()?;
                 if let Some(changed) = usage.as_mut().and_then(|all| all.changed.as_mut()) {
-                    let all = std::mem::take(&mut changed.files).into_iter();
-                    changed.files = all.take(crate::turn_changes::LISTED).collect();
+                    changed.files.truncate(crate::turn_changes::LISTED);
                 }
                 usage
             },

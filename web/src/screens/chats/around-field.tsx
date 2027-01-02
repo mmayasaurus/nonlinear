@@ -47,8 +47,9 @@ interface AboveProps {
 /** Above the line to write in: one line for what fits now, and one for what goes on. */
 export function Above({ around, suggestions, isTyping, page, off, onSuggest, onRunning, onChanged }: AboveProps) {
   const runs = useHeld(String(around.running > 0), isTyping, around.running > 0)
-  const changed = changedFiles(page)
-  const last = page.said.findLast((one) => one.turn_use?.changed)
+  const files = changedFiles(page)
+  const latest = page.said.findLast((one) => one.turn_use?.changed)?.id
+  const { changed, last } = useHeld(`${String(latest)} ${String(files.count)} ${String(files.atLeast)}`, isTyping, { changed: files, last: latest })
   const shown = suggestions.filter(({ id }) => !around.hidden.includes(id))
   const its: Record<AboveId, ReactNode> = {
     suggestions: shown.length > 0 && (
@@ -71,8 +72,8 @@ export function Above({ around, suggestions, isTyping, page, off, onSuggest, onR
         {around.running === 0 ? 'Commands finished' : around.running === 1 ? '1 command running' : `${inNumbers(around.running)} commands running`}
       </Button>
     ),
-    changed: last && changed.count > 0 && (
-      <Button key="changed" again look="quiet" size="snug" icon="file" onPress={() => { onChanged(last.id) }}>
+    changed: last !== undefined && changed.count > 0 && (
+      <Button key="changed" again look="quiet" size="snug" icon="file" onPress={() => { onChanged(last) }}>
         {`${changed.atLeast ? 'At least ' : ''}${changed.count === 1 ? '1 file' : `${inNumbers(changed.count)} files`} changed in this chat`}
       </Button>
     ),

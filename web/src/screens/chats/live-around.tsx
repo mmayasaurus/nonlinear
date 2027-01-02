@@ -3,7 +3,7 @@ import { usePref, usePrefValue } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { addressOf } from '../shell/screen.ts'
-import { AROUND_PREF, aroundOf, AT_ONCE_PREF, hiddenIn, NEVER_PREF, OWN_PREF, readAround } from './around.ts'
+import { AROUND_PREF, aroundOf, AT_ONCE_PREF, hiddenIn, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS } from './around.ts'
 import { AroundSettings } from './around-settings.tsx'
 import type { Around } from './around-field.tsx'
 import { ownSuggestions } from './suggestions.ts'
@@ -19,7 +19,8 @@ export function useLiveAround(chat: number, running: number): Around {
   const [never, setNever] = usePref<string[]>(NEVER_PREF, [], isList)
   const [hidden, setHidden] = usePref<string[]>(hiddenIn(chat), [], isList)
   const [sendsAtOnce] = usePref(AT_ONCE_PREF, false)
-  const set = useMemo(() => readAround(here ?? all), [here, all])
+  const show = usePrefValue(SHOW_PERMISSIONS) !== false
+  const set = useMemo(() => readAround(here ?? all, show), [here, all, show])
   const mine = useMemo(() => ownSuggestions(own), [own])
   return {
     set,

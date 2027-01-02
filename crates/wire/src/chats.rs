@@ -152,7 +152,7 @@ pub enum ChatWait {
     Problem(String),
 }
 
-/// A source is always a message in this chat, never a model-supplied link.
+/// A message in this chat, or zero if its source was not copied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
@@ -638,11 +638,10 @@ pub enum ChatOp {
         said: i64,
         path: String,
     },
-    /// More files of a reply that changed many, after the first `from`. Answers 300 at most.
-    TurnFiles {
-        chat: i64,
-        said: i64,
-        from: u32,
+    /// Add one suggestion, or remove just that one without replacing another window's list.
+    Suggestion {
+        id: String,
+        put: Option<(String, String)>,
     },
     /// The chat that has this message now, as a `ChatFrom`. Nothing if it is gone or in the trash.
     SaidAt {
@@ -824,8 +823,12 @@ pub struct TurnChanged {
     /// The lines of some files couldn't be counted, so there are more than `added` and `removed`.
     #[serde(default)]
     pub at_least: bool,
-    /// With a message only the first 300 come. `TurnFiles` answers the others.
+    /// The first 300 files. The totals include all files we could count.
     pub files: Vec<TurnFile>,
+    // At least one comparison ran out of time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub about: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -834,6 +837,9 @@ pub struct TurnFile {
     pub path: String,
     pub how: crate::CodeHow,
     /// How many lines came and went. Nothing for a file that isn't text, is very large, may hold
-    /// passwords or couldn't be read, and after the first 300.
+    /// passwords or couldn't be read in time.
     pub lines: Option<(u32, u32)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub about: Option<bool>,
 }

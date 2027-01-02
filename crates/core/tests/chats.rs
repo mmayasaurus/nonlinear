@@ -4291,6 +4291,23 @@ fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
 }
 
 #[test]
+fn two_windows_change_different_suggestions() {
+    let b = Bench::quick();
+    let put = |id: &str| {
+        b.store
+            .chat_suggestion(&owner_ctx(), id, Some(&("always".into(), id.into())))
+            .unwrap();
+    };
+    put("one");
+    put("two");
+    b.store.chat_suggestion(&owner_ctx(), "one", None).unwrap();
+    assert_eq!(
+        b.store.pref("chats.suggestions").unwrap(),
+        Some(json!([{"id":"two","when":"always","words":"two"}]))
+    );
+}
+
+#[test]
 fn a_new_chat_from_here_has_nothing_that_came_after() {
     let b = Bench::quick();
     let chat = new_chat(&b);
@@ -4362,6 +4379,15 @@ fn a_new_chat_from_here_has_nothing_that_came_after() {
     // Nobody else's, and for good with the trash.
     trash(&b, TrashKind::Chat, new);
     assert_eq!(page(&b.store, chat).branches.len(), 1);
+
+    // Once the queued question has been sent, the earlier turn's later answer still
+    // wasn't there when the question was written.
+    let three = take(&b, third);
+    let queued = b.store.chat_branch(&owner_ctx(), chat, third).unwrap();
+    let copied = said(&b.store, queued);
+    assert_eq!(copied.len(), 4);
+    assert_eq!(copied.last().unwrap().1, "Third question");
+    assert!(b.store.chat_said(three, SaidState::Stopped).unwrap());
 }
 
 #[test]

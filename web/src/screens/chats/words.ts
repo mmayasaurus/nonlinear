@@ -387,8 +387,14 @@ export function workMode(mode: string) {
   return mode.endsWith('.') ? mode : `${mode}…`
 }
 
-/** Whether a message isn't in this chat, once everything that could hold it is loaded. */
-export function isGoneFrom({ said, more }: Pick<ChatPage, 'said' | 'more'>, id: number) {
+/** A link can ask for an older page only while there is a first message to ask from. */
+export function canLoadEarlier({ said, more }: Pick<ChatPage, 'said' | 'more'>, id: number, refused?: string) {
   const first = said[0]?.id
-  return !said.some((one) => one.id === id) && !(more && (first === undefined || first > id))
+  return more && first !== undefined && first > id && refused === undefined
+}
+
+/** An unread page doesn't mean a draft's message moved. */
+export function isGoneFrom(page: Pick<ChatPage, 'said' | 'more'>, id: number) {
+  if (page.more && !page.said.length) return false
+  return !canLoadEarlier(page, id) && !page.said.some((one) => one.id === id)
 }

@@ -307,7 +307,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Rename { .. } => ("rename chat", Sets),
             ChatOp::Branch { .. } => ("new chat from a message", Sets),
             ChatOp::TurnFile { .. } => ("file changed by a reply", Shows),
-            ChatOp::TurnFiles { .. } => ("files changed by a reply", Shows),
+            ChatOp::Suggestion { .. } => ("change a chat suggestion", Sets),
             ChatOp::SaidAt { .. } => ("where a message is", Shows),
             ChatOp::Chapter { .. } => ("chapter of a chat", Sets),
             ChatOp::Model { .. } => ("choose model", Sets),

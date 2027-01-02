@@ -260,7 +260,7 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         "resumed"
     );
     // From the last answer the program goes on in a copy of its own, and is told nothing twice.
-    let branch = async |said: &Value| {
+    let branch = async |chat: i64, said: &Value| {
         let to = chats(json!({"branch":{"chat":chat,"said":said}}));
         let new = s.call(&page, to).await.ok().as_i64().unwrap();
         s.call(&page, say(new, "another way")).await.ok();
@@ -268,20 +268,32 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         new
     };
     let old = page_of(&s, &page, chat).await;
-    let new = branch(&old["said"][4]["id"]).await;
+    let new = branch(chat, &old["said"][4]["id"]).await;
     let forked = page_of(&s, &page, new).await;
-    let last = forked["said"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!(last["words"], "forked", "{forked}");
-    assert_eq!(last["turn_use"]["earlier"], 0, "{forked}");
+    let last_of_fork = forked["said"].as_array().unwrap().last().unwrap();
+    assert_eq!(last_of_fork["words"], "forked", "{forked}");
+    assert_eq!(last_of_fork["turn_use"]["earlier"], 0, "{forked}");
     let theirs = |chat| s.store.chat_to_run(chat).unwrap().their_id.unwrap();
     assert_ne!(theirs(new), theirs(chat));
     // From an earlier one it begins anew, with our words up to there.
-    let early = branch(&old["said"][1]["id"]).await;
+    let early = branch(chat, &old["said"][1]["id"]).await;
     let begun = page_of(&s, &page, early).await;
     let last = begun["said"].as_array().unwrap().last().unwrap();
     assert_eq!(last["words"], "hello", "{begun}");
     assert!(last["turn_use"]["earlier"].as_i64().unwrap() > 0, "{begun}");
     assert_eq!(page_of(&s, &page, chat).await["said"], old["said"]);
+    // The original advances while the program is opening the fork.
+    fs::write(home.path().join("wait-fork"), "").unwrap();
+    let (other, ()) = tokio::join!(branch(new, &last_of_fork["id"]), async {
+        until(|| home.path().join("forking").exists()).await;
+        s.store.chat_say(&owner_ctx(), new, "later", &[]).unwrap();
+        fs::write(home.path().join("continue-fork"), "").unwrap();
+    });
+    let saved = page_of(&s, &page, other).await;
+    let last = saved["said"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["words"], "hello", "{saved}");
+    assert!(last["turn_use"]["earlier"].as_i64().unwrap() > 0, "{saved}");
+
     let accounts = || s.call(&page, json!({"window":"accounts"}));
     let models = || s.call(&page, chats(json!("models")));
     accounts().await.ok();
@@ -529,7 +541,18 @@ async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile
     .await
     .ok();
     ended(&s, chat).await;
-    let after = page_of(&s, &page, chat).await;
+    // Counting and the git comparison finish independently of the reply.
+    let after = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let after = page_of(&s, &page, chat).await;
+            if !after["chat"]["work"]["facts"].is_null() {
+                break after;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     let said = after["said"].as_array().unwrap();
     let reply = said.iter().find(|one| one["by"] == "model").unwrap();
     let changed = &reply["turn_use"]["changed"];
@@ -539,6 +562,19 @@ async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile
         json!([{"path":"worked","how":"new","lines":[1,0]}])
     );
     assert!(folder.join("theirs").exists());
+    let branch = s
+        .store
+        .chat_branch(&owner_ctx(), chat, reply["id"].as_i64().unwrap())
+        .unwrap();
+    let copied = page_of(&s, &page, branch).await;
+    let copy = copied["said"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|one| one["by"] == "model")
+        .unwrap();
+    assert_eq!(&copy["turn_use"]["changed"], changed);
+    assert!(copy["turn_use"]["tokens"].is_null());
     // A command ran that is no test, and the file that it wrote is no code.
     assert_eq!(after["chat"]["work"]["facts"]["untested"], false, "{after}");
     let file =
@@ -565,6 +601,17 @@ async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile
     .await
     .ok();
     ended(&s, chat).await;
+    until(|| {
+        s.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .iter()
+            .rfind(|one| one.by == nonlinear_wire::SaidBy::Model)
+            .and_then(|one| one.turn_use.as_ref()?.changed.as_ref())
+            .is_some()
+    })
+    .await;
     let after = page_of(&s, &page, chat).await;
     let mut said = after["said"].as_array().unwrap().iter();
     let reply = said.rfind(|one| one["by"] == "model").unwrap();

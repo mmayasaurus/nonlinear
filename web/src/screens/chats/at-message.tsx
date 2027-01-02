@@ -12,7 +12,6 @@ import { Refused } from '../../parts/refused.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import type { ChatFrom } from '../../wire/ChatFrom.ts'
 import type { ChatSaid } from '../../wire/ChatSaid.ts'
-import type { TurnFile } from '../../wire/TurnFile.ts'
 import { copyLater } from '../copying.ts'
 import { useAskOpinions } from '../opinions/asking.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -28,8 +27,6 @@ export interface MessageActs {
   noChapter: (one: ChatSaid) => void
   issue: (one: ChatSaid) => void
   page: (one: ChatSaid) => void
-  /** The next files that a reply changed, after the first `from`. */
-  files: (one: ChatSaid, from: number) => Promise<TurnFile[]>
 }
 
 export function useStableActs(now: MessageActs): MessageActs {
@@ -43,7 +40,6 @@ export function useStableActs(now: MessageActs): MessageActs {
     noChapter: (one) => { latest.current.noChapter(one) },
     issue: (one) => { latest.current.issue(one) },
     page: (one) => { latest.current.page(one) },
-    files: (one, from) => latest.current.files(one, from),
   }), [])
 }
 
