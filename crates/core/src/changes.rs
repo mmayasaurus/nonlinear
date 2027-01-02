@@ -261,7 +261,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         ),
         // The owner's own line there.
         "crew.talk" | "claim.rest" | "run.limit" => (&[Part::Crew, Part::Rooms], Others::None),
-        "owner.name" | "owner.pause" => (&[Part::Crew], Others::None),
+        "owner.name" | "owner.pause" | "owner.stop" => (&[Part::Crew], Others::None),
         "owner.waits_for_me" => (&[Part::Asks], Others::None),
         "brain.add" | "brain.check_again_on" | "brain.checked_by" | "brain.text" => {
             (&[Part::Brain], Others::None)
@@ -287,7 +287,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "page.check"
         | "page.wrong"
         | "page.settle" => (&[Part::Pages], Others::None),
-        "page.change" | "page.move" => (&[Part::Pages, Part::Inbox], Others::None),
+        "page.change"
+        | "page.move"
+        | "page.suggest"
+        | "page.suggest_why"
+        | "page.suggest_answer" => (&[Part::Pages, Part::Inbox], Others::None),
         "page.trash" | "page.put_back" => (&[Part::Pages, Part::Trash, Part::Inbox], Others::None),
         "docs_folder.trash" | "docs_folder.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
@@ -334,6 +338,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
                 Part::Names,
                 Part::Prefs,
                 Part::Chats,
+                // Somebody retired decides on no suggestions for a page any more.
+                Part::Pages,
             ],
             Others::None,
         ),
@@ -366,7 +372,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "canvas.new" | "canvas.issue" | "canvas.link" | "canvas.pick" | "canvas.title" => {
             (&[Part::Canvases], Others::None)
         }
-        "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox], Others::None),
+        // A reply can be to a suggestion, which shows with its page.
+        "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox, Part::Pages], Others::None),
         "note.issue" | "note.pin" | "note.place" | "note.settle" | "note.seen" => {
             (&[Part::Notes], Others::None)
         }

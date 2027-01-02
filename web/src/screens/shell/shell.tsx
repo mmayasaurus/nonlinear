@@ -1,4 +1,5 @@
 import { OpinionWindows } from '../opinions/ask.tsx'
+import { StoppedLink, useStop, useStopped } from '../crew/live-stop.tsx'
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { createPortal, flushSync } from 'react-dom'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -903,15 +904,23 @@ function useOnShift(offered: readonly Built[], team: string | undefined) {
   const { answer: crew } = useAnswer(CREW, byWork)
   const crewLine = offered.find(({ address }) => address === '/crew/:page?')
   const crewHref = crewLine && entryOf(crewLine, team)
-  return useMemo(() => (crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []), [crew, crewHref])
+  const stop = useStop()
+  return useMemo(() => {
+    const agents = crew && crewHref !== undefined ? onShiftFrom(crew, crewHref) : []
+    if (!stop) return agents
+    // Who hasn't heard it yet still works, and says so.
+    const heard = new Set(stop.asked.filter(({ heard_at }) => heard_at !== null).map((one) => one.crew))
+    return agents.map((agent) => (heard.has(agent.id) ? { ...agent, state: 'Told to stop', color: 'mut' as const, loud: false } : agent))
+  }, [crew, crewHref, stop])
 }
 
 function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: Pick<LiveSettingsSideProps, 'offered' | 'team' | 'shiftFold'> & { compact: boolean; isSmall: boolean; returnTo: () => HTMLElement | null }) {
   const agents = useOnShift(offered, team)
-  if (compact) return <OnShiftLine agents={agents} />
+  const stopped = useStopped()
+  if (compact) return <>{stopped && <StoppedLink returnTo={returnTo} />}<OnShiftLine agents={agents} /></>
   return (
-    <section className={agents.length ? 'side-group' : undefined} hidden={agents.length === 0}>
-      <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} />
+    <section className={agents.length || stopped ? 'side-group' : undefined} hidden={agents.length === 0 && !stopped}>
+      <ShiftGroup agents={agents} fold={shiftFold} isRow={isSmall} returnTo={returnTo} stopped={stopped} />
     </section>
   )
 }
@@ -919,6 +928,7 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 /** Connects SettingsSide to the store's live crew and "Waiting on you" count while in settings. */
 function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
+  const stopped = useStopped()
   const groups = useMemo(() => buildSettingsGroups(offered), [offered])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
@@ -929,7 +939,7 @@ function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose,
       onBack={onBack}
       onChoose={onChoose}
       waiting={waitingHref !== undefined ? { href: waitingHref, useCount: waitingLine?.useCount } : undefined}
-      onShift={{ agents, fold: shiftFold }}
+      onShift={{ agents, fold: shiftFold, stopped }}
       width={width}
       isUsual={isUsual}
       onWidth={onWidth}

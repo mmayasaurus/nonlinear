@@ -117,11 +117,13 @@ fn filled(words: &[String]) -> Vec<OsString> {
                     | "--live-list"
                     | "--live-offset"
                     | "--version"
+                    | "--revision"
                     | "--page"
                     | "--before"
                     | "--change"
                     | "note"
                     | "answered"
+                    | "suggestion"
             )
         )
     };

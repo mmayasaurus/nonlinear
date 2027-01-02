@@ -36,8 +36,8 @@ Find and work on issues:
   projects     List your teams' projects or show one with milestones and updates
   update       Draft a project update. Only the owner can publish it
   pages        Find pages by title or text
-  page         Read, write, extend, create or check a page, attach files or list versions
-               Continue the second list: non page TITLE --live --live-list 2 --live-offset 50
+  page         Read, write, create or check a page. More of a list: non page TITLE --live --live-list 2 --live-offset 50
+  suggestion   Read, decide or withdraw a page suggestion
   folders      List the folders in Docs that you can read
   folder       List or read what is in a folder of Docs
   edit-folder  Edit an existing file in a Docs folder

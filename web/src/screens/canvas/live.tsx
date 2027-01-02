@@ -278,7 +278,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       onFindPlace={(words, open) => { setTyped(open ? words : undefined) }}
       onTakeOff={takeOff}
       onPin={(note, from, spot) => say({ owner: { place_note: { note, at: { canvas: id, from, spot } } } })}
-      onNote={(note, saved) => say({ add_note: note }, saved)}
+      onNote={(note, saved) => store.whichData() === data ? say({ add_note: note }, saved)
+        : Promise.reject(new Error('A backup was restored. Reopen the canvas and try again.'))}
       onAnswer={(note, text) => say({ answer_note: { note, text, did: false, change_ref: null } })}
       onSettle={(note, settled) => say({ owner: { settle_note: { note, settled } } })}
       onTrashNote={(note) => {

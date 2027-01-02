@@ -45,6 +45,9 @@ impl Store {
                 "Only agents can request work. List open issues instead.".into(),
             ));
         };
+        if self.work_stopped() {
+            return Err(crate::stop_all::held());
+        }
         let area = area_key(area)?;
         self.read(|conn| {
             // As a claim asks it, so that the two can't disagree.

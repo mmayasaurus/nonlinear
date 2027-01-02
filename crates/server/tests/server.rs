@@ -934,6 +934,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        stop: None,
         screens: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
@@ -1463,6 +1464,23 @@ fn agent_ops() -> Vec<(Op, bool)> {
             false,
         ),
         (
+            Op::Suggestions {
+                of: nonlinear_wire::SuggestionsOf::Page(1),
+                past: 1,
+            },
+            true,
+        ),
+        (
+            Op::AnswerSuggestions(nonlinear_wire::AnswerSuggestions {
+                ids: vec![1],
+                answer: nonlinear_wire::SuggestionAnswer::Withdraw,
+                why: None,
+                version: None,
+                revisions: vec![],
+            }),
+            false,
+        ),
+        (
             Op::CheckPage {
                 page: 2,
                 until: None,
@@ -1717,7 +1735,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Attach { .. }
             | Op::AttachToPage { .. }
             | Op::AttachText { .. }
-            | Op::CanvasPicture(_) => 404,
+            | Op::CanvasPicture(_)
+            | Op::AnswerSuggestions(_) => 404,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
@@ -1767,7 +1786,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             Op::Attach { .. }
             | Op::AttachToPage { .. }
             | Op::AttachText { .. }
-            | Op::CanvasPicture(_) => 404,
+            | Op::CanvasPicture(_)
+            | Op::AnswerSuggestions(_) => 404,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,
@@ -4075,6 +4095,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
+            WindowOp::ResumeAll { .. } => 400,
             _ => 200,
         };
         let op = json!({ "window": op });
@@ -4134,6 +4155,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
         | WindowOp::CanvasWasSent { .. }
+        | WindowOp::StopAll { .. }
+        | WindowOp::ResumeAll { .. }
         | WindowOp::SetChatContext { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
@@ -4219,6 +4242,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::History { .. }
         | WindowOp::CrewTalk
         | WindowOp::Pauses
+        | WindowOp::WorkStop
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
         | WindowOp::HasEvent(_)

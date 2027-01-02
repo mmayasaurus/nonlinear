@@ -321,6 +321,10 @@ impl Store {
             }),
             Report::Working => self.is_there(&ctx, crew, at, Sign::Hook),
             Report::Running => self.is_there(&ctx, crew, at, Sign::Running),
+            Report::Stopping if self.work_stopped() => Ok(Reported {
+                known: false,
+                issues: Vec::new(),
+            }),
             Report::Stopping => self.stopping(&ctx, crew, at),
             Report::Cleared => self.cleared(&ctx, crew, at),
             Report::Ended => self.ended(&ctx, crew, at),
@@ -384,7 +388,7 @@ impl Store {
             take_over: false,
         };
         let session = self.write(ctx, "run_started", &(&on, &at.program_run, start), |tx| {
-            if another_agent(tx.conn, crew, at)? {
+            if tx.work_stopped() || another_agent(tx.conn, crew, at)? {
                 return Ok(None);
             }
             let sessions = live_sessions(tx.conn, crew)?;
@@ -566,6 +570,9 @@ impl Store {
         }
         self.write(ctx, "ask_for_handoffs", &(&at.run, &at.program_run), |tx| {
             // Looked up again: it may have let go of one just now.
+            if tx.work_stopped() {
+                return Ok(Reported::default());
+            }
             let claims = to_ask(tx.conn, tx.now)?;
             let known = match claims.is_empty() {
                 true => at_work(tx.conn, crew, at, (tx.now, tx.limits))?.is_some(),
@@ -802,7 +809,7 @@ fn is_over(tx: &Tx, session: &Session, at: &Spot) -> Result<(), CoreError> {
 }
 
 /// All the shifts of this exact run and program, including those named only by a command.
-fn agents_in_run(
+pub(crate) fn agents_in_run(
     conn: &Connection,
     run: &str,
     program_run: Option<&str>,
@@ -934,6 +941,9 @@ fn heard(tx: &Tx, crew: i64, at: &Spot) -> Result<Option<Session>, CoreError> {
     let Some((session, shows)) = at_work(tx.conn, crew, at, (tx.now, tx.limits))? else {
         return Ok(None);
     };
+    if tx.work_stopped() && !matches!(shows, Shows::Known) {
+        return Ok(None);
+    }
     match shows {
         Shows::Known => {}
         Shows::Program => {

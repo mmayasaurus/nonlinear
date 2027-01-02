@@ -172,6 +172,7 @@ const calls: Record<string, (id: string) => string> = {
   edit_folder: () => 'A file edit in a shared folder',
   new_page: () => 'A new page',
   write_page: () => 'A page edit',
+  answer_suggestions: () => 'An answer to a suggestion',
   code_draft: (id) => `A code draft for ${id}`,
   check_page: () => 'A page check',
   page_wrong: () => 'A note about a page',

@@ -26,6 +26,8 @@ use crate::talk::{Heard, ReplyTo, Said, Talk, TalkError, forms, own_calls};
 
 #[path = "runner.rs"]
 pub(crate) mod runner;
+#[path = "stop_all.rs"]
+mod stop_all;
 
 const ROOM: &str = "All other chats are busy. Nonlinear will send this message when one finishes.";
 pub(crate) const FAILED: &str = "The program couldn't finish its reply. You can retry with this model or switch to another one.";
@@ -39,6 +41,7 @@ pub(crate) const WAIT_FOR_PROGRAM: Duration =
 #[derive(Default)]
 pub(crate) struct Talks {
     book: Mutex<Book>,
+    presses: Mutex<()>,
     ended: Condvar,
     looking: Mutex<()>,
     launching: RwLock<()>,
@@ -139,6 +142,7 @@ impl Talks {
         let needed = || {
             let book = self.book();
             !book.paused
+                && !app.store.work_stopped()
                 && !app.asked.is_over()
                 && match chat {
                     Some((run, _)) => {
@@ -578,7 +582,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             let new = choice(model, settings.as_ref())?;
             let chat = store.chat_new_from_list(ctx, model, new.as_ref(), tuning.as_ref())?;
             let mut book = talks.book();
-            if !repeat && !book.paused {
+            if !repeat && !book.paused && !store.work_stopped() {
                 if let Some(new) = new {
                     book.remember(chat, new.place);
                 }
@@ -606,6 +610,9 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             )?;
             if !repeat {
                 let mut book = talks.book();
+                if store.work_stopped() {
+                    return Ok(json!(sent));
+                }
                 for &id in sent.waiting.iter().chain([&sent.said]) {
                     book.enqueue(chat, Request::Message(id));
                 }
@@ -615,22 +622,13 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::GoOn { chat } | ChatOp::AskAgain { chat } => {
             let (chosen, waiting) = store.chat_resume(ctx, chat)?;
             if !repeat {
-                let mut book = talks.book();
-                if !waiting.is_empty() {
-                    for id in waiting {
-                        book.enqueue(chat, Request::Message(id));
-                    }
-                } else if let Some(answer) = chosen {
-                    book.enqueue(
-                        chat,
-                        Request::Again {
-                            answer,
-                            go_on: matches!(op, ChatOp::GoOn { .. }),
-                        },
-                    );
-                } else if matches!(book.state(chat), ChatState::Waits(_)) {
-                    book.enqueue(chat, Request::Begin);
-                }
+                queue_resume(
+                    app,
+                    chat,
+                    chosen,
+                    waiting,
+                    matches!(op, ChatOp::GoOn { .. }),
+                )?;
             }
             json!(chosen)
         }
@@ -841,6 +839,7 @@ impl Book {
 
     fn current(&self, app: &App, chat: i64) -> bool {
         !self.paused
+            && !app.store.work_stopped()
             && !app.asked.is_over()
             && self
                 .starting
@@ -868,7 +867,7 @@ impl Book {
         only: Option<i64>,
         at_once: usize,
     ) -> Option<(i64, Request, Vec<Running>)> {
-        if self.paused || app.asked.is_over() {
+        if self.paused || app.store.work_stopped() || app.asked.is_over() {
             return None;
         }
         for at in 0..self.waiting.len() {
@@ -1091,6 +1090,15 @@ fn finish(app: &App, chat: i64, end: SaidState) -> Result<(), CoreError> {
         book.last.insert(chat, (answer.id, answer.piece + 1));
         app.talks.news.send_replace(());
     }
+    if app.store.work_stopped() {
+        app.own.runs.stop_except(|model| {
+            app.own
+                .chats_with(model)
+                .iter()
+                .any(|id| book.answers.contains_key(id))
+        });
+        app.live.name(Part::Crew);
+    }
     if let Some(run) = book.running.get_mut(&chat) {
         run.quiet_since = app.store.elapsed().1;
     }
@@ -1119,6 +1127,7 @@ fn cancel(book: &mut Book, chat: i64) {
 
 enum Stop {
     Turn,
+    All(Instant),
     End,
     // Keep the queue in case the owner calls off going back.
     Pause,
@@ -1131,7 +1140,7 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
         if !matches!(how, Stop::Pause) {
             cancel(&mut book, chat);
         }
-        let interrupt = matches!(how, Stop::Turn)
+        let interrupt = matches!(how, Stop::Turn | Stop::All(_))
             && book.answers.get_mut(&chat).is_some_and(|answer| {
                 if answer.ending.is_some() {
                     return false;
@@ -1145,14 +1154,17 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
     if let Some(mut run) = run {
         let _place = Place::Stopping(&app.talks, chat);
         // Leave time to end a silent program and save within the same second.
-        let until = Instant::now() + crate::programs::LAST_WORDS - Duration::from_millis(100);
+        let until = match how {
+            Stop::All(deadline) => deadline,
+            _ => Instant::now() + crate::programs::LAST_WORDS - Duration::from_millis(100),
+        };
         let keep = interrupt
             && run.program.stop_turn().is_ok()
             && receive.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(true)
             && !run.retire
             && !app.asked.is_over();
         let mut book = app.talks.book();
-        if keep && !book.paused {
+        if keep && !book.paused && !app.store.work_stopped() {
             book.running.insert(chat, run);
         } else {
             drop(book);
@@ -1160,6 +1172,37 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
         }
     }
     finish(app, chat, SaidState::Stopped)
+}
+
+fn queue_resume(
+    app: &App,
+    chat: i64,
+    chosen: Option<i64>,
+    waiting: Vec<i64>,
+    go_on: bool,
+) -> Result<(), CoreError> {
+    let mut book = app.talks.book();
+    if app.store.work_stopped() {
+        drop(book);
+        // A queued owner message is not a new answer. The answer
+        // already in the book may still be finishing its step.
+        if waiting.is_empty()
+            && let Some(id) = chosen
+        {
+            app.store.chat_said(id, SaidState::Stopped)?;
+        }
+        return Ok(());
+    }
+    if !waiting.is_empty() {
+        for id in waiting {
+            book.enqueue(chat, Request::Message(id));
+        }
+    } else if let Some(answer) = chosen {
+        book.enqueue(chat, Request::Again { answer, go_on });
+    } else if matches!(book.state(chat), ChatState::Waits(_)) {
+        book.enqueue(chat, Request::Begin);
+    }
+    Ok(())
 }
 
 fn dispatch(app: &Arc<App>, only: Option<i64>) {
@@ -1189,13 +1232,17 @@ fn dispatch(app: &Arc<App>, only: Option<i64>) {
 }
 
 fn start(app: &Arc<App>, chat: i64, request: Request) {
-    let _place = Place::Starting(&app.talks, chat);
+    let place = Place::Starting(&app.talks, chat);
     if catch_unwind(AssertUnwindSafe(|| begin(app, chat, request))).is_err() {
         let gate = app.talks.gate(chat);
         let _one = lock(&gate);
         if app.talks.book().current(app, chat) {
             failed(app, chat, problem(), SaidState::Failed(FAILED.into()));
         }
+    }
+    drop(place);
+    if app.store.work_stopped() {
+        app.live.name(Part::Chats);
     }
 }
 
@@ -1583,6 +1630,13 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
     reply.context = run.context;
     reply.sending = book.running.get(&chat).and_then(|run| run.account);
     book.answers.insert(chat, reply);
+    if app.store.work_stopped() {
+        drop(book);
+        if finish(app, chat, SaidState::Stopped).is_err() {
+            save_failed(app);
+        }
+        return Ok(());
+    }
     book.set(app, chat, ChatState::Writes);
     let mut running = book.running.remove(&chat).ok_or_else(problem)?;
     drop(book);
@@ -2022,7 +2076,9 @@ pub(crate) fn heard(app: &Arc<App>, chat: i64, id: i64, heard: Heard) -> bool {
     if end != SaidState::Whole {
         cancel(&mut book, chat);
     }
-    let retire = end != SaidState::Whole || book.running.get(&chat).is_some_and(|run| run.retire);
+    let retire = app.store.work_stopped()
+        || end != SaidState::Whole
+        || book.running.get(&chat).is_some_and(|run| run.retire);
     let run = if retire {
         book.take_program(chat)
     } else {
@@ -3034,6 +3090,52 @@ mod going_back {
         app.stop_chats().unwrap();
         assert_eq!(fake.sent().len(), 1);
         assert_eq!(fake.sent()[0].words, "one");
+    }
+
+    #[test]
+    fn stop_all_ends_the_program_while_the_marker_is_still_waiting() {
+        let b = Bench::new();
+        let (app, fake, chat) = chat_without_a_program(b.store);
+        fake.prepare(vec![]);
+        let said = app.store.chat_say(&owner_ctx(), chat, "one", &[]).unwrap();
+        app.talks.book().enqueue(chat, Request::Message(said));
+        dispatch(&app, Some(chat));
+        until(|| !fake.sent().is_empty());
+        thread::scope(|scope| {
+            let hold = app.store.hold_stop_file();
+            let press = scope.spawn(|| app.stop_all(&owner_ctx(), false));
+            until(|| !fake.ended().is_empty());
+            assert!(!press.is_finished());
+            drop(hold);
+            press.join().unwrap().unwrap();
+        });
+        app.stop_chats().unwrap();
+    }
+
+    #[test]
+    fn stop_all_between_resume_and_queue_keeps_the_answer_finishing() {
+        let b = Bench::new();
+        let (app, fake, chat) = chat_without_a_program(b.store);
+        fake.prepare(vec![]);
+        let say = |words| app.store.chat_say(&owner_ctx(), chat, words, &[]).unwrap();
+        let first = say("one");
+        app.talks.book().enqueue(chat, Request::Message(first));
+        dispatch(&app, Some(chat));
+        until(|| !fake.sent().is_empty());
+        let next = say("two");
+        let (chosen, waiting) = app.store.chat_resume(&owner_ctx(), chat).unwrap();
+        assert_eq!(chosen, Some(next));
+        app.stop_all(&owner_ctx(), true).unwrap();
+        queue_resume(&app, chat, chosen, waiting, true).unwrap();
+        fake.reply(chat, Heard::Words("last".into()));
+        fake.reply(chat, Heard::TurnEnded);
+        until(|| !fake.ended().is_empty());
+        let said = app.store.chat(chat, None).unwrap().said;
+        assert_eq!(said[1].state, SaidState::Whole);
+        assert_eq!(said[1].words, "last");
+        assert_eq!(said[2].state, SaidState::Waits);
+        assert_eq!(fake.sent().len(), 1);
+        app.stop_chats().unwrap();
     }
 
     fn pause_during_send(with_history: bool) {

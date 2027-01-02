@@ -38,11 +38,17 @@ impl Once {
     /// at once one gets a yes. If that can't be noted, everybody does: too often is
     /// better than never.
     pub(crate) fn is_due(&self, every: Duration) -> bool {
+        self.is_due_since(every, None)
+    }
+
+    /// A stop newer than the last check makes that check due once more.
+    pub(crate) fn is_due_since(&self, every: Duration, stop: Option<SystemTime>) -> bool {
         let just_now = |file: &File| {
             let at = file.metadata().and_then(|about| about.modified());
             // Not if it is later than now: then the clock went back.
             let ago = at
                 .ok()
+                .filter(|at| stop.is_none_or(|press| press <= *at || press > SystemTime::now()))
                 .and_then(|at| SystemTime::now().duration_since(at).ok());
             ago.is_some_and(|ago| ago < every)
         };

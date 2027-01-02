@@ -1003,6 +1003,36 @@ fn a_folder_that_a_link_leads_to_has_the_name_of_the_real_one() {
 }
 
 #[test]
+fn a_shared_hook_hears_only_the_stop_and_confirms_it_for_both_agents() {
+    let team = Team::on(Arc::new(Server::start()));
+    let _a = agent(&team, "agent-a");
+    let b = agent(&team, "agent-b");
+    let hooks = nameless(&b);
+    let run = claude("run-1");
+    let typed = hooks.with(CLAUDE, run.name);
+    typed.does(&["--agent", "agent-a", "claim", &team.issue("One")]);
+    typed.does(&["--agent", "agent-b", "sign-on"]);
+    let store = &team.server.store;
+    let owner = nonlinear_core::testing::owner_ctx();
+    store.block_work(&owner, vec![]).unwrap();
+    store.save_stop_file().unwrap();
+    store.save_stop(&owner).unwrap();
+    let text = context(uses_a_tool(&hooks, run));
+    assert!(
+        text.starts_with("Everything is stopped. Stop now."),
+        "{text}"
+    );
+    assert!(
+        !text.contains("TST-1") && !text.contains("agent-"),
+        "{text}"
+    );
+    let asked = store.work_stop(&[]).unwrap().asked;
+    assert_eq!(asked.len(), 2);
+    assert!(asked.iter().all(|one| one.heard_at.is_some()), "{asked:?}");
+    assert_eq!(uses_a_tool(&hooks, run), None);
+}
+
+#[test]
 fn a_shared_hook_neither_shows_nor_marks_one_agents_news_as_heard() {
     let (dir, mut command) = stand_in();
     command.env("NON_TEST_LONGEST", "60");

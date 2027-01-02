@@ -1,3 +1,4 @@
+import type { WorkStop } from '../wire/WorkStop.ts'
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
 import type { CodeHits } from '../wire/CodeHits.ts'
@@ -105,7 +106,9 @@ import type { PageOnMap } from '../wire/PageOnMap.ts'
 import type { PageFile } from '../wire/PageFile.ts'
 import type { PageLine } from '../wire/PageLine.ts'
 import type { PageView } from '../wire/PageView.ts'
+import type { PageSuggestions } from '../wire/PageSuggestions.ts'
 import type { PageVersion } from '../wire/PageVersion.ts'
+import type { SuggestionsAnswered } from '../wire/SuggestionsAnswered.ts'
 import type { PageCompare } from '../wire/PageCompare.ts'
 import type { PageNamedIn } from '../wire/PageNamedIn.ts'
 import type { ProjectFile } from '../wire/ProjectFile.ts'
@@ -205,6 +208,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   issues_block: IssuesBlock
   new_page: number
   write_page: Wrote
+  suggestions: PageSuggestions
+  answer_suggestions: SuggestionsAnswered
   check_page: null
   page_wrong: null
   mine: IssueView[]
@@ -416,6 +421,9 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   crew_talk: CrewTalkView
   set_crew_talk: number[]
   pauses: PauseView[]
+  work_stop: WorkStop
+  stop_all: null
+  resume_all: null
   preview_undo: UndoAll
   can_go_back: CanGoBack
   history_texts: HistoryLine
@@ -634,6 +642,8 @@ const kinds = {
   issues_block: 'looks',
   new_page: 'changes',
   write_page: 'changes',
+  suggestions: 'looks',
+  answer_suggestions: 'changes',
   check_page: 'changes',
   page_wrong: 'changes',
   mine: 'looks',
@@ -844,6 +854,9 @@ const windowKinds = {
   crew_talk: 'looks',
   set_crew_talk: 'changes',
   pauses: 'looks',
+  work_stop: 'looks',
+  stop_all: 'once',
+  resume_all: 'once',
   preview_undo: 'looks',
   can_go_back: 'looks',
   history_texts: 'looks',
