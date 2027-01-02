@@ -812,7 +812,7 @@ Token use shares its bars and the Tokens / At API prices switch with Usage and s
 | A key’s spending limit and a balance reported by the company | `UsageLineKey` |
 | Project lead, room, narrow chat and separate window | `UsageLineWays` |
 
-The warning and Details open upward. The message box stays put. If several limits run low, the line names the one that starts anew first. × hides it until the next threshold or reset. When nothing is left, it stays. “Switch AI…” appears only when another account can take over.
+The warning and Details open upward. The message box stays put. If several limits run low, the line names the one that resets first. Once one is used up, it names the used-up one that resets last, because a message waits for all of them. × hides it until the next threshold or reset. When nothing is left, it stays. “Switch AI…” appears only when another account can take over.
 
 In a room, only you see the line under the agent’s message. It never goes to an AI. “Show usage warnings in chats” starts on in Settings > Chats and memory. The Inbox and Mac notices are in `AccountNearlyFull`.
 
