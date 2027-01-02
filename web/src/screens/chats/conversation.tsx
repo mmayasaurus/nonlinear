@@ -14,6 +14,7 @@ import { useFollowing } from './following.ts'
 import { Goes } from './keeps-focus.tsx'
 import type { ChatProps } from './props.ts'
 import { DayLine, questionText, Transcript } from './transcript.tsx'
+import { ChatPermission } from '../preferences/permissions.tsx'
 import { isBusy } from './words.ts'
 import './conversation.css'
 

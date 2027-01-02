@@ -9,7 +9,7 @@ const page = (more: Partial<ChatPage>): ChatPage => ({
   chat: { id: 1, name: 'A chat', place: { account: { program: 'codex', account: null } }, model: 'model-a', used_at: 0, state: 'quiet', found: null, has_open_ask: false },
   tuning: {}, instructions: '', said: [], more: false, limit: null, ...more,
 })
-const work = { path: '/work', branch: null, own_copy: true, project: 1, folder: 'work', asking: false, mode: 'Ask me before anything' }
+const work = { path: '/work', branch: null, own_copy: true, project: 1, folder: 'work', asking: false, mode: 'Ask me before anything', expired: false }
 const given = { left: undefined, own: [], hidden: [], cannot: [] }
 const ids = (facts: Parameters<typeof suggestionsFor>[0]) => suggestionsFor(facts).map(({ id }) => id)
 
