@@ -172,7 +172,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, built, onBuild, askable, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'onInstead' | 'onStop'> & {
+export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, acknowledged, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, built, onBuild, askable, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'onInstead' | 'onStop'> & {
   places: readonly Place[]
   checkOf: (thing: CanvasThing) => string
   notes: readonly CanvasNote[]
@@ -180,6 +180,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
   people: People
   /** With the design that was picked, and whether it was changed since. */
   row: CanvasRow
+  acknowledged: boolean
   /** The issue that was made of the design. */
   built: { issue: string; href: string } | null
   onBuild: () => void
@@ -228,10 +229,10 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
       <div key={thing.id} data-screen={thing.n}>
         <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w + 24, 150) }}>
           {!compact && by !== null && <Face who={by} people={people} size={28} />}
-          {!compact && <Button look="plain" label={`Select ${name}${isChanged ? ', changed since you picked it' : isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
+          {!compact && <Button look="plain" label={`Select ${name}${isChanged && !acknowledged ? ', changed since you picked it' : pickedSaid(isPicked, row, acknowledged)}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
-              {mark && <span>{mark.html === null ? <WaitSays {...{ mark, people }} /> : <Words>{`Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row) : ''}`}</Words>}</span>}
+              {mark && <span>{mark.html === null ? <WaitSays {...{ mark, people }} /> : <Words>{`Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row, acknowledged) : ''}`}</Words>}</span>}
               {isGone(thing) && <span>Design not available</span>}
             </span>
           </Button>}
@@ -256,7 +257,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
           {mark?.html === null && <Waits {...{ thing, name, mark, notes, people, askable, onInstead, onStop }} off={readOnly ?? off} />}
           {broken.has(thing.id) && <Button size="small" icon="undo" label={`Try again: ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
           {typeof mark?.html === 'number' && <Button size="small" look="quiet" onPress={() => { onCheck(thing) }}>{checkOf(thing)}</Button>}
-          {isChanged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
+          {isChanged && !acknowledged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
           {canChoose && !isPicked && !broken.has(thing.id) && typeof mark?.html === 'number' && <Button size="small" label={`Pick this design… ${name}`} off={readOnly ?? off ?? noPick(thing)} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {isPicked && typeof mark?.html === 'number' && !broken.has(thing.id) && (built
             ? <Button size="small" icon="mine" href={built.href} label={`Open issue ${built.issue}, based on ${name}`}>{built.issue}</Button>

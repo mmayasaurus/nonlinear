@@ -18,7 +18,7 @@ const nothing = () => undefined
 const show = (comparing: Comparing) => renderToStaticMarkup(
   <Compare {...{ comparing, canvas: row, things: [thing] }} parent={undefined} changes={[]} change={4} screens={new Map()} customOf={nothing} look={null}
     drafting={{ drafts: {}, write: nothing, putAway: nothing, throwAway: nothing }} getScreen={never} getCanvas={never} getPicture={never}
-    onCompare={nothing} onPick={nothing} onRestore={never} onBringBack={never} onMark={never} onClose={nothing} returnTo={() => null} off={undefined} readOnly={undefined} />)
+    onCompare={nothing} onPick={nothing} onKeep={nothing} acknowledged={false} onRestore={never} onBringBack={never} onMark={never} onClose={nothing} returnTo={() => null} off={undefined} readOnly={undefined} />)
 
 test('a pick never goes along with a newer version, and an old one doesn’t guess its version', () => {
   expect(pickedSaid(true, row)).toBe(', version 1 picked')
