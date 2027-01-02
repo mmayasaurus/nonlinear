@@ -21,6 +21,6 @@ Change a team’s display name or move the team—with its own projects, issues,
 
 - A team name cannot be left empty; if you clear it, the previous name stays until you enter one.
 - **Issue ID prefix** (the prefix) cannot be edited after the team is created.
-- If any agent currently holds a `word:claim` on an issue in this team, Nonlinear blocks trashing and lists the held issues—wait for them to finish or [end those claims](guide:give-or-end-claim) first.
+- If agents are working in the team, review their issues before choosing `button:End claims and move to Trash`. Restoring the team won’t restart those claims.
 - Decisions answered on this team’s issues that belong to another team or everywhere stay in the shared brain.
 - Both renaming and trashing a team can be undone with `key:undo`, and you can [bring the team back](guide:bring-back) from `screen:/trash` anytime before emptying it.

@@ -307,6 +307,56 @@ fn a_moved_issue_has_a_status_of_the_same_kind() {
     }
 }
 
+#[test]
+fn a_move_cannot_put_an_issue_back_into_a_status_of_another_type() {
+    let b = two_teams();
+    let id = b.issue("One");
+    let first = row(&b, &id).status;
+    let waiting = b
+        .store
+        .add_status(&owner_ctx(), "TST", "Waiting", "todo")
+        .unwrap();
+    let other = moved(&b, &id, "OTH");
+    let movement = newest_event(&b);
+    change_it(
+        &b,
+        What::Status(first),
+        Field::Type,
+        json!("todo"),
+        json!("done"),
+    )
+    .unwrap();
+    let changed = newest_event(&b);
+    let b = common::bin::restart(b);
+    let error = b.store.undo(&owner_ctx(), movement, None).unwrap_err();
+    assert!(
+        error.to_string().contains("status type has changed"),
+        "{error}"
+    );
+    assert_eq!(row(&b, &other).status_kind, "todo");
+    b.store.undo(&owner_ctx(), changed, None).unwrap();
+    b.store.undo(&owner_ctx(), movement, None).unwrap();
+    assert_eq!(row(&b, &id).status, first);
+
+    // The same for a move within the team. In another team, the type isn't the reason.
+    let moves = set(&b, &id, Field::Status, json!(first), json!(waiting)).unwrap();
+    change_it(
+        &b,
+        What::Status(first),
+        Field::Type,
+        json!("todo"),
+        json!("done"),
+    )
+    .unwrap();
+    let why = || {
+        let error = b.store.undo(&owner_ctx(), moves[0], None).unwrap_err();
+        error.to_string()
+    };
+    assert!(why().contains("status type has changed"), "{}", why());
+    moved(&b, &id, "OTH");
+    assert!(why().contains("belongs to another team"), "{}", why());
+}
+
 /// Whoever may work in the new team keeps it, and for anybody else it is over.
 #[test]
 fn a_claim_goes_along_if_its_agent_may_work_there() {

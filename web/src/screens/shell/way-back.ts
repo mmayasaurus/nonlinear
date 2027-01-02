@@ -41,7 +41,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   ask_opinions: { ...isGone, why: 'You can’t undo a request once it’s sent.', instead: 'Resolve its notes instead.' },
   add_note: isNew('Move it to Trash instead.'),
   answer_note: { ...isGone, instead: 'Add another reply to correct it.' },
-  settle_note: 'passed over',
+  settle_note: 'goes back',
   place_note: 'passed over',
   edit: 'goes back',
   edit_issue: 'goes back',
@@ -65,7 +65,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   settle_vote: 'goes back',
   save_initiative: 'goes back',
   save_automation: 'goes back',
-  skip_automation: isGone,
+  skip_automation: 'goes back',
   undo_automation: isGone,
   save_template: 'goes back',
   save_house_rule: 'goes back',
@@ -85,6 +85,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   move_to_team: 'goes back',
   join_labels: 'goes back',
   trash: 'goes back',
+  restore_shown: 'goes back',
   put_back: 'goes back',
   call_owner: 'goes back',
   follow: 'goes back',
@@ -97,7 +98,7 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   set_look: 'goes back',
   rename_look: 'goes back',
   move_page: 'goes back',
-  duplicate_page: isNew('Move it to Trash instead.'),
+  duplicate_page: 'goes back',
   rename_font: 'goes back',
   rename_crew: 'goes back',
   rename_account: 'goes back',
@@ -115,32 +116,31 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   read_room: 'passed over',
   seen_room: 'passed over',
   list_room: 'passed over',
-  comment: isNew('Move it to Trash instead.'),
+  comment: 'goes back',
   decide_from: isNew('Move it to Trash instead.'),
   edit_folder: { ...isGone, instead: 'Open Changes by Nonlinear in the folder to restore a version.' },
   write_docs_text: { ...isGone, instead: 'Open Changes by Nonlinear in the folder to restore a version.' },
   add_docs_folder: isNew('Move it to Trash instead.'),
   change_docs_folder: { ...isGone, instead: 'Open folder settings to change access again.' },
-  new_page: isNew('Move it to Trash instead.'),
+  new_page: 'goes back',
   answer_suggestions: { ...isGone, instead: 'Open the page’s past suggestions to undo this answer.' },
   write_page: { ...isGone, instead: 'Open Versions to restore an earlier version of this page.' },
   change_page: { ...isGone, instead: 'Open the page to change it again.' },
   check_page: { ...isGone, instead: 'Open the page to check it again.' },
   page_wrong: { ...isGone, instead: 'Check the page again to clear this note.' },
   learn: isNew('Move it to Trash instead.'),
-  add_team: isNew('Move it to Trash instead.'),
+  add_team: 'goes back',
   add_team_like: 'goes back',
-  add_project: isNew('Move it to Trash instead.'),
+  add_project: 'goes back',
   add_label_to_team: isNew('Move it to Trash instead.'),
-  add_status: isNew('Hide it instead.'),
-  attach: isNew('Move it to Trash instead.'),
-  // It stands in the text of the page, and ⌘Z there takes it out.
-  code_run_send: { ...isGone, instead: 'Open the issue and move both the comment and the attached file to Trash.' },
-  attach_to_page: 'passed over',
+  add_status: 'goes back',
+  attach: 'goes back',
+  code_run_send: 'goes back',
+  attach_to_page: 'goes back',
   attach_text: { ...isGone, instead: 'Open an earlier version of the file and choose Restore as new version.' },
   save_look: isNew('Move it to Trash instead.'),
   add_font: isNew('Move it to Trash instead.'),
-  add_link: isNew('Move it to Trash instead.'),
+  add_link: 'goes back',
   resolve: isNew(),
   add_crew: isNew('Retire them instead.'),
   add_account: isNew(),
@@ -205,6 +205,14 @@ export const waysBack: Readonly<Record<ChangeName, 'goes back' | 'passed over' |
   issue_for_pull: 'goes back',
 }
 
+// These replies keep the item number (or no value) in ok. The store reports the
+// matching history event beside it, including when a request had to be sent again.
+export const eventBeside = new Set<string>(['comment', 'attach', 'code_run_send', 'attach_to_page', 'add_project', 'add_team', 'new_page', 'duplicate_page', 'add_link', 'add_status', 'settle_note', 'skip_automation'])
+export function hasEventBeside(op: Op): boolean {
+  if (typeof op === 'object' && 'say' in op) return typeof op.say.room === 'object' && 'issue' in op.say.room
+  return eventBeside.has(changeName(op))
+}
+
 const noWay = (op: Op): NoWay | undefined => {
   if (changeName(op) === 'cycle_dates' && insideOf(op)['starts_on'] === dayAt(Date.now())) {
     return { last: 'changed last.', why: 'You can’t undo starting a cycle early.' }
@@ -215,6 +223,7 @@ const noWay = (op: Op): NoWay | undefined => {
 
 /** `none`: it can't be taken back, and `saysNoWayBack` has the words. */
 export function wayBack(op: Op, events?: readonly number[]): 'none' | 'goes back' | 'after answer' | undefined {
+  if (hasEventBeside(op)) return 'goes back'
   // Only the reply says whether accepting a proposal ended a claim.
   if (changeName(op) === 'chat take_offer') return events === undefined ? 'after answer' : events.length === 0 ? 'none' : 'goes back'
   return noWay(op) ? 'none' : (waysBack as Readonly<Record<string, unknown>>)[changeName(op)] === 'goes back' ? 'goes back' : undefined

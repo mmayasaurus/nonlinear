@@ -34,6 +34,7 @@ import type { PullKind } from "./PullKind.ts";
 import type { ReadLines } from "./ReadLines.ts";
 import type { SavedView } from "./SavedView.ts";
 import type { SetFavorites } from "./SetFavorites.ts";
+import type { ShownInTrash } from "./ShownInTrash.ts";
 import type { Snooze } from "./Snooze.ts";
 import type { TellAt } from "./TellAt.ts";
 import type { ToTrash } from "./ToTrash.ts";
@@ -53,7 +54,7 @@ replace?: Array<[number, string, DefaultFor]>, from: IssueTemplate | null, to: I
 /**
  * The team's prefix.
  */
-team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, had: Had | null, } } | { "move_to_team": { ids: Array<string>, team: string, had: { [key in string]: Had }, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "mark_read": ReadLines } | { "end_claim": { id: string, move_to: number | null, had: Had | null, } } | { "mark_done": { id: string, text: string, had: Had | null, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "empty_trash": EmptyTrash } | { "join_labels": { from: number, into: number, seen: string | null, } } | { "file_issue": { template?: number, issue: NewIssue, anyway: boolean, 
+team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, had: Had | null, } } | { "move_to_team": { ids: Array<string>, team: string, had: { [key in string]: Had }, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "mark_read": ReadLines } | { "end_claim": { id: string, move_to: number | null, had: Had | null, } } | { "mark_done": { id: string, text: string, had: Had | null, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "restore_shown": Array<ShownInTrash> } | { "empty_trash": EmptyTrash } | { "join_labels": { from: number, into: number, seen: string | null, } } | { "file_issue": { template?: number, issue: NewIssue, anyway: boolean, 
 /**
  * As in `Op::Create`.
  */

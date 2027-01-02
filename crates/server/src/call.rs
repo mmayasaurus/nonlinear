@@ -268,6 +268,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::PreviewUndo { .. }) => ("preview undo", Sets),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
+        Op::Owner(OwnerOp::RestoreShown(_)) => ("restore shown", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
@@ -584,6 +585,31 @@ pub(crate) struct Arrived {
 }
 
 impl Arrived {
+    pub(crate) fn needs_event(&self) -> Option<Uuid> {
+        matches!(
+            &self.op,
+            Ok(Op::Comment { .. }
+                | Op::Say(nonlinear_wire::Say {
+                    room: nonlinear_wire::RoomId::Issue(_),
+                    ..
+                })
+                | Op::Attach { .. }
+                | Op::AttachToPage { .. }
+                | Op::NewPage(_)
+                | Op::Window(WindowOp::AddLink { .. } | WindowOp::CodeRunSend { .. })
+                | Op::Owner(
+                    OwnerOp::AddTeam { .. }
+                        | OwnerOp::AddTeamLike { .. }
+                        | OwnerOp::AddStatus { .. }
+                        | OwnerOp::AddProject(_)
+                        | OwnerOp::DuplicatePage { .. }
+                        | OwnerOp::SettleNote { .. }
+                        | OwnerOp::SkipAutomation { .. }
+                ))
+        )
+        .then_some(self.request_id)
+    }
+
     /// Reads a call in two steps, so that one this server doesn't know still says
     /// where it comes from, and counts as a sign of life.
     pub(crate) fn read(bytes: &[u8]) -> Result<Arrived, Refusal> {
@@ -640,6 +666,7 @@ pub(crate) type Answered = (Value, bool, Option<Newest>, Option<Beside>);
 pub(crate) enum Beside {
     Next(Option<HeldForOwner>, bool),
     Filed(Vec<Filed>),
+    Undo(i64),
 }
 
 /// Answers a call.
@@ -2225,6 +2252,7 @@ impl Asked<'_> {
                 }
                 value(Ok(events))
             }
+            OwnerOp::RestoreShown(these) => value(store.restore_shown(ctx, &these)),
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
             OwnerOp::EmptyTrash(asked) => {
                 let check = store.before_pause();

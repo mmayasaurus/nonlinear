@@ -160,6 +160,9 @@ pub(crate) fn reverse(
     } else {
         inbox::to_check(tx.conn, false)?
     };
+    if ways.iter().any(|(_, way)| *way == Way::Trash) {
+        crate::trash::check_restored(tx.conn, &step)?;
+    }
     let marks = Marks::of(tx.conn, &step)?;
     // All of what would go, where only a part of it can be shown.
     let mut exact = Vec::new();
@@ -232,6 +235,7 @@ pub(crate) fn reverse(
                     }
                 }
             }
+            Way::NoteState => said.also.push((None, crate::notes::take_back(tx, &event)?)),
             Way::Automation => said
                 .also
                 .push((None, crate::automations::take_back(tx, &event)?)),
@@ -1086,7 +1090,14 @@ impl Told {
         step: Option<i64>,
     ) -> Result<String, CoreError> {
         let mut said = Vec::new();
-        let about = |what: &What| Ok::<_, CoreError>(Thing::find(conn, what)?.name);
+        // Redo can put an issue back in Trash with its project or team after
+        // moving it out of the status it had while claimed. It still has an ID.
+        let about = |what: &What| -> Result<String, CoreError> {
+            match what {
+                What::Issue(id) => Ok(crate::issues::known_issue(conn, id)?.0.name),
+                _ => Ok(Thing::find(conn, what)?.name),
+            }
+        };
         // One that somebody had is spoken of below, and one that came out of the trash or went
         // there too.
         let is_had = |issue: &str| had.iter().any(|had| had.issue == issue);

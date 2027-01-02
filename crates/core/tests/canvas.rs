@@ -1636,6 +1636,12 @@ fn not_yet_keeps_the_disputed_version_through_an_agent_reply() {
         (preview.version, preview.rejected_through)
     };
     assert_eq!(through(), (1, Some(2)));
+    let back = s
+        .undo(&owner_ctx(), common::newest_event(&b), None)
+        .unwrap();
+    assert_eq!(through(), (1, None));
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert_eq!(through(), (1, Some(2)));
     s.answer_note(&a.ctx(), note, "On it.", false, None)
         .unwrap();
     assert_eq!(through(), (1, Some(2)));

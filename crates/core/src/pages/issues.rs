@@ -86,7 +86,7 @@ fn written(value: &str) -> String {
 fn names(c: &Connection, by: &str) -> Result<Vec<(String, Value)>, CoreError> {
     let sql = match by {
         "status" => {
-            "SELECT s.name,s.id FROM statuses s JOIN teams t ON t.id=s.team_id WHERE t.trashed_at IS NULL ORDER BY s.position,s.id"
+            "SELECT s.name,s.id FROM statuses s JOIN teams t ON t.id=s.team_id WHERE s.trashed_at IS NULL AND t.trashed_at IS NULL ORDER BY s.position,s.id"
         }
         "label" => {
             "SELECT coalesce(l.grp||' › ','')||l.name,l.id FROM labels l

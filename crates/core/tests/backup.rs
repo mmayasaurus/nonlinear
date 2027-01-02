@@ -3951,8 +3951,16 @@ fn a_second_folder_that_cant_serve_is_refused() {
     symlink(top.join("above"), top.join("to-above")).unwrap();
     let refused = |folder: PathBuf, why: &str| {
         let before = names(&folder);
-        let set = store.set_second_backup_folder(&owner_ctx(), Some(&folder), None);
-        let message = invalid(set);
+        let set = || invalid(store.set_second_backup_folder(&owner_ctx(), Some(&folder), None));
+        // Another test has a disk that hangs for a while, and "/" is above all of them.
+        let mut message = set();
+        for _ in 0..600 {
+            if !message.contains("doesn't answer") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+            message = set();
+        }
         assert!(message.contains(why), "{}: {message}", folder.display());
         assert_eq!(names(&folder), before);
     };

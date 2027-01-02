@@ -105,7 +105,7 @@ export interface Draft {
     only `sent` is called for this try, because `saved` stays with the change. `taken along` is
     one from before the owner went back to a backup, and somebody saves it here now: whoever sent it
     then never hears of that. */
-export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined) => void } | undefined
+export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined, undoEvent?: number) => void } | undefined
 
 /** What comes once the server has some edits, whenever that is: also after a no and "Save it
     again", and after an answer to the question what counts. `events` is empty if nothing was
@@ -1349,8 +1349,8 @@ export class Store {
 
       `as`: the number of the request, for whoever has to know it when this page is gone.
       `isRepeat`: it went out before under this number, from a page that was loaded anew since. */
-  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined, saved: Op) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
-    const after = then as ((said: JsonValue | undefined, saved: Op) => void) | undefined
+  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined, saved: Op, undoEvent?: number) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+    const after = then as ((said: JsonValue | undefined, saved: Op, undoEvent?: number) => void) | undefined
     if (kindOf(op) === 'changes') {
       const { saved, sent } = this.#told(op, 'first')
       const its = (this.#previous ?? this.#line).add(op, after ? [...saved, after] : saved, as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
@@ -1367,7 +1367,7 @@ export class Store {
   #told(op: Op, how: Parameters<Hears>[1]) {
     const heard = [...this.#ears].flatMap((hears) => hears(op, how) ?? [])
     return {
-      saved: heard.map(({ saved }) => (answer: JsonValue | undefined) => { saved(answer) }),
+      saved: heard.map(({ saved }) => (answer: JsonValue | undefined, _op: Op, undoEvent?: number) => { saved(answer, undoEvent) }),
       sent: (answer: Promise<unknown>) => { for (const { sent } of heard) sent(answer) },
     }
   }

@@ -454,7 +454,12 @@ fn links_can_be_added_and_trashed() {
     let s = &b.store;
     let url = "https://example.org";
     let link = s.add_link(&owner_ctx(), ID, url, "Read").unwrap();
-    assert!(s.add_link(&owner_ctx(), ID, url, "Again").is_err());
+    assert!(
+        s.add_link(&owner_ctx(), ID, url, "Again")
+            .unwrap_err()
+            .to_string()
+            .contains("already on")
+    );
     assert!(
         s.add_link(&owner_ctx(), ID, "javascript:bad", "Bad")
             .is_err()
@@ -463,6 +468,24 @@ fn links_can_be_added_and_trashed() {
     trash(&b, TrashKind::Link, link);
     assert_eq!(s.links(ID).unwrap().len(), 1);
     assert_eq!(s.trashed().unwrap().items[0].title, "Read");
+    let nonlinear_core::CoreError::LinkInTrash { id, event, title } =
+        s.add_link(&owner_ctx(), ID, url, "Again").unwrap_err()
+    else {
+        panic!("expected the link in Trash")
+    };
+    assert_eq!(
+        (id, event, title.as_str()),
+        (link, newest_event(&b), "Read")
+    );
+    let shown = [nonlinear_wire::ShownInTrash {
+        kind: TrashKind::Link,
+        id: id.to_string(),
+        event,
+        shared_projects: vec![],
+    }];
+    let back = s.restore_shown(&owner_ctx(), &shown).unwrap();
+    s.undo(&owner_ctx(), back.events[0], None).unwrap();
+    assert!(s.restore_shown(&owner_ctx(), &shown).is_err());
     s.undo(&owner_ctx(), newest_event(&b), None).unwrap();
     assert_eq!(s.links(ID).unwrap().len(), 2);
 }

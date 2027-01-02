@@ -47,10 +47,11 @@ pub enum TrashKind {
     Look,
     /// A font of the owner's own, with its files.
     Font,
+    Status,
 }
 
 impl TrashKind {
-    pub const ALL: [TrashKind; 24] = [
+    pub const ALL: [TrashKind; 25] = [
         TrashKind::Canvas,
         TrashKind::Note,
         TrashKind::Issue,
@@ -75,6 +76,7 @@ impl TrashKind {
         TrashKind::DocsFolder,
         TrashKind::Look,
         TrashKind::Font,
+        TrashKind::Status,
     ];
 }
 
@@ -99,12 +101,11 @@ pub struct ToTrash {
     /// For an issue that somebody works on: who the owner was shown, from
     /// `BeforeTrash::held`, by the name and when that claim began. The claim ends, if it is
     /// still that very one. Without it, or if somebody else has the issue by now, or the same
-    /// agent with a later claim, nothing goes into the trash. It counts for nothing else: a
-    /// project or a team goes only when nobody works there.
+    /// agent with a later claim, nothing goes into the trash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_by: Option<Had>,
-    // For retirement, the claims in `BeforeTrash::held`, by issue ID. If another
-    // claim would end, look again before retiring this crew member.
+    // For a team, a project or retirement, the claims in `BeforeTrash::held` by issue ID.
+    // If another claim would end, the owner has to see it first.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub had: BTreeMap<String, Had>,
 }
@@ -209,6 +210,10 @@ pub struct TrashItem {
     pub shared_projects: Vec<SharedProject>,
     /// The ID of the issue that a comment or a file is on.
     pub on: Option<String>,
+    /// The issue or page that must come back with this comment or subpage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub restore_with: Option<TrashId>,
     /// Who wrote a comment or a fact.
     pub author: Option<String>,
     /// What kind of fact it is: `decision`, `learned` or `rule`.
