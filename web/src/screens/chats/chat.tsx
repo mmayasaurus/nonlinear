@@ -46,6 +46,7 @@ import { Above, useHeld } from './around-field.tsx'
 import { suggestionsFor, type Suggestion } from './suggestions.ts'
 import { AfterMessage, NAME, settingOfDraft, WORDS, type ChatProps, type GoingAlong } from './props.ts'
 import { More, Said } from './said.tsx'
+import { ChatUsage, useLimitWait } from './usage-line.tsx'
 import { Trouble, whyNoSending } from './trouble.tsx'
 import { LeftOf, NOT_KEPT, paidSays, Tune } from './tune.tsx'
 import { useTuner } from './tuner.ts'
@@ -73,10 +74,11 @@ export function Chat(props: ChatProps) {
   return <One key={props.page.chat.id} {...props} />
 }
 
-function One({ page, found, contextSettings, around, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
+function One({ page, showAccountUsage, found, contextSettings, around, projectName, afterMessage, projectFoot, sendOff, models, isLoading, modelProblem, textOnly = false, accounts, companyKeys, keyPrices, accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more = {}, moreOfChat, writing, files = [], saving = {}, does, off, pictureOf, panes, putAway, moves, isNow = false, sidebar }: ChatProps) {
   const { chat, said } = page
   const copy = 'brought' in chat.place
   const modelOff = off ?? sendOff
+  const limitWait = useLimitWait(page)
   const model = modelOf(chat, models)
   const about = model && more[model.id]
   const name = chatName(chat)
@@ -342,7 +344,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
                 one={one} {...tools.message(one.id)} onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined}
                 outside={copy}
                 model={chat.model}
-                waitsFor={waitsFor(page, moreOfChat, isAway ? place : undefined)}
+                waitsFor={limitWait.waitsFor ?? waitsFor(page, moreOfChat, isAway ? place : undefined)}
                 isLast={one === tools.last}
                 pictureOf={pictureOf}
                 onOpenQuote={handleOpenQuote}
@@ -359,12 +361,12 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
           {!copy && <div role="status" className="chat-between" data-first={isFirstStart || undefined}>
             {!moreOfChat?.line && <Starts page={page} took={moreOfChat?.startTook} runs={about?.runs} isFirst={isFirstStart} />}
             <AllOff value={modelOff}>
-              <Trouble
+              {!limitWait.hidesCard && <Trouble
                 {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }}
                 returnTo={field}
                 more={about}
                 onOther={() => { setOpens('goes_on') }}
-              />
+              />}
             </AllOff>
           </div>}
         </div>
@@ -387,6 +389,7 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
         onRunning={openTab && (() => { openTab({ kind: 'tasks' }) })} onChanged={handoff.goTo} />}
 
       <AllOff value={modelOff}>
+        <ChatUsage {...{ page, models, accounts, companyKeys, more }} isShown={showAccountUsage} off={modelOff} onOther={() => { setOpens('goes_on') }} />
         <Write said={said}
           to={chat.model}
           {...{ writing, files, saving, does }}

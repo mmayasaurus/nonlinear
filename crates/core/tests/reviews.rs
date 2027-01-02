@@ -756,6 +756,7 @@ fn test_key(b: &Bench) -> i64 {
         company: "service".into(),
         hosts: None,
         service: None,
+        save_work: None,
         retry_seconds: None,
         limits: KeyLimits {
             day: KeyLimit::Cents(1),

@@ -208,6 +208,7 @@ const calls: Record<string, (id: string) => string> = {
   add_team_like: () => 'A new team',
   add_project: () => 'A new project',
   add_status: () => 'A new status',
+  tell_at: () => 'AI account notices',
   add_link: (id) => `A web link on ${id}`,
   code_run_send: (id) => `Command output on ${id}`,
   restore_shown: () => 'Restoring items from Trash',

@@ -164,6 +164,7 @@ export const settingsPages = {
     group: 'Agents',
     words: ['chats', 'context', 'conversations'],
     settings: [
+      { id: 'usage-warnings', name: 'Show usage warnings in chats', section: 'Usage', words: ['alerts', 'limits', '5 hours', 'week', 'balance'] },
       { id: 'long-chat', name: 'When a conversation gets long', section: 'When a conversation gets long', words: ['remind me', 'tokens', 'context used', 'full', 'refresh context automatically', 'handoff', 'do nothing'] },
       { id: 'around', name: 'Around the message box', section: 'Around the message box', words: ['text field', 'suggestions', 'commands running', 'in the background', 'changed files', 'branch', 'permissions', 'context used', 'above', 'below', 'order'] },
       { id: 'chat-context', name: 'Memory and rule files', section: 'Memory and rule files', words: ['memory and rules', 'memory and rules for all agents', 'memory', 'rule files', 'read only', 'ask before saving memories', 'follow chat permissions'] },
@@ -196,6 +197,9 @@ export const settingsPages = {
     settings: [
       { id: 'add-account', name: 'Add an account', words: ['new account', 'sign in', 'api key', 'paid key', 'own key', 'money', 'cost', 'resume draft', 'go on writing', ...programWords] },
       { id: 'ask-again', name: 'Refresh', section: 'Your plans', words: ['refresh', 'check', 'status', 'signed in', 'ask again', 'sign-in status'], ifMissing: 'No accounts to refresh yet.' },
+      { id: 'tell-at', name: 'All accounts', section: 'Your plans', words: ['tell me', 'notify me', 'notice', 'allowance resets', 'notification', 'alert', 'usage', 'limit', 'credit', 'balance', 'spending', '5 hours', 'week', 'full again'] },
+      { id: 'nearly', name: 'Nearly used up at', section: 'Your plans', words: ['plan nearly used up', 'share', 'usage', 'small tasks', 'plan limit'] },
+      { id: 'save-work', name: 'Tell the agent to save its work', section: 'API keys and spending', words: ['remind the agent', 'reminder', 'key limit', 'spending limit'], ifMissing: 'To set a reminder, add an API key or choose Edit… in an existing key’s menu.' },
       { id: 'api-keys', name: 'API keys and spending', section: 'API keys and spending', words: ['api keys', 'add a key', 'spending limit', 'models', 'custom service', 'keychain'] },
       {
         id: 'manage-hooks', name: 'Activity from each program', section: 'Activity from each program',

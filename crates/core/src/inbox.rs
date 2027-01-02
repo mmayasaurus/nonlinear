@@ -157,7 +157,15 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     } else {
         tx.now - ONE_LINE
     };
-    let same = if kind == InboxKind::PageSuggested {
+    let same = if kind == InboxKind::AccountLow {
+        tx.conn.query_row(
+            "SELECT l.id FROM inbox l JOIN events had ON had.id=l.event_id JOIN events new ON new.id=?1
+             WHERE l.whose='owner' AND l.kind='account_low' AND l.count>0 AND l.read_at IS NULL
+               AND l.done_at IS NULL AND had.after ->> 'account' = new.after ->> 'account'
+               AND l.first_at<=?2
+             ORDER BY l.id DESC LIMIT 1", params![event, tx.now], |r| r.get(0)
+        ).optional()?
+    } else if kind == InboxKind::PageSuggested {
         suggestion_line(tx, event)?
     } else {
         tx.conn.query_row(
@@ -173,6 +181,19 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
         .optional()?
     };
     if let Some(line) = same {
+        // The Mac remembers the newest line number. Carry the unread group
+        // forward so a later threshold gets a turn, even across a restart.
+        if kind == InboxKind::AccountLow {
+            tx.conn.execute(
+                "INSERT INTO inbox(whose, at, first_at, kind, event_id, events, count)
+                 SELECT whose, ?1, first_at, kind, ?2, json_insert(events, '$[#]', ?2), count+1
+                 FROM inbox WHERE id=?3",
+                params![tx.now, event, line],
+            )?;
+            tx.conn
+                .execute("UPDATE inbox SET count=0 WHERE id=?1", [line])?;
+            return Ok(());
+        }
         tx.conn.execute(
             "UPDATE inbox SET at = ?1, event_id = ?2, events = json_insert(events, '$[#]', ?2),
                  count = count + 1
@@ -596,7 +617,7 @@ const LINES: &str = "
         l.done_at, e.actor,
         iif(l.kind = 'needs_somebody' AND json_valid(e.before), e.before ->> 'crew', NULL),
         CASE WHEN json_valid(e.after) THEN CASE
-           WHEN l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction', 'automation') THEN e.after ->> 'reason'
+           WHEN l.kind IN ('stuck', 'needs_somebody', 'woke', 'reaction', 'automation', 'account_low') THEN e.after ->> 'reason'
            WHEN l.kind='pull_merged' THEN e.after ->> 'what' END END,
         iif(l.kind = 'needs_somebody' AND json_valid(e.after), e.after ->> 'words', NULL),
         substr(c.body, 1, ?1), coalesce(c.outside, 0),
@@ -620,6 +641,7 @@ const LINES: &str = "
         l.bell_issue IS NOT NULL OR l.bell_project IS NOT NULL OR l.bell_view IS NOT NULL AS chosen,
         p.id,p.project_id,p.name,n.id,substr(coalesce(reply.body,n.body),1,?1),
         n.pin ->> '$.suggestion' IS NOT NULL,
+        iif(l.kind='account_low', e.after ->> 'account', NULL),
         iif(l.kind = 'update_drafted' AND e.kind = 'update.edit' AND json_valid(e.after), e.after ->> 'update', NULL)
     FROM inbox l NOT INDEXED
     LEFT JOIN issues i ON i.id = l.issue_id
@@ -640,7 +662,10 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
     let actor: Option<String> = r.get(8)?;
     let by = match kind {
         // Nonlinear asks about a folder, and the name in there is what it asks about.
-        InboxKind::FromNonlinear | InboxKind::NewFolder | InboxKind::Triage => None,
+        InboxKind::FromNonlinear
+        | InboxKind::NewFolder
+        | InboxKind::Triage
+        | InboxKind::AccountLow => None,
         // Whoever ended the claim, it was theirs.
         InboxKind::NeedsSomebody => match r.get::<_, Option<i64>>(9)? {
             Some(crew) => Some(shown(conn, format!("crew:{crew}"))?),
@@ -652,7 +677,7 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         },
     };
     let (text, outside): (Option<String>, bool) = match kind {
-        InboxKind::Stuck | InboxKind::Automation => (r.get(10)?, false),
+        InboxKind::Stuck | InboxKind::Automation | InboxKind::AccountLow => (r.get(10)?, false),
         InboxKind::NeedsSomebody => {
             let reason: Option<String> = r.get(10)?;
             let words: Option<String> = r.get(11)?;
@@ -710,11 +735,12 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
         None
     };
     let line = InboxLine {
+        account: r.get(36)?,
         reason: r.get(26)?,
         view: r.get(28)?,
         room,
         project: r.get(24)?,
-        update: r.get(36)?,
+        update: r.get(37)?,
         page_note: if kind == InboxKind::PageNote {
             Some(nonlinear_wire::PageNoteLink {
                 id: r.get(30)?,
@@ -1170,6 +1196,8 @@ impl Store {
             let open = open_condition("s.kind");
             let sql = format!(
                 "{LINES} AND l.event_id NOT IN ({hidden}) AND (l.kind IN ({}) OR chosen) AND l.id > ?2 AND l.read_at IS NULL
+                     AND (l.kind <> 'account_low' OR l.event_id > coalesce(
+                         (SELECT CAST(value AS INTEGER) FROM settings WHERE key='usage.before_restore'), 0))
                      AND l.done_at IS NULL
                      AND (l.kind <> 'needs_your_check'
                           OR l.issue_id IN (SELECT value FROM json_each(?4)))
@@ -1193,7 +1221,11 @@ impl Store {
                     title = Some(conn.query_row(sql, [project], |r| r.get(0))?);
                     outside |= crate::imported::from_outside(conn, "project", project)?;
                 }
+                if line.kind == InboxKind::AccountLow {
+                    title = line.text;
+                }
                 notices.push(WorthNotice {
+                    account: line.account,
                     chosen: row.get(29)?,
                     ask: line.ask,
                     line: line.id,

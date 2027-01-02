@@ -933,7 +933,8 @@ impl Store {
     /// The regular housekeeping, called every 30 seconds.
     pub fn tick(&self) -> Result<(), CoreError> {
         self.housekeeping()?;
-        self.run_schedules()
+        self.run_schedules()?;
+        self.key_notices_on_time()
     }
 
     /// The server saves its sign of life without waiting for scheduled issues.

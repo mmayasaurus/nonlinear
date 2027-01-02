@@ -18,7 +18,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import { KeyChatFoot } from '../keys/chat-spend.tsx'
 import { inSmallWindow, mayAttach, taken } from '../files/drop.tsx'
 import {
-  AfterMessage, ContextUsed, Fine, useHandoff, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useChatTools, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
+  AfterMessage, ChatUsage, ContextUsed, Fine, useHandoff, isBusy, issueFrom, modelOf, More, NOT_KEPT, OtherModel, paidSays, plainSetting, plainWords, Said, settingOfDraft, Trouble, Tune, useChatTools, useLimitWait, useTuner, useWish, TEXT_ONLY, waitsFor, whyHeld, whyNoSending, WORDS, Write, Where,
   type ChatProps, type ChatWriting, type GoingAlong,
 } from './from-chats.ts'
 import { Changed, type Undoing } from './changed.tsx'
@@ -107,6 +107,7 @@ function One(props: TalkProps | Panel) {
   const sent = actions?.saving ?? {}
   const model = modelOf(chat, models)
   const about = model && more[model.id]
+  const limitWait = useLimitWait(page)
   const [opens, setOpens] = useState<'tune' | 'fine' | 'goes_on' | 'too' | 'sees' | null>(null)
   const { box, ...tools } = useChatTools(props.chat, setOpens)
   // Whoever closes it did so here. Else the keys rest.
@@ -232,7 +233,7 @@ function One(props: TalkProps | Panel) {
               return [
                 tools.day(i, one.at),
                 <Said key={one.id} one={one} {...tools.message(one.id)}
-                  onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined} model={lead.start} waitsFor={waitsFor(page, moreOfChat, away)} isLast={one === tools.last} pictureOf={pictureOf} />,
+                  onHandoff={handoff.open} onRestore={one.id === page.boundary ? handoff.restore : undefined} model={lead.start} waitsFor={limitWait.waitsFor ?? waitsFor(page, moreOfChat, away)} isLast={one === tools.last} pictureOf={pictureOf} />,
                 afterMessage && <AfterMessage key={`after ${String(one.id)}`} id={one.id} render={afterMessage} returnTo={toLine} />,
                 ...(its?.rests ?? []).map((line) => <Rests key={`rests ${line.key}`} line={line} />),
                 ...(its?.steps ?? []).map((step) => <Step key={`step ${step.key}`} step={step} />),
@@ -261,7 +262,7 @@ function One(props: TalkProps | Panel) {
           </ol>
           <div role="status" className="chat-between">
             <AllOff value={off}>
-              <Trouble {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }} returnTo={toLine} more={about} onOther={() => { setOpens('goes_on') }} />
+              {!limitWait.hidesCard && <Trouble {...{ page, accounts, companyKeys, accountsHref, model, moreOfChat, saving, does }} returnTo={toLine} more={about} onOther={() => { setOpens('goes_on') }} />}
             </AllOff>
           </div>
         </div>
@@ -279,6 +280,7 @@ function One(props: TalkProps | Panel) {
 
       {tools.end}
       <AllOff value={off}>
+        <ChatUsage {...{ page, models, accounts, companyKeys, more }} isShown={props.chat.showAccountUsage} off={off ?? props.chat.sendOff} onOther={() => { setOpens('goes_on') }} />
         <AboutIssue issue={issue} onLetGo={letGo} kind={(issue === null ? undefined : here.issueOf(issue)?.status_kind) ?? 'todo'} field={field}>
           {(chip) => (
             <Write said={said}

@@ -36,6 +36,7 @@ import type { SavedView } from "./SavedView.ts";
 import type { SetFavorites } from "./SetFavorites.ts";
 import type { ShownInTrash } from "./ShownInTrash.ts";
 import type { Snooze } from "./Snooze.ts";
+import type { TellAt } from "./TellAt.ts";
 import type { ToTrash } from "./ToTrash.ts";
 import type { TrashId } from "./TrashId.ts";
 import type { TriageRule } from "./TriageRule.ts";
@@ -61,4 +62,4 @@ blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: str
 /**
  * Grant from a matching pull request. None revokes by account ID alone.
  */
-pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } } | { "build_opinion": OpinionPlan } | { "ask_about_idea": OpinionIdea } | { "request_opinions": { id: string, who: Array<string>, until: number | null, options: OpinionOptions, } } | { "end_opinions": { round: number, } } | { "choose_summary_writer": { round: number, name: string, } };
+pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } } | { "build_opinion": OpinionPlan } | { "ask_about_idea": OpinionIdea } | { "request_opinions": { id: string, who: Array<string>, until: number | null, options: OpinionOptions, } } | { "end_opinions": { round: number, } } | { "choose_summary_writer": { round: number, name: string, } } | { "tell_at": { account: string | null, at: Array<TellAt> | null, } };

@@ -367,6 +367,10 @@ pub struct ChatPage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<ChatChapter>>"))]
     pub chapters: Vec<ChatChapter>,
+    // Other windows in the same program, for the owner's usage warning.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<crate::LimitView>>"))]
+    pub other_limits: Vec<crate::LimitView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -134,6 +134,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Relate { .. } | Op::Unrelate { .. } => how_issues_are_tied,
         Op::Owner(op) => match op {
             OwnerOp::Follow { .. }
+            | OwnerOp::TellAt { .. }
             | OwnerOp::ViewBell { .. }
             | OwnerOp::SaveView(_)
             | OwnerOp::SetFavorites(_)
@@ -3937,7 +3938,8 @@ async fn what_the_owner_is_told() {
             InboxKind::NeedsYourCheck,
             InboxKind::FromNonlinear,
             InboxKind::NewFolder,
-            InboxKind::Finished
+            InboxKind::Finished,
+            InboxKind::AccountLow,
         ]
     );
 

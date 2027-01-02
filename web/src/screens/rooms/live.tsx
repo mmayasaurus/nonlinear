@@ -1,3 +1,4 @@
+import { planRef, runningAs } from '../crew/words.ts'
 import { activeScreen } from '../../parts/panes/active.ts'
 import { usePaneSize } from '../../parts/panes/active.ts'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
@@ -24,6 +25,7 @@ import type { SaidView as Message } from '../../wire/SaidView.ts'
 import { allEmoji, marksOn, Reactions } from '../yours/reactions.tsx'
 import { useMedia } from '../appearance/wear.ts'
 import { copyLater } from '../copying.ts'
+import { UsageLine } from '../chats/usage-line.tsx'
 import { Beside, useMembers } from '../crew/live-crew.tsx'
 import { agentNow } from '../crew/there.ts'
 import { FactInFull } from '../find/fact.tsx'
@@ -36,7 +38,7 @@ import { Problem } from '../panes/sending.tsx'
 import { useIsBuilt } from '../shell/around.ts'
 import { ProjectPlace } from '../project/place.tsx'
 import { entryNow, useGo, useWords } from '../shell/router.tsx'
-import { addressOf } from '../shell/screen.ts'
+import { addressOf, agentPage } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { Asking } from '../waiting/waiting.tsx'
 import { Become, withProject } from './become.tsx'
@@ -110,6 +112,7 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
   const store = useStore()
   const { crew, owner_name, projects } = useBasics()
   const { members } = useMembers()
+  const { answer: limits } = useAnswer({ window: 'limits' }, { parts: ['usage', 'crew'] })
   const key = roomKey(room)
   const sameRoom = useSameIssue(key)
   const { page, isLoading, problem, onEarlier } = usePage(room, sameRoom)
@@ -304,6 +307,10 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       listing.send({ window: { list_room: { issue: id, hide: true } } }, () => { if (entryNow() === entry) go.to(addressOf('/rooms')) })
     } : undefined,
   }
+  const lastBy = new Map<string, SaidView>()
+  for (const line of page?.lines ?? []) {
+    if ('said' in line) lastBy.set(line.said.by, line.said)
+  }
   const props: RoomProps = {
     controls,
     jump: search?.post === post ? search.hit : linked, markedAll: markedThrough > 0, onDecide: decide, onOpenDecision: showDecision, hidesSettled,
@@ -311,6 +318,18 @@ function useRoom({ room, name }: Pick<RoomView, 'room' | 'name'>) {
       {...controls}
     />,
     onCopyLink: (post) => { copyLater('The message link', Promise.resolve(roomHref(room, post))) },
+    underAgent: (said, id) => {
+      const last = lastBy.get(said.by)
+      if (!last || saidKey(last.id) !== saidKey(said.id)) return null
+      const member = members.find(({ crew }) => crew.id === id)
+      if (!member) return null
+      const { account } = runningAs(member)
+      const plan = limits?.find((one) => one.name === account)
+      if (!plan?.known) return null
+      return <UsageLine scope={`agent.${String(id)}`} family={plan.family} model={member.plan?.model} label={plan.name} known={plan.known}
+        account={planRef(plan.program, plan.account)}
+        onSwitch={limits?.some((one) => one.name !== plan.name && one.family === plan.family) ? () => { go.to(agentPage(id)) } : undefined} />
+    },
     underComment: (comment) => detail && <AllOff value={off}><CommentReactions key={comment} issue={detail} comment={comment} /></AllOff>,
     here: { room, name, agents, fields: detail?.fields, holder: agents.find((a) => a.name === row?.claim?.crew), status: row?.status_kind, hasCircle: false },
     sameRoom, page, off, others: all, owner: owner_name ?? 'You', writing, isLoading, onEarlier, issue,

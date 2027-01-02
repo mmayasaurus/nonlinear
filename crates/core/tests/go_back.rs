@@ -268,6 +268,28 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
         .pick_key_model(&owner_ctx(), key, "model-a")
         .unwrap();
     let snapshot = worked(&p.store, p.top.path());
+    let week: nonlinear_core::Allowance = nonlinear_core::Limit {
+        name: "Week".into(),
+        used: 93.,
+        window: Some(10080),
+        full_again: Some(p.clock.now() + 86_400_000),
+    }
+    .into();
+    let read = |store: &Store| {
+        store
+            .save_allowances(
+                nonlinear_core::AiProgram::Claude,
+                None,
+                std::slice::from_ref(&week),
+            )
+            .unwrap();
+        store
+            .worth_a_notice(0, 100)
+            .unwrap()
+            .iter()
+            .any(|n| n.kind == nonlinear_wire::InboxKind::AccountLow)
+    };
+    assert!(read(&p.store));
     let seen = p.store.company_key(key).unwrap().row.changed_at;
     p.store
         .company_key_state(&owner_ctx(), key, seen, true, None, None)
@@ -313,6 +335,7 @@ fn going_back_puts_the_backup_in_the_place_of_the_data_folder_and_keeps_what_was
     p.again();
     assert_eq!(p.store.after_going_back().unwrap(), Some(went.clone()));
     is_from_the_backup(&p.store);
+    assert!(!read(&p.store), "the same allowance was already announced");
     // A choice in the backup must not revive permission to spend.
     assert!(p.store.key_picks().unwrap().is_empty());
     assert_eq!(

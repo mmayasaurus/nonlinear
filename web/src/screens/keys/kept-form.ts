@@ -22,6 +22,8 @@ export interface KeptForm {
   dayLimit: LimitDraft
   monthLimit: LimitDraft
   monthDay: number
+  saveWork?: string
+  remind?: boolean
   retryId: RetryId
   whichHosts: WhichHosts
   onlyHosts: string

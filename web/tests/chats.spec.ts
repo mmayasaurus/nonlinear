@@ -849,14 +849,12 @@ for (const [name, title, says, actions] of troubles) {
   })
 }
 
-test('while nothing can be sent, what was written stays, and the button says why', async ({ page }) => {
+test('at the limit the owner can still send what was written', async ({ page }) => {
   await open(page, 'chats/letter')
-  await field(page).focus()
-  await page.keyboard.press('Enter')
-  expect(await did(page)).toEqual([])
-  await expect(field(page)).toHaveValue('Warmer, please. She knitted it herself.')
-  await button(page, 'Send').focus()
-  await expect(page.getByRole('tooltip')).toHaveText('Not before the plan starts again')
+  const words = 'Warmer, please. She knitted it herself.'
+  await expect(field(page)).toHaveValue(words)
+  await button(page, 'Send').press('Enter')
+  expect(await did(page)).toEqual([['say', { words, files: [] }]])
 })
 
 test('a chat goes on with another model, and what was written stays', async ({ page }) => {

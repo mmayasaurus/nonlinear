@@ -24,4 +24,4 @@ title: string | null,
 /**
  * Somebody outside wrote the title.
  */
-outside: boolean, corrected: boolean, };
+outside: boolean, account?: string, corrected: boolean, };

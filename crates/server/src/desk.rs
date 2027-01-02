@@ -237,6 +237,8 @@ impl fmt::Debug for Opened {
 /// that they can stand on a locked screen: nothing but these ever gets there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MacNotice {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
     pub ask: Option<i64>,
     /// The number of its line in the Inbox. No two notices have the same.
     pub line: i64,
@@ -258,6 +260,7 @@ impl From<WorthNotice> for MacNotice {
         // Whoever wrote the title: the app takes out what could mislead, for every one.
         let WorthNotice {
             chosen: _,
+            account,
             ask,
             line,
             at,
@@ -269,6 +272,7 @@ impl From<WorthNotice> for MacNotice {
             corrected,
         } = worth;
         MacNotice {
+            account,
             ask,
             line,
             at,

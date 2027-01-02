@@ -12,6 +12,7 @@ import type { Company } from '../../wire/Company.ts'
 import type { CompanyKeys } from '../../wire/CompanyKeys.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
 import { Goes } from '../goes.tsx'
+import { AccountNotices } from '../crew/account-notices.tsx'
 import { HeardAt } from '../crew/heard.tsx'
 import {
   companyNameOf,
@@ -316,6 +317,7 @@ function KeyRowLine({
         </p>
       )}
 
+      <AccountNotices api={row} />
       <div className="keys-meta">
         <div className="keys-spend-line">
           <KeyLink row={row} companies={companies} billing />

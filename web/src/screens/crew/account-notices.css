@@ -1,0 +1,42 @@
+@layer screens {
+  .account-notices {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    color: var(--mut);
+    font-size: 13px;
+
+    > .button svg { transform: rotate(90deg); }
+  }
+
+  .notice-nearly {
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-weight: 600;
+    }
+
+    p {
+      color: var(--mut);
+      font-size: 13px;
+    }
+  }
+
+  .notice-rules {
+    display: grid;
+    gap: 8px;
+  }
+
+  .notice-rule {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 14px;
+  }
+}

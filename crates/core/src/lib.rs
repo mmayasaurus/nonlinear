@@ -1,6 +1,7 @@
 //! Every rule, and the only code that touches the database.
 
 mod access;
+mod account_notices;
 mod accounts;
 mod asks;
 mod at_work;
@@ -192,6 +193,7 @@ pub use backup_let_go::{BackupFolder, LetGo};
 pub use backup_opened::{OpenedBackup, Stayed, close_backup, kept_in_copies, others_in_copy};
 pub use pages::{FileForExport, PageForExport, file_addresses, linked_names};
 // Hooks for tests only.
+pub use account_notices::HeldChat;
 #[cfg(feature = "testing")]
 pub use backup_let_go::{LetGoStep, Meddle};
 pub use backup_needs::{CopyOf, Doubt};

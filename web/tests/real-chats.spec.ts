@@ -291,6 +291,26 @@ test('two windows share a long chat reminder and keep one line per crossing', as
   await expect(said(other).getByText('This chat uses 11 tokens.')).toHaveCount(1)
 })
 
+test('a five-hour warning opens from the keyboard and stays dismissed in another window', async ({ nonlinear, openWindow }) => {
+  const program = readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8')
+  nonlinear.program('codex', program.replace('else 36, resetsAt=2200000000)', 'else 91, resetsAt=2200000000), secondary=dict(windowDurationMins=10080, usedPercent=96, resetsAt=2200500000)'))
+  const page = await openWindow({ path: '/chats', size: 'least' })
+  await button(page, /^model-1\b/).click()
+  await field(page).fill('Hello')
+  await button(page, 'Send').click()
+  const line = page.locator('.usage-line')
+  await expect(line).toContainText('You’ve used 91% of your 5-hour limit.')
+  await line.getByRole('button', { name: 'Details' }).press('Enter')
+  await expect(line.locator('.limit')).toContainText(['This week', '5 hours'])
+  const id = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  if (!id) throw new Error('The chat number is missing.')
+  const other = await openWindow({ path: `/chats?chat=${id}` })
+  await expect(other.locator('.usage-line')).toBeVisible()
+  await line.getByRole('button', { name: 'Dismiss usage warning' }).press('Enter')
+  await expect(other.locator('.usage-line')).toHaveCount(0)
+  await expect(line).toHaveCount(0)
+})
+
 test('the chat names the account and stops before using paid credits', async ({ nonlinear, openWindow }) => {
   nonlinear.program('codex', readFileSync(new URL('../../crates/server/tests/stand-ins/codex', import.meta.url), 'utf8'))
   const page = await openWindow({ path: '/chats' })
@@ -324,8 +344,14 @@ test('the chat names the account and stops before using paid credits', async ({ 
   // "Send" came back under the resting pointer, and takes no press until that has moved.
   await page.mouse.move(0, 0)
   await button(page, 'Send').click()
-  await expect(page.getByText('You’ve reached the limit for Codex')).toBeVisible()
+  const line = page.locator('.usage-line')
+  await expect(line).toContainText('You’ve reached your 5-hour limit.')
+  await expect(line).toContainText('Your next message will wait until')
+  await expect(line.getByRole('button', { name: 'Dismiss usage warning' })).toHaveCount(0)
   await expect(page.getByText('Another question')).toBeVisible()
+  await expect(page.locator('.said-state').filter({ hasText: 'Waits until' })).toBeVisible()
+  await field(page).fill('One more')
+  await expect(button(page, 'Send')).toBeEnabled()
   expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(1)
 })
 

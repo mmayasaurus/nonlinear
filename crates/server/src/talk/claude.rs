@@ -377,7 +377,15 @@ impl Talk for Chat {
     }
 }
 
-fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitView, TalkError> {
+// As in the readings of the account, or the chat would show the same allowance twice.
+const WEEK: &str = "This week, all models";
+
+fn usage(
+    link: &Link,
+    model: &str,
+    stop: &AtomicBool,
+    now: i64,
+) -> Result<Vec<LimitView>, TalkError> {
     let unknown = || TalkError::Says(USAGE.into());
     let usage = control(
         link,
@@ -391,7 +399,7 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitV
     if usage["rate_limits_available"] != true {
         return Err(unknown());
     }
-    let mut tightest: Option<LimitView> = None;
+    let mut limits = Vec::new();
     let mut add = |name: &str, rate: &Value| -> Result<(), TalkError> {
         let used = rate["utilization"]
             .as_f64()
@@ -404,14 +412,12 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitV
         if full_again.is_some_and(|at| at <= now) {
             return Ok(());
         }
-        if tightest.as_ref().is_none_or(|old| used > old.used) {
-            tightest = Some(LimitView {
-                name: name.into(),
-                used,
-                full_again,
-                runs_out: None,
-            });
-        }
+        limits.push(LimitView {
+            name: name.into(),
+            used,
+            full_again,
+            runs_out: None,
+        });
         Ok(())
     };
     let model = model.to_ascii_lowercase();
@@ -421,7 +427,7 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitV
         }
         match key.as_str() {
             "five_hour" => add("5 hours", rate)?,
-            "seven_day" => add("This week", rate)?,
+            "seven_day" => add(WEEK, rate)?,
             "model_scoped" => {
                 for item in rate.as_array().ok_or_else(unknown)? {
                     let family = item["display_name"]
@@ -435,13 +441,13 @@ fn usage(link: &Link, model: &str, stop: &AtomicBool, now: i64) -> Result<LimitV
             }
             "seven_day_opus" | "seven_day_sonnet"
                 if model != "default" && !model.contains(&key[10..]) => {}
-            "seven_day_opus" | "seven_day_sonnet" | "seven_day_oauth_apps" => {
-                add("Weekly limit", rate)?
-            }
+            "seven_day_opus" => add("This week, Opus", rate)?,
+            "seven_day_sonnet" => add("This week, Sonnet", rate)?,
+            "seven_day_oauth_apps" => add("Weekly limit", rate)?,
             _ => add("Plan limit", rate)?,
         }
     }
-    tightest.ok_or_else(unknown)
+    super::readings(limits).ok_or_else(unknown)
 }
 
 // Only the initial greeting establishes a session. Every subsequent line
@@ -940,7 +946,7 @@ fn receive(
                 {
                     let name = match rate["rateLimitType"].as_str() {
                         Some("five_hour") => "5 hours",
-                        Some("seven_day") => "This week",
+                        Some("seven_day") => WEEK,
                         _ => "Plan limit",
                     };
                     if !to.send(Heard::Reading(LimitView {

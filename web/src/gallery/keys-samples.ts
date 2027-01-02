@@ -40,6 +40,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
     spent: 31_400_000,
     held: 0,
     unknown: 0,
+    today_unknown: 0, day_ends: ago(-1440), month_ends: ago(-43200),
     left_there: null,
   },
   {
@@ -60,6 +61,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
     spent: 46_200_000,
     held: 500_000,
     unknown: 0,
+    today_unknown: 0, day_ends: ago(-1440), month_ends: ago(-43200),
     left_there: null,
   },
   {
@@ -79,6 +81,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
     spent: 12_400_000,
     held: 0,
     unknown: 3,
+    today_unknown: 0, day_ends: ago(-1440), month_ends: ago(-43200),
     left_there: [34_800_000, ago(4)],
   },
   {
@@ -103,6 +106,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
     spent: 0,
     held: 0,
     unknown: 0,
+    today_unknown: 0, day_ends: ago(-1440), month_ends: ago(-43200),
     left_there: null,
   },
   {
@@ -122,6 +126,7 @@ export const sampleKeyRows: readonly KeyRow[] = [
     spent: 8_500_000,
     held: 0,
     unknown: 0,
+    today_unknown: 0, day_ends: ago(-1440), month_ends: ago(-43200),
     left_there: null,
   },
 ]

@@ -6,6 +6,7 @@ use super::{Card, clean};
 
 pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
     MacNotice {
+        account: None,
         ask: (kind == InboxKind::Reported).then_some(line),
         line,
         at: 1_000 + line,
@@ -70,6 +71,7 @@ fn a_notice_says_what_happened_and_the_issue() {
             "agent-a updated an issue",
             "Issues added to a saved view",
             "agent-a suggested changes to a page",
+            "AI account usage",
             "agent-a replied on a canvas",
         ]
     );
@@ -97,6 +99,7 @@ fn what_isnt_known_is_left_out() {
 #[test]
 fn a_new_folder_is_never_named() {
     let bare = MacNotice {
+        account: None,
         ask: None,
         line: 4,
         at: 1_000,
@@ -197,6 +200,12 @@ fn an_issue_that_is_none_leads_nowhere_else() {
 /// Also for a single one: not everything stands under "Waiting on you".
 #[test]
 fn without_an_issue_the_kind_says_where_a_notice_leads() {
+    let mut low = notice(4, InboxKind::AccountLow);
+    low.issue = None;
+    low.account = Some("key/1".into());
+    let card = Card::of(&[low], "one", None);
+    assert_eq!(card.address, "/settings/accounts?account=key/1");
+    assert!(super::opens_account(&card.address));
     let waits = [
         InboxKind::Asked,
         InboxKind::Reported,
@@ -208,7 +217,9 @@ fn without_an_issue_the_kind_says_where_a_notice_leads() {
         let mut one = notice(4, kind);
         one.issue = None;
         one.ask = None;
-        let leads = if waits.contains(&kind) {
+        let leads = if kind == InboxKind::AccountLow {
+            "/settings/accounts"
+        } else if waits.contains(&kind) {
             "/waiting"
         } else {
             "/inbox"

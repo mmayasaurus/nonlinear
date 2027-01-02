@@ -283,7 +283,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         "ask.over" | "ask.told" => (&[Part::Asks], Others::None),
         "bell.set" => (&[Part::Prefs, Part::Inbox], Others::None),
-        "bell.arrived" | "inbox.read" => (&[Part::Inbox], Others::None),
+        "account.low" | "bell.arrived" | "inbox.read" => (&[Part::Inbox], Others::None),
         "backup.not_copied" | "backup.second_folder" => (&[Part::Backups], Others::None),
         "folders.ask" | "pref.set" => (&[Part::Prefs], Others::None),
         "tokens.count" => (&[Part::Usage], Others::None),

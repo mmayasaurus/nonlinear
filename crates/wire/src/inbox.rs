@@ -71,6 +71,7 @@ pub enum InboxKind {
     InView,
     /// An agent suggested changes to a page. One line for each page and author, as long as one waits.
     PageSuggested,
+    AccountLow,
     /// An agent wrote to the owner in a note on a canvas, or can't make a screen it was asked for.
     CanvasNote,
     /// Something that this version doesn't know, because a later one wrote it. Who did it,
@@ -80,7 +81,7 @@ pub enum InboxKind {
 
 impl InboxKind {
     /// All that this version knows.
-    pub const ALL: [InboxKind; 24] = [
+    pub const ALL: [InboxKind; 25] = [
         InboxKind::Asked,
         InboxKind::Reported,
         InboxKind::Stuck,
@@ -104,6 +105,7 @@ impl InboxKind {
         InboxKind::Activity,
         InboxKind::InView,
         InboxKind::PageSuggested,
+        InboxKind::AccountLow,
         InboxKind::CanvasNote,
     ];
 
@@ -132,6 +134,7 @@ impl InboxKind {
             InboxKind::PageNote => "page_note",
             InboxKind::VoteEnded => "vote_ended",
             InboxKind::OpinionsEnded => "opinions_ended",
+            InboxKind::AccountLow => "account_low",
             InboxKind::PageSuggested => "page_suggested",
             InboxKind::CanvasNote => "canvas_note",
             InboxKind::PullMerged => "pull_merged",
@@ -168,6 +171,7 @@ impl InboxKind {
             | InboxKind::PageNote
             | InboxKind::VoteEnded
             | InboxKind::OpinionsEnded
+            | InboxKind::AccountLow
             | InboxKind::PageSuggested
             | InboxKind::CanvasNote
             | InboxKind::Triage
@@ -182,7 +186,8 @@ impl InboxKind {
     /// One that this version doesn't know never does: there are no words for it.
     pub fn notifies_at_first(self) -> bool {
         match self {
-            InboxKind::Asked
+            InboxKind::AccountLow
+            | InboxKind::Asked
             | InboxKind::Stuck
             | InboxKind::NeedsYourCheck
             | InboxKind::FromNonlinear
@@ -307,6 +312,9 @@ pub struct InboxLine {
     pub page_suggested: Option<PageSuggestedLink>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
+    pub account: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
     pub canvas_note: Option<CanvasNoteLink>,
 }
 
@@ -404,6 +412,9 @@ pub struct WorthNotice {
     pub title: Option<String>,
     /// Somebody outside wrote the title.
     pub outside: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub account: Option<String>,
     // An agent corrected an update that is out.
     pub corrected: bool,
 }

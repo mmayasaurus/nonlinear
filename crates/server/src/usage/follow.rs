@@ -461,6 +461,18 @@ fn ask_plans(app: &App, look: Look) -> Result<(), CoreError> {
         if let Err(why) = store.save_allowances(program, account.id, &answer) {
             not_saved = Some(why);
         } else if !answer.is_empty() {
+            if answer
+                .iter()
+                .any(|one| !matches!(one.left, AllowanceLeft::NotKnown(_)))
+            {
+                app.talks.reconsider_limit(
+                    app,
+                    nonlinear_wire::ChatPlace::Account {
+                        program,
+                        account: account.id,
+                    },
+                );
+            }
             // A saved reading has its own time. It can cease to count if the clock goes back.
             app.counting
                 .tried()

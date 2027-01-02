@@ -150,7 +150,10 @@ export function conflictsWithProof(to: JsonValue, now: JsonValue): boolean {
 /** What a call keeps for the owner, and under which name: a choice, or a draft. The look is a choice too,
     with a call of its own: the core checks it, and can take it back. */
 export function prefOf(op: Op): Choice | LookChange | DraftChange | undefined {
-  if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object' && 'set_look' in op.owner) return { key: lookPref, value: op.owner.set_look }
+  if (typeof op === 'object' && 'owner' in op && typeof op.owner === 'object') {
+    if ('set_look' in op.owner) return { key: lookPref, value: op.owner.set_look }
+    if ('tell_at' in op.owner) return { key: `tell_at.${op.owner.tell_at.account ?? 'all'}`, value: op.owner.tell_at.at }
+  }
   if (typeof op !== 'object' || !('window' in op) || typeof op.window !== 'object') return undefined
   if ('set_pref' in op.window) return op.window.set_pref
   return 'set_draft' in op.window ? op.window.set_draft : undefined
@@ -253,6 +256,7 @@ export function choiceOf(op: Op): string | undefined {
   }
   if (!('owner' in op) || typeof op.owner === 'string') return undefined
   const { owner } = op
+  if ('tell_at' in owner) return prefThing(`tell_at.${owner.tell_at.account ?? 'all'}`)
   if ('follow' in owner) return notificationChoice(owner.follow.what)
   if ('view_bell' in owner) {
     const { view, begins } = owner.view_bell

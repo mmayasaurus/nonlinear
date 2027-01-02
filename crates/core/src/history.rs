@@ -962,6 +962,7 @@ fn words(
                 _ => None,
             },
         },
+        "account.low" => text("reason"),
         "bell.arrived" => number("count")
             .and_then(|n| usize::try_from(n).ok())
             .map(|count| nonlinear_wire::counted(count, "issue")),

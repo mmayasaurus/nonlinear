@@ -31,4 +31,4 @@ branches?: Array<ChatFrom>,
 /**
  * In the order of their messages, also those of messages that aren't here yet.
  */
-chapters?: Array<ChatChapter>, };
+chapters?: Array<ChatChapter>, other_limits?: Array<LimitView>, };

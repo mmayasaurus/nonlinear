@@ -177,9 +177,9 @@ pub use usage::{
     AccountLimits, AccountTokens, Agent, AgentStats, AgentTokens, Allowance, AllowanceHolds,
     AllowanceLeft, Behind, Checks, Counts, FilesRead, ForModels, HowLong, IssueTokens, KeySpend,
     KnownAllowances, KnownLimits, LOOK_BACK as USAGE_LOOK_BACK, Lasted, Limit, LimitView, MayBegin,
-    ModelTokens, NoIssueTokens, NotKnownWhy, OLD as USAGE_OLD, OtherTokens, ProgramTokens,
-    ProjectStats, ProjectTokens, Reading, SessionFolder, StuckTimes, TokenDay, TokenPrice, Tokens,
-    Took, WorkDay, WorkStats, WouldCost, may_begin, room_for_time_left, runs_out,
+    ModelTokens, Money, NoIssueTokens, NotKnownWhy, OLD as USAGE_OLD, OtherTokens, ProgramTokens,
+    ProjectStats, ProjectTokens, Reading, SessionFolder, StuckTimes, TellAt, TokenDay, TokenPrice,
+    Tokens, Took, WorkDay, WorkStats, WouldCost, may_begin, room_for_time_left, runs_out,
 };
 pub use views::{
     AskView, Attached, AttachedFile, AttachmentView, ChecksIt, ClaimReply, ClaimView, CommentView,

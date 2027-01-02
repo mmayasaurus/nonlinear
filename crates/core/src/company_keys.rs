@@ -48,6 +48,25 @@ fn starts(now: Ms, day: u8) -> Result<(Ms, Ms), CoreError> {
     ))
 }
 
+// Both ends use the same local calendar as starts, including short months and clock changes.
+fn ends(now: Ms, day: u8) -> Result<(Ms, Ms), CoreError> {
+    if !(1..=31).contains(&day) {
+        return Err(changed());
+    }
+    let zone = TimeZone::system();
+    let clock = || CoreError::Internal("Check the date on your Mac.".into());
+    let mut last = day_of(now, &zone).ok_or_else(clock)?;
+    let tomorrow = last.tomorrow().map_err(|_| clock())?;
+    while last.day() != (day as i8).min(last.last_of_month().day()) {
+        last = last.tomorrow().map_err(|_| clock())?;
+    }
+    let next = last.tomorrow().map_err(|_| clock())?;
+    Ok((
+        beginning_of(tomorrow, &zone).ok_or_else(clock)?,
+        beginning_of(next, &zone).ok_or_else(clock)?,
+    ))
+}
+
 #[derive(Default)]
 struct Totals {
     spent: u64,
@@ -86,7 +105,15 @@ fn shared(conn: &Connection) -> Result<(KeyLimit, Ms), CoreError> {
     )?)
 }
 
-fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
+pub(crate) fn in_use(conn: &Connection) -> Result<Vec<i64>, CoreError> {
+    let mut rows =
+        conn.prepare_cached("SELECT id FROM company_keys WHERE state='saved' ORDER BY id")?;
+    Ok(rows
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
     let (item, settings, state, changed_at, left, at, models_at, ends_in) = conn
         .query_row("SELECT item,settings,state,changed_at,balance,checked_at,as_of,ends_in FROM company_keys WHERE id=?1", [id], |r| {
             Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get(3)?, r.get::<_, Option<i64>>(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
@@ -95,6 +122,7 @@ fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
         .ok_or_else(changed)?;
     let settings: KeySettings = serde_json::from_str(&settings)?;
     let (today, month) = starts(now, settings.limits.month_day)?;
+    let (day_ends, month_ends) = ends(now, settings.limits.month_day)?;
     let totals_day = totals(conn, Some(id), today)?;
     let total = totals(conn, Some(id), month)?;
     Ok(CompanyKey {
@@ -116,6 +144,9 @@ fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
             held: total.held,
             unknown: total.unknown,
             left_there: left.zip(at),
+            day_ends,
+            month_ends,
+            today_unknown: totals_day.unknown,
         },
     })
 }
@@ -155,6 +186,11 @@ impl Store {
         seen: Option<Ms>,
     ) -> Result<i64, CoreError> {
         owner_only(ctx)?;
+        if settings.save_work.is_some_and(|p| p > 100) {
+            return Err(CoreError::Invalid(
+                "Set the reminder to 1–100% or turn it off.".into(),
+            ));
+        }
         cents(settings.limits.day)?;
         cents(settings.limits.month)?;
         if !(1..=31).contains(&settings.limits.month_day) {
@@ -225,7 +261,37 @@ impl Store {
                 None,
                 Value::Null,
                 json!({"key_id":id,"state":state}),
-            )
+            )?;
+            if !remove && balance.is_some() {
+                crate::account_notices::key_read(tx, &read(tx.conn, id, tx.now)?.row, true)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What the company says is left now. Like any reading of usage it has no line in the
+    /// history, and the key stays as the owner saved it. `asked` is when the company was
+    /// asked: an answer that comes late never takes the place of a newer one. Says whether
+    /// it was saved.
+    pub fn company_key_balance(
+        &self,
+        id: i64,
+        seen: Ms,
+        asked: Ms,
+        balance: i64,
+    ) -> Result<bool, CoreError> {
+        self.without_history(|tx| {
+            // A later time than now is from before the clock was set back.
+            let rows = tx.conn.execute(
+                "UPDATE company_keys SET balance=?1, checked_at=?2
+                 WHERE id=?3 AND changed_at=?4 AND state='saved'
+                     AND (checked_at IS NULL OR checked_at<=?2 OR checked_at>?5)",
+                params![balance, asked, id, seen, tx.now],
+            )?;
+            if rows == 1 {
+                crate::account_notices::key_read(tx, &read(tx.conn, id, tx.now)?.row, true)?;
+            }
+            Ok(rows == 1)
         })
     }
 
@@ -402,7 +468,7 @@ impl Store {
                     KeyCost::Reported(n) | KeyCost::Estimated(n) => Some(n as i64),
                     KeyCost::Unknown => None,
                 };
-                tx.conn.execute(
+                let changed = tx.conn.execute(
                     "UPDATE key_holds SET settled=1,cost=?1,reported=?2,input=?3,output=?4
                     WHERE id=?5 AND key_id=?6 AND settled=0",
                     params![
@@ -414,6 +480,10 @@ impl Store {
                         bill.key_id
                     ],
                 )?;
+                if changed == 1 && cost.is_some() {
+                    let row = read(tx.conn, bill.key_id, tx.now)?.row;
+                    crate::account_notices::key_read(tx, &row, false)?;
+                }
             } else {
                 tx.conn.execute(
                     "UPDATE key_holds SET settled=1,cost=0,said=NULL WHERE id=?1 AND settled=0",

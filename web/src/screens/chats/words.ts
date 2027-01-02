@@ -27,7 +27,7 @@ export interface ChatAccount {
 
 export const ownerInCopy = (source: string) => `You, in ${source && source !== 'File or text' ? source : 'the copy'}`
 
-const isSamePlace = (one: ChatPlace, two: ChatPlace) =>
+export const isSamePlace = (one: ChatPlace, two: ChatPlace) =>
   'mac' in one
     ? 'mac' in two && one.mac.model === two.mac.model
     : 'key' in one

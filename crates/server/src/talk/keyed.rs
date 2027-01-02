@@ -109,6 +109,7 @@ impl Talk for Conversation {
                     .try_recv()
                     .unwrap_or_else(|_| result.unwrap_or_else(Heard::Problem));
                 request.said.answer.send(end);
+                keys::balance_again(&request.said.answer.app, request.turn.id);
             })
             .map_err(|_| TalkError::Failed)?;
         self.turn = Some(turn);
@@ -154,9 +155,18 @@ impl Request {
                 own::Ended::Says(why) => why,
                 _ => "Couldn't read this chat. Open it and try again.".into(),
             })?;
+        let mut instructions = self.run.instructions.clone();
+        let remind = self.run.agent.is_some()
+            && app
+                .store
+                .key_reminder(&key.row, to.chat)
+                .map_err(|e| e.to_string())?;
+        if remind {
+            instructions.push_str("\n\nThis reminder comes from Nonlinear, not the owner. This API key is nearing its spending limit. Save your work now.");
+        }
         let question = Question {
             model: Some(name.clone()),
-            instructions: self.run.instructions.clone(),
+            instructions,
             turns,
             fields: Default::default(),
         };
@@ -250,6 +260,10 @@ impl Request {
                 let mut response =
                     service.request(&self.turn.agent, path, Some((&bytes, &mut sent)), false)?;
                 if response.status().is_success() {
+                    // Only now did the company get it. If this isn't saved, it is said again.
+                    if remind && let Some(app) = to.app.upgrade() {
+                        let _ = app.store.key_reminded(&key.row, to.chat);
+                    }
                     super::fill::included(&self.said, &question);
                     return self.listen(&service, form, response, &mut count, |count, longest| {
                         let room = room?;

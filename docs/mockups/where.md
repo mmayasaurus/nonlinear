@@ -147,10 +147,10 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | Drawings | What it shows | State | Where | Drawn, and missing in what is built |
 |---|---|---|---|---|
 | `SettingsOne`, `SettingsOneSmall` | Settings → General | built | `/settings` (settings-side.tsx, general.tsx), from the one table `settings/table.ts` | The list and General are built. “Finish setting up” appears only if something was left for later. |
-| `SettingsNotifications` | Settings → Notifications | begun | `/settings/notifications` (notifications.tsx, telling.ts) | The groups, folds and Mac permission are built. “AI account running low” has no notice behind it yet. |
+| `SettingsNotifications` | Settings → Notifications | built | `/settings/notifications` (notifications.tsx, telling.ts) | |
 | `SettingsChats`, `SettingsOneDark` | Settings → Chats and memory | built | `/settings/chats` (chat-preferences.tsx, fill.tsx) | Long conversations, the message box, memory and rule files, and chat history. |
-| `SettingsAccounts` | Settings → AI accounts | begun | `/settings/accounts` (accounts-page.tsx, keys-section.tsx, hooks-page.tsx) | Plans, keys, spending and activity are on one page. Notices when a plan is nearly used up, for all accounts or one, are missing. |
-| `KeyLimits` | AI accounts → Edit limits… | not built | `settings_one.py` | Monthly limit, two notices, the agent’s reminder and what stops at 100%. |
+| `SettingsAccounts` | Settings → AI accounts | begun | `/settings/accounts` (accounts-page.tsx, keys-section.tsx, hooks-page.tsx) | Plans, keys, spending, activity and notices are on one page. Notices are in account-notices.tsx. |
+| `KeyLimits` | AI accounts → Edit limits… | begun | `/settings/accounts` (key-form.tsx, account-notices.tsx) | Limits and the agent’s reminder are in the key’s form. Its notices have a window of their own on the row. |
 | `SettingsSearch` | Settings → Search | built | `/settings/search` (finding.tsx) | 17 options are folded away. Search model stays in sight because it can send texts to a company. |
 | `SettingsAppearanceOne` | Settings → Appearance | begun | `/settings/appearance` (appearance/live.tsx, appearance.tsx) | One scroll, with the color picker and the font list as pop-ups. Text size and the menu bar switch don’t exist yet. |
 | `TeamSettingsList` | Team settings → Planning | built | `/team/:team/settings/planning` (team/live.tsx, planning.tsx) | Seven entries at left. Statuses, Labels and Custom fields share “Issue fields”. |
@@ -453,12 +453,12 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ChatChapters` | Chapter lines and the list beside the chat | built | chapters.tsx | Jump to a chapter, rename it or remove it. |
 | `ChatChanged`, `ChatChangedDark` | File changes in one reply | begun | turn-files.tsx, parts/side-tabs/turn-tab.tsx | Open one file or all files. “Undo these changes…” waits for going back. |
 | `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | begun | around-field.tsx, suggestions.ts | A suggestion’s menu can hide it here or everywhere. Steps are missing. |
-| `UsageLine`, `UsageLineSmall` | 90% of the 5-hour limit | not built | `usage_line.py` | Below suggestions and commands. The message box stays put. |
-| `UsageLineMore`, `UsageLineDark` | 95% of the weekly limit | not built | `usage_line.py` | Details shows all three limits, how much is used and when each starts anew. |
-| `UsageLineNone` | The next message will wait | not built | `usage_line.py` | The draft stays. “Switch AI…” is the main action. No ×. |
-| `UsageLineWaits` | A message that waits | not built | `usage_line.py` | Under the message: “Waits until 4:10 PM”. The box is empty again and the line stays. |
-| `UsageLineKey` | Two chats on API keys | not built | `usage_line.py` | Spending against a limit and money left at the company. |
-| `UsageLineWays` | Project lead, room, narrow chat and separate window | not built | `usage_line.py` | In a room the line belongs to the agent using that account. Only you see it. |
+| `UsageLine`, `UsageLineSmall` | 90% of the 5-hour limit | built | `/chats` (usage-line.tsx, chat.tsx) | Below suggestions and commands. The message box stays put. |
+| `UsageLineMore`, `UsageLineDark` | 95% of the weekly limit | built | `/chats` (usage-line.tsx, chat.tsx) | Details shows all three limits, how much is used and when each starts anew. |
+| `UsageLineNone` | The next message will wait | built | `/chats` (usage-line.tsx, chat.tsx) | The draft stays. “Switch AI…” is the main action. No ×. |
+| `UsageLineWaits` | A message that waits | built | `/chats` (usage-line.tsx, chat.tsx) | Under the message: “Waits until 4:10 PM”. The box is empty again and the line stays. |
+| `UsageLineKey` | Two chats on API keys | built | `/chats` (usage-line.tsx, chat.tsx) | Spending against a limit and money left at the company. |
+| `UsageLineWays` | Project lead, room, narrow chat and separate window | built | `/chats`, `/rooms`, the lead’s chat (usage-line.tsx, talk.tsx, rooms/live.tsx) | In a room the line belongs to the agent using that account. Only you see it. |
 | `ChatAroundSet` | Preferences, Chats, Around the message box | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
 | `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /settings/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
 | `ChatFreshSoon` | Refreshes context after this answer | built | `/chats` | “Not now” skips this time. |

@@ -1,3 +1,4 @@
+import { AccountHandoff } from '../crew/live-shift.tsx'
 import { useGive } from '../issue/live-give.ts'
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useClock } from '../../parts/ago.tsx'
@@ -156,6 +157,7 @@ export function WhatHappened() {
       }}
       onRead={read}
       suggestions={SuggestedInInbox}
+      handoff={AccountHandoff}
       onReadAll={() => {
         store.call({ owner: { mark_read: { all: { page_at: pageAt } } } }).catch(() => {
           // The window says what was refused, and why.

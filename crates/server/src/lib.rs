@@ -226,6 +226,9 @@ pub async fn serve_until(
         task::spawn_blocking(move || {
             if !app.is_practice() {
                 inside::take_away_what_was_left(&app);
+                if !app.is_only_looked_at() {
+                    app.resume_held_chats();
+                }
             }
             app.clear_copies(When::Start);
             code::save::resume(&app);

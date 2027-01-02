@@ -100,6 +100,12 @@ impl Jobs {
         end_what_has_gone(&self.app);
         if !app.is_practice() {
             attempt(&self.app, LOOKING, true, still_runs::look_again);
+            attempt(
+                &self.app,
+                "looking for notices about API keys",
+                true,
+                Store::key_notices_on_time,
+            );
             let (quiet, most) = (&mut self.quiet, self.app.settings.companion);
             attempt(&self.app, LOOKING, true, |store| quiet.listen(store, most));
         }

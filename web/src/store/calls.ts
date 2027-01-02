@@ -283,6 +283,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   move_page: number[]
   add_project: number
   add_status: number
+  tell_at: null
   follow: number[]
   view_bell: number[]
   save_view: [number, number[]]
@@ -749,6 +750,7 @@ const ownerKinds = {
   move_page: 'changes',
   add_project: 'changes',
   add_status: 'changes',
+  tell_at: 'changes',
   follow: 'changes',
   view_bell: 'changes',
   save_view: 'changes',

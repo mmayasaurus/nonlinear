@@ -657,6 +657,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::AddCrew(crew),
         OwnerOp::SaveField(number_field("Cost")),
+        OwnerOp::TellAt { account: None, at: None },
         OwnerOp::Follow {
             what: nonlinear_wire::BellTarget::Project(1),
             level: nonlinear_wire::Bell::Everything,

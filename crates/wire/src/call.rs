@@ -1207,6 +1207,10 @@ pub enum OwnerOp {
         round: i64,
         name: String,
     },
+    TellAt {
+        account: Option<String>,
+        at: Option<Vec<crate::TellAt>>,
+    },
 }
 
 /// The new team's number and the names of what came along and what stayed behind.

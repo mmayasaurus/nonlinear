@@ -443,3 +443,122 @@ fn a_fast_reset_cannot_hide_a_full_window_and_credits_only_come_after() {
         }
     ));
 }
+
+#[test]
+fn each_number_rings_once_until_the_allowance_starts_anew() {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_wire::{InboxFilter, InboxKind, TellAt};
+    let b = Bench::quick();
+    let agent = b.agent("agent-a", "Claude");
+    let save = |used, reset| {
+        let one = Allowance {
+            starts_anew: Some(reset),
+            ..limit("5 hours", used)
+        };
+        b.store
+            .save_allowances(AiProgram::Claude, None, &[one])
+            .unwrap();
+    };
+    let notices = |after| b.store.worth_a_notice(after, 10).unwrap();
+    let at = b.clock.now() + HOUR;
+    save(96., at);
+    assert!(notices(0).is_empty(), "short allowances start off");
+    let choices = [80, 90, 95].map(|percent| TellAt::Used {
+        percent,
+        allowance: Some("5 hours".into()),
+    });
+    assert!(matches!(
+        b.store.tell_at(&agent.ctx(), None, Some(vec![])),
+        Err(CoreError::Forbidden(_))
+    ));
+    b.store
+        .tell_at(&owner_ctx(), Some("claude"), Some(choices.to_vec()))
+        .unwrap();
+    save(92., at);
+    save(92., at);
+    let first = notices(0);
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].kind, InboxKind::AccountLow);
+    assert!(first[0].title.as_deref().unwrap().contains("8% left"));
+    save(96., at);
+    let second = notices(first[0].line);
+    assert_eq!(second.len(), 1);
+    let lines = b
+        .store
+        .inbox(InboxFilter::Happened, None, 10)
+        .unwrap()
+        .lines;
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0].count, 2);
+    assert_eq!(lines[0].account.as_deref(), Some("claude"));
+    b.clock.advance(HOUR);
+    save(100., at);
+    assert!(notices(second[0].line).is_empty());
+    save(96., at + HOUR);
+    let third = notices(second[0].line);
+    assert_eq!(third.len(), 1);
+    // The same reset, said a little later each time, isn't a new one.
+    b.clock.advance(HOUR);
+    save(96., at + HOUR + 1_000);
+    assert!(notices(third[0].line).is_empty());
+    // A clock that was wrong for a while, and a reset that came early.
+    b.clock.advance(-2 * HOUR);
+    save(97., at + HOUR + 1_000);
+    assert!(notices(third[0].line).is_empty());
+    save(1., at + 6 * HOUR);
+    save(92.5, at + 6 * HOUR);
+    let last = notices(third[0].line);
+    assert_eq!(last.len(), 1);
+    assert!(last[0].title.as_deref().unwrap().contains(" 8% left"));
+}
+
+#[test]
+fn unknown_balances_and_different_units_never_cross_a_money_threshold() {
+    use nonlinear_core::testing::owner_ctx;
+    use nonlinear_wire::{Money, TellAt};
+    let b = Bench::quick();
+    let save = |left| {
+        let a = Allowance {
+            left,
+            ..limit("Balance", 0.)
+        };
+        b.store
+            .save_allowances(AiProgram::Claude, None, &[a])
+            .unwrap();
+    };
+    let choose = |currency: &str| {
+        let amount = Money {
+            currency: currency.into(),
+            micros: 5_000_000,
+        };
+        b.store
+            .tell_at(&owner_ctx(), None, Some(vec![TellAt::Left { amount }]))
+            .unwrap();
+    };
+    choose("EUR");
+    save(AllowanceLeft::Money {
+        left: 4_000_000,
+        of: None,
+    });
+    choose("USD");
+    save(AllowanceLeft::Credits(4.));
+    save(AllowanceLeft::NotKnown(NotKnownWhy::NotTold));
+    assert!(b.store.worth_a_notice(0, 1).unwrap().is_empty());
+    save(AllowanceLeft::Money {
+        left: 4_000_000,
+        of: None,
+    });
+    let notice = b.store.worth_a_notice(0, 1).unwrap();
+    assert!(notice[0].title.as_deref().unwrap().contains("$4.00 left"));
+    let balance = |left| save(AllowanceLeft::Money { left, of: None });
+    balance(4_500_000);
+    assert!(
+        b.store
+            .worth_a_notice(notice[0].line, 1)
+            .unwrap()
+            .is_empty()
+    );
+    balance(7_000_000);
+    balance(4_000_000);
+    assert_eq!(b.store.worth_a_notice(notice[0].line, 1).unwrap().len(), 1);
+}

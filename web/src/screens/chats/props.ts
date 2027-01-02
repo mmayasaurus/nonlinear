@@ -114,6 +114,7 @@ export interface ChatDoes {
 }
 
 export interface ChatProps {
+  showAccountUsage?: boolean
   /** A message to bring into view when arriving from Search. */
   found?: { id: number; words: string } | undefined
   contextSettings?: ReactNode

@@ -510,6 +510,30 @@ pub(crate) struct Settled {
 pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError> {
     crate::automations::after_restore(tx, None)?;
     crate::bells::after_restore(tx.conn)?;
+    // Leave the unread lines in place, but never notify again for the backup's events.
+    tx.conn.execute(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('usage.before_restore',?1)",
+        [newest_event(tx.conn)?.to_string()],
+    )?;
+    // A message that waited for a reset on that day waits for the owner now.
+    crate::account_notices::let_held_go(tx)?;
+    if let Way::GoBack { replaced, .. } = &way
+        && let Some(usage) = &replaced.usage
+    {
+        tx.conn
+            .execute("DELETE FROM settings WHERE key='usage.restored'", [])?;
+        for (key, value) in usage {
+            tx.conn.execute(
+                "INSERT OR REPLACE INTO settings(key,value) VALUES(?1,?2)",
+                [key, value],
+            )?;
+        }
+    } else {
+        tx.conn.execute(
+            "INSERT OR REPLACE INTO settings(key,value) VALUES('usage.restored',?1)",
+            [tx.now.to_string()],
+        )?;
+    }
     if matches!(way, Way::GoBack { .. }) {
         finding_off(tx.conn, tx.now, true)?;
     }
@@ -728,6 +752,7 @@ pub(crate) fn settle(tx: &Tx) -> Result<(), CoreError> {
 /// `None` can't be read.
 #[derive(Debug, Default)]
 pub(crate) struct Replaced {
+    usage: Option<Vec<(String, String)>>,
     /// The last number of each table that gives none out twice.
     last: Option<BTreeMap<String, i64>>,
     /// The next number for an issue, by the prefix of the team. Also of those that an earlier
@@ -808,7 +833,12 @@ impl Replaced {
             next.extend(numbers("SELECT prefix, next_number FROM teams")?);
             Ok(next)
         };
+        let usage = || -> rusqlite::Result<Vec<(String, String)>> {
+            conn.prepare("SELECT key,value FROM settings WHERE key GLOB 'usage.seen.*' OR key='usage.restored'")?
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+        };
         Replaced {
+            usage: usage().ok(),
             last: numbers("SELECT name, seq FROM sqlite_sequence").ok(),
             next: next().ok(),
             history: newest_event(conn).ok(),

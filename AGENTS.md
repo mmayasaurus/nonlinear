@@ -120,6 +120,7 @@ Read these before you change anything. The project owner is "the owner".
   emptying of the trash has come, that the name of a folder goes with that once
   its agent has left,
   that an answer told an agent of an issue that it was given,
+  what an API key has left, at which mark it reminded, and which chats wait until an account begins again,
   up to which change a chat was given the picture of a canvas,
   that another shift asked an already-open question,
   up to which line of the inbox the Mac was told,
@@ -130,7 +131,8 @@ Read these before you change anything. The project owner is "the owner".
   has none, the name of a key there, the models a provider offers, when the public price list
   was requested and the rates it gave (price_checks and public_prices), and the estimated
   and reported cost of each request, cached shapes for drawing a canvas,
-  that it took a message of a chat to send it, what an AI
+  which numbers of an AI account’s usage the owner was told of, which chats wait for a
+  limit to start again, that it took a message of a chat to send it, what an AI
   program calls its own copy of a chat, which model answers there, and with which model a
   run worked and how hard it thought), and
   the words of an answer in a chat as they come, at most twice a second for all

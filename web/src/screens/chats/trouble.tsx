@@ -36,7 +36,6 @@ export function whyNoSending(page: ChatPage, more?: MoreOfModel, companyKeys?: C
   if (waits === 'sign_in') return `Not while ${whoRuns(page, companyKeys)} isn’t signed in`
   if (waits === 'no_program') return `Not while ${whoRuns(page, companyKeys)} isn’t on this Mac`
   if ('start' in waits) return `Not while ${whoRuns(page, companyKeys)} isn’t running`
-  if ('limit' in waits) return 'key' in place ? 'Not while this API key is at its spending limit' : 'Not before the plan starts again'
   return undefined
 }
 
