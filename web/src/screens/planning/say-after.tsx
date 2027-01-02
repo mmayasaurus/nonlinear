@@ -59,7 +59,7 @@ export function OtherCount({ title, label, anchor, returnTo, isOpen, onOpenChang
   const [typed, setTyped] = useState('')
   const count = /^\s*[1-9]\d*\s*$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : null
   const does = count === null ? undefined : about?.(count)
-  const no = does && 'no' in does ? does.no : typed.trim() !== '' && count === null ? 'Enter a whole number of 1 or more.' : undefined
+  const no = does && 'no' in does ? does.no : typed.trim() !== '' && count === null ? 'Enter a whole number greater than 0.' : undefined
   // It opens empty, also after "Cancel".
   const open = (to: boolean) => {
     setTyped('')

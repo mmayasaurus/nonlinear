@@ -284,7 +284,7 @@ export function CyclesLine({ off, planned, ...of }: LineProps<CycleSettings> & {
     const day = plannedUntil(planned ?? [], now, { weeks: now.weeks, weekday: now.weekday, ahead: now.ahead, ...to })
     return day === undefined ? undefined
       : day === null ? { no: 'Those dates are beyond the supported range. Choose fewer weeks or cycles.' }
-      : { says: `Plans ahead until ${dayInWords(day, today, 'plain')}.` }
+      : { says: `Plans cycles through ${dayInWords(day, today, 'plain')}.` }
   }
   // Off is stored as null. Remember the last settings shown, including changes from another window.
   const lastOn = useLast(now.on ? now : undefined)

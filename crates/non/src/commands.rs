@@ -886,7 +886,7 @@ impl Ready {
                     let more = if ahead < 100 {
                         ""
                     } else {
-                        "\nAny later cycles without issues aren’t listed."
+                        "\nLater cycles are listed only if they have issues."
                     };
                     all.into_iter()
                         .map(|c| {

@@ -4,11 +4,13 @@ import { Button } from '../../parts/button.tsx'
 import { dayAt, daysTo, later } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import type { PickerChoice } from '../../parts/picker.tsx'
 import { IssuesBehind, type Behind } from '../usage/behind.tsx'
-import { useAnswer, useLast, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useNotNow, useRows, useSend, useStore } from '../../store/hooks.tsx'
 import type { Cycle } from '../../wire/Cycle.ts'
 import type { CycleProgress } from '../../wire/CycleProgress.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { cycleChoices } from '../issues/choices.tsx'
 import { toCycle } from '../issues/edits.ts'
 import { PickIssue } from '../map/tie-menus.tsx'
 import { useNewBelongsTo, useNewHere } from '../new/live.tsx'
@@ -26,9 +28,6 @@ import { CycleNow } from './cycle.tsx'
 import { range } from '../planning/words.ts'
 import { CycleDateButtons, CycleNext, firstAllowed, type CycleDays } from './next.tsx'
 import { CycleOver } from './over.tsx'
-
-/** As many upcoming cycles as the server lists by itself. */
-const LISTED = 100
 
 const show = (cycle: Cycle) => ({ ...cycle, name: null, note: '' })
 const sum = (issues: number) => ({ issues, points: 0, without: issues })
@@ -49,29 +48,34 @@ export function Cycles({ team }: ScreenProps) {
   </Screen>
 }
 
+/** A plan can have thousands. Those that came with their dates show them, and the others wait by their name. */
+function plannedChoices(team: TeamView, all: readonly Cycle[], today: string) {
+  const choices = new Map<number, PickerChoice<number>>(cycleChoices(team).map((one) => [one.id, one]))
+  for (const { id, number, state, starts_on, ends_on } of all) {
+    if (state === 'next') choices.set(id, { id, name: `Cycle ${String(number)}`, text: choices.get(id)?.text, note: range(starts_on, ends_on, today) })
+    else choices.delete(id)
+  }
+  return [...choices.values()]
+}
+
 function Calendar({ team }: { team: TeamView }) {
   const prefix = team.prefix
   const [choice] = useWords('cycle')
   const selected = Number(choice)
   const requested = Number.isSafeInteger(selected) ? selected : 0
   // An issue of an earlier cycle can be reopened in another team by now.
-  // A plan can have thousands. The next ones come first, and more of them when somebody asks.
-  const [many, setMany] = useState(LISTED)
-  const op = useMemo(() => ({ cycles: { team: prefix, show: requested, ...(many > LISTED && { planned: many }) } }), [prefix, requested, many])
-  const { answer: read, problem } = useAnswer(op, { team: prefix, anyIssue: requested > 0, parts: ['teams', 'trash'] })
-  // What is here stays until more of it has come.
-  const answer = useLast(read, `${prefix} ${String(requested)}`)
+  const op = useMemo(() => ({ cycles: { team: prefix, show: requested } }), [prefix, requested])
+  const { answer, problem } = useAnswer(op, { team: prefix, anyIssue: requested > 0, parts: ['teams', 'trash'] })
   const path = addressOf('/team/:team/cycles', { team: prefix })
   const cycleHref = (id: number) => `${path}?cycle=${String(id)}`
-  const { all, current, upcoming, planned, past, cycle, ids, left, done, moved, movedOn, reopened } = useMemo(() => {
+  const { all, current, upcoming, past, cycle, ids, left, done, moved, movedOn, reopened } = useMemo(() => {
     const all = answer ?? []
     const current = all.find((one) => one.state === 'running')
-    const planned = all.filter((one) => one.state === 'next')
-    const upcoming = planned[0]
+    const upcoming = all.find((one) => one.state === 'next')
     const past = all.filter((one) => one.state === 'over').reverse()
     const cycle = (choice === 'finished' ? past[0] : all.find((one) => one.id === requested)) ?? current ?? upcoming ?? past[0]
     return {
-      all, current, upcoming, planned, past, cycle,
+      all, current, upcoming, past, cycle,
       ids: new Set(cycle && [...cycle.left, ...cycle.done, ...cycle.canceled]),
       left: new Set(cycle?.left), done: new Set(cycle?.done), moved: new Set(cycle?.moved),
       movedOn: new Map(cycle?.moves), reopened: new Map(cycle?.reopened?.map(([id, at]) => [id, dayAt(at)])),
@@ -174,11 +178,8 @@ function Calendar({ team }: { team: TeamView }) {
         next={next && { cycle: next, planned: next.total }}
         {...chooser} />
       if (cycle.state === 'next') return <CycleNext {...common} nextHref={cycleHref(cycle.id)}
-        previous={before} plannedCycles={[
-          ...planned.map((one) => ({ id: one.id, name: `Cycle ${String(one.number)}`, note: range(one.starts_on, one.ends_on, today) })),
-          ...((team.cycles?.ahead ?? 0) > many ? [{ id: 0, name: 'List more cycles' }] : []),
-        ]}
-        onSelect={(id) => { if (id === 0) setMany(many + LISTED); else go.to(cycleHref(id)) }}
+        previous={before} plannedCycles={plannedChoices(team, all, today)}
+        onSelect={(id) => { go.to(cycleHref(id)) }}
         chooser={chooser} cycle={show(cycle)} planned={cycle.total} issues={{
         ...issues, movedOn, onNew: newIssue, empty: <Empty title="No issues planned yet" icon="cycle"
           actions={<Button look="primary" icon="plus" off={off} onPress={newIssue}>New issue</Button>}>

@@ -352,7 +352,7 @@ test('too young: it says when it can be read, and after how many weeks can be se
   // The way back stays.
   await press('Other…')
   await page.keyboard.type('x')
-  await expect(page.getByText('Enter a whole number of 1 or more.')).toBeVisible()
+  await expect(page.getByText('Enter a whole number greater than 0.')).toBeVisible()
   await page.keyboard.press('Backspace')
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')
