@@ -517,6 +517,15 @@ ten_thousand_ways_end()                                // made-up ways, findings
 
 Use one review count for all chats, with team and project overrides. Resolve it for the issue’s project and team. The same control appears in Token use at those three levels only.
 
+**Each line of the list is one review.** *(Asked for by the owner on 2027-01-02: how many reviews a change goes through before its pull request, and with which model and which effort each of them.)* This comes right after #292, as a small pull request of its own:
+
+- **Effort per line.** Each reviewer gets the steps that its model offers, and “As in the account” at first. An agent of the crew keeps its own unless the line says otherwise. The review's history says which one was used.
+- **The same AI more than once.** If an account and model stand in the list twice, they are two reviews, each of the state after the fixes of the one before. The second one begins fresh, without the memory of the first, or it only repeats itself. Beside it stands “Also does the 1st review”. It is never refused.
+- **The list says what each line does:** “1st review”, “2nd review”, and “Only if one above isn’t available” for those after the number of reviews.
+- A way of working sets only the number of reviews. Which reviewer and which effort stay in this list, in one place.
+
+Tests: `each_line_reviews_with_its_own_effort`, `the_same_ai_twice_is_two_reviews_and_the_second_begins_fresh`, `a_line_after_the_count_only_steps_in`.
+
 For Reviewers and Add reviewer, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 **Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Also modify Team settings > Reviews and its project settings. Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs` and the Reviews page
@@ -549,7 +558,7 @@ claude_by_way_of_another_service_is_still_claude()
 a_reviewer_that_only_reads_says_so()
 a_paid_reviewer_stops_at_its_keys_limit()
 the_list_decides_who_reviews_next()
-whoever_wrote_it_is_skipped()
+whoever_wrote_it_is_skipped()                          // in every line where it stands
 one_without_allowance_is_skipped_and_named()
 nobody_left_asks()
 the_pull_request_waits_for_the_last_review()
