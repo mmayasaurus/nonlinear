@@ -281,6 +281,7 @@ impl Store {
                 pulls: vec![],
                 links: vec![],
                 unreadable: vec![],
+                protected: vec![],
                 total: 0,
             };
             if let Some(page) = page {
@@ -306,20 +307,23 @@ impl Store {
                     // The warning covers every linked issue, even while the
                     // owner searches the list or has only seen its first page.
                     if page.offset == 0 {
-                        result.unreadable = conn
-                            .prepare_cached(
+                        let omitted = |path: &str| -> rusqlite::Result<Vec<String>> {
+                            conn.prepare_cached(
                                 "SELECT DISTINCT file.value FROM json_each(?1, '$[3]') link
                              JOIN issues i ON i.id=(link.value ->> 0)
                              JOIN pull_requests p ON p.id=?2 JOIN repos r ON r.id=p.repo_id
                              JOIN json_each(i.commit_reviews, '$.unreadable') review
-                             JOIN json_each(review.value, '$.names') file
+                             JOIN json_each(review.value, ?3) file
                              WHERE review.value->>'$.target.repo'=r.name
                                AND review.value->>'$.target.branch'=p.branch
                                AND review.value->>'$.target.commit'=p.commit_id
                              ORDER BY file.value",
                             )?
-                            .query_map(params![key, pull], |row| row.get(0))?
-                            .collect::<Result<_, _>>()?;
+                            .query_map(params![key, pull, path], |row| row.get(0))?
+                            .collect()
+                        };
+                        result.unreadable = omitted("$.names")?;
+                        result.protected = omitted("$.protected")?;
                     }
                     // Read the very links covered by the mark, including how each is linked.
                     let links = "FROM json_each(?1, '$[3]') link

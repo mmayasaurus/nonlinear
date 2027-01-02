@@ -63,42 +63,54 @@ impl Git {
     /// conversion program, or fetch missing objects from a partial clone.
     pub fn review_patch(&self, base: &str, commit: &str, previous: bool) -> Result<String, Failed> {
         self.check_origin(false)?;
-        nonlinear_wire::review_patch(base, commit, previous, |args| {
-            const FAILED: &str = "Git couldn’t read the change. Check the base branch and both commits in this worktree.";
-            // As in the server, deny every transport even on Git before 2.45.
-            let mut child = command(&self.top)
-                .env("GIT_NO_LAZY_FETCH", "1")
-                .env("GIT_ALLOW_PROTOCOL", "none")
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_SYSTEM", "/dev/null")
-                .env("LC_ALL", "C")
-                .args(["--no-replace-objects", "-c", "core.hooksPath=/dev/null"])
-                .args(args)
-                .stdout(Stdio::piped())
-                .spawn().map_err(|_| FAILED)?;
-            let mut preview = false;
-            let read = child.stdout.take().ok_or(FAILED).and_then(|out| {
-                if let ["cat-file", "blob", _] = args {
-                    use std::io::Read;
-                    let mut bytes = Vec::new();
-                    out.take(nonlinear_wire::BINARY_PREFIX as u64).read_to_end(&mut bytes).map_err(|_| FAILED)?;
-                    preview = bytes.len() == nonlinear_wire::BINARY_PREFIX;
-                    return Ok(bytes);
-                }
-                crate::input::all_of(out, "Git’s answer").map_err(|_| FAILED)?
-                    .ok_or(nonlinear_wire::REVIEW_TOO_LARGE)
-            });
-            if preview || read.is_err() {
-                // The reader stopped before EOF. Git may still be writing.
-                let _ = child.kill();
+        nonlinear_wire::review_patch(base, commit, previous, |args| self.review_read(args))
+            .map_err(Failed::new)
+    }
+
+    pub fn review_base(&self, branch: &str) -> Result<nonlinear_wire::ReviewBase, Failed> {
+        self.check_origin(false)?;
+        nonlinear_wire::review_base(branch, |args| self.review_read(args)).map_err(Failed::new)
+    }
+
+    fn review_read(&self, args: &[&str]) -> Result<Vec<u8>, &'static str> {
+        const FAILED: &str = "Git couldn’t read the change. Check the base branch and both commits in this worktree.";
+        // As in the server, deny every transport even on Git before 2.45.
+        let mut child = command(&self.top)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_ALLOW_PROTOCOL", "none")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("LC_ALL", "C")
+            .args(["--no-replace-objects", "-c", "core.hooksPath=/dev/null"])
+            .args(args)
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(|_| FAILED)?;
+        let mut preview = false;
+        let read = child.stdout.take().ok_or(FAILED).and_then(|out| {
+            if let ["cat-file", "blob", _] = args {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                out.take(nonlinear_wire::BINARY_PREFIX as u64)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| FAILED)?;
+                preview = bytes.len() == nonlinear_wire::BINARY_PREFIX;
+                return Ok(bytes);
             }
-            let ended = child.wait().map_err(|_| FAILED)?;
-            let bytes = read?;
-            if !preview && !ended.success() {
-                return Err(FAILED);
-            }
-            Ok(bytes)
-        }).map_err(Failed::new)
+            crate::input::all_of(out, "Git’s answer")
+                .map_err(|_| FAILED)?
+                .ok_or(nonlinear_wire::REVIEW_TOO_LARGE)
+        });
+        if preview || read.is_err() {
+            // The reader stopped before EOF. Git may still be writing.
+            let _ = child.kill();
+        }
+        let ended = child.wait().map_err(|_| FAILED)?;
+        let bytes = read?;
+        if !preview && !ended.success() {
+            return Err(FAILED);
+        }
+        Ok(bytes)
     }
 
     fn check_origin(&self, pushing: bool) -> Result<(), Failed> {

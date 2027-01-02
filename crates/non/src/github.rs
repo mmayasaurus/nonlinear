@@ -60,6 +60,39 @@ impl<'a> GitHub<'a> {
         Ok(repo)
     }
 
+    /// Read the name and tip together. This never updates a local ref.
+    pub fn check_review_base(
+        &self,
+        known: i64,
+        base: &nonlinear_wire::ReviewBase,
+    ) -> Result<(), Failed> {
+        let (owner, name) = self
+            .repo
+            .split_once('/')
+            .ok_or_else(|| Failed::new(UNREADABLE))?;
+        let answer = graphql(
+            "query ReviewBase($owner:String!, $name:String!) { repository(owner:$owner, name:$name) { databaseId defaultBranchRef { name target { oid } } } }",
+            json!({"owner":owner,"name":name}),
+        )?;
+        let repo = &answer["data"]["repository"];
+        let branch = &repo["defaultBranchRef"];
+        if repo["databaseId"] != known || branch["name"] != base.branch {
+            return Err(Failed::new(
+                "The repository or its default branch changed. Refresh GitHub in Nonlinear and request a new review.",
+            ));
+        }
+        let tip = branch["target"]["oid"]
+            .as_str()
+            .and_then(|s| nonlinear_wire::object_id(s.as_bytes()))
+            .ok_or_else(|| Failed::new(UNREADABLE))?;
+        if tip != base.commit {
+            return Err(Failed::new(
+                "The reviewed base differs from GitHub. Run git fetch origin, request a new review, then try again.",
+            ));
+        }
+        Ok(())
+    }
+
     /// Only a pull request from this repository itself can take this push.
     pub fn open_pull(&self, branch: &str, base: &str) -> Result<Option<u32>, Failed> {
         let (owner, _) = self

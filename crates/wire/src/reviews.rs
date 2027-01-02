@@ -44,7 +44,18 @@ impl Reviewers {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
+pub struct ReviewBase {
+    pub branch: String,
+    pub commit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
 pub struct ReviewTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub base: Option<ReviewBase>,
     pub repo: String,
     pub branch: String,
     pub commit: String,
@@ -173,40 +184,63 @@ pub struct ReviewPage {
     pub task: Option<String>,
     #[serde(default)]
     pub unreadable: Vec<String>,
+    #[serde(default)]
+    pub protected: Vec<String>,
+    #[serde(default)]
+    pub nothing_shown: bool,
+}
+
+/// Pin the actual local object before reading any of the change. No fetch.
+pub fn review_base(
+    branch: &str,
+    read: impl FnOnce(&[&str]) -> Result<Vec<u8>, &'static str>,
+) -> Result<ReviewBase, &'static str> {
+    let remote = format!("refs/remotes/origin/{branch}");
+    let local = format!("refs/heads/{branch}");
+    let refs = read(&[
+        "for-each-ref",
+        "--format=%(objectname) %(refname)",
+        &remote,
+        &local,
+    ])?;
+    for reference in [remote, local] {
+        for line in refs.split(|b| *b == b'\n') {
+            let mut fields = line.splitn(2, |b| *b == b' ');
+            if let Some(commit) = fields.next().and_then(crate::object_id)
+                && fields.next() == Some(reference.as_bytes())
+            {
+                return Ok(ReviewBase {
+                    branch: branch.into(),
+                    commit: commit.into(),
+                });
+            }
+        }
+    }
+    Err(
+        "Git couldn’t find the default branch here. Fetch it from origin and request the review again.",
+    )
 }
 
 /// Both ends ask Git exactly the same question. A fresh review starts at
-/// the merge base. A returning reviewer sees only the two named commits.
+/// the merge base. A delta compares just the two named commits.
 pub fn review_patch(
     base: &str,
     commit: &str,
     previous: bool,
     mut read: impl FnMut(&[&str]) -> Result<Vec<u8>, &'static str>,
 ) -> Result<String, &'static str> {
-    if crate::object_id(commit.as_bytes()).is_none()
-        || (previous && crate::object_id(base.as_bytes()).is_none())
+    if crate::object_id(commit.as_bytes()).is_none() || crate::object_id(base.as_bytes()).is_none()
     {
         return Err("Git couldn’t identify the commits. Check the branch and try again.");
     }
     let range = if previous {
         format!("{base}..{commit}")
     } else {
-        let remote = format!("refs/remotes/origin/{base}");
-        let names = read(&["for-each-ref", "--format=%(refname)", &remote])?;
-        let from = if names
-            .split(|b| *b == b'\n')
-            .any(|name| name == remote.as_bytes())
-        {
-            remote
-        } else {
-            format!("refs/heads/{base}")
-        };
-        format!("{from}...{commit}")
+        format!("{base}...{commit}")
     };
     let args = [
         "-c",
         "core.quotePath=false",
-        "--literal-pathspecs",
         "diff",
         "--no-ext-diff",
         "--no-textconv",
@@ -215,21 +249,101 @@ pub fn review_patch(
         "--src-prefix=a/",
         "--dst-prefix=b/",
     ];
+    // Read both names before asking for any content. A protected source
+    // must not reappear as the destination of a rename or a copy.
+    let paths = read(
+        &[
+            &args[..],
+            &[
+                "--name-status",
+                "-z",
+                "--find-copies",
+                "--find-copies-harder",
+                &range,
+                "--",
+            ],
+        ]
+        .concat(),
+    )?;
+    let protected = protected_paths(&paths)?;
+    let exclusions: Vec<_> = protected
+        .iter()
+        .map(|name| format!(":(exclude,literal){name}"))
+        .collect();
+    let mut selection = vec![range.as_str(), "--"];
+    selection.extend(exclusions.iter().map(String::as_str));
     let text = |bytes| String::from_utf8(bytes).map_err(|_| INVALID_TEXT);
-    let patch = text(read(&[&args[..], &[&range, "--"]].concat())?)?;
-    if previous && patch.is_empty() {
+    let mut patch = text(read(&[&args[..], &selection].concat())?)?;
+    if patch.lines().any(binary_line) {
+        patch = show_text(&args, &selection, &mut read)?;
+    }
+    if patch.is_empty() && !protected.is_empty() {
+        patch.push_str(NOTHING_SHOWN);
+    } else if previous && patch.is_empty() {
         return Ok(format!(
             "No files changed since the reviewed commit {base}."
         ));
     }
-    if !patch.lines().any(binary_line) {
-        return Ok(patch);
+    if !protected.is_empty() {
+        let count = protected.len();
+        let what = if count == 1 {
+            "file isn’t"
+        } else {
+            "files aren’t"
+        };
+        patch.push_str(&format!("{count} {what} shown.\n"));
+        for name in protected {
+            patch.push_str("Protected file ");
+            patch.push_str(&serde_json::to_string(name).map_err(|_| CANNOT_READ)?);
+            patch.push('\n');
+        }
     }
+    if patch.len() > crate::MAX_CALL {
+        return Err(REVIEW_TOO_LARGE);
+    }
+    Ok(patch)
+}
 
+fn protected_paths(paths: &[u8]) -> Result<std::collections::BTreeSet<&str>, &'static str> {
+    let mut fields = std::str::from_utf8(paths)
+        .map_err(|_| INVALID_TEXT)?
+        .split_terminator('\0');
+    let mut protected = std::collections::BTreeSet::new();
+    while let Some(status) = fields.next() {
+        let first = fields.next().ok_or(CANNOT_READ)?;
+        let name = if status.starts_with(['R', 'C']) {
+            fields.next().ok_or(CANNOT_READ)?
+        } else {
+            first
+        };
+        if crate::holds_passwords(first, &[]) || crate::holds_passwords(name, &[]) {
+            if !status.starts_with('C') {
+                protected.insert(first);
+            }
+            protected.insert(name);
+        }
+    }
+    Ok(protected)
+}
+
+pub const NOTHING_SHOWN: &str = "No files are left to review.\n";
+
+pub fn protected_files(patch: &str) -> impl Iterator<Item = String> + '_ {
+    patch
+        .lines()
+        .filter_map(|line| serde_json::from_str(line.strip_prefix("Protected file ")?).ok())
+}
+
+fn show_text(
+    args: &[&str],
+    selection: &[&str],
+    read: &mut impl FnMut(&[&str]) -> Result<Vec<u8>, &'static str>,
+) -> Result<String, &'static str> {
+    let text = |bytes| String::from_utf8(bytes).map_err(|_| INVALID_TEXT);
     // Without rename detection each header names the same path twice, even
     // for additions and deletions. Never split a name on spaces or " and ".
-    let args = [&args[..], &["--no-renames", "--full-index"]].concat();
-    let patch = text(read(&[&args[..], &[&range, "--"]].concat())?)?;
+    let args = [args, &["--no-renames", "--full-index"]].concat();
+    let patch = text(read(&[&args[..], selection].concat())?)?;
     let mut shown = String::new();
     for file in sections(&patch)? {
         let Some((header, _)) = file.split_once("\nBinary files ") else {
@@ -252,7 +366,12 @@ pub fn review_patch(
             )?;
         } else {
             let forced = text(read(
-                &[&args[..], &["--text", &range, "--", &name]].concat(),
+                &[
+                    &args[..],
+                    &["--text", selection[0], "--", &format!(":(literal){name}")],
+                    &selection[2..],
+                ]
+                .concat(),
             )?)?;
             // A literal path can also select children if a file became a
             // directory. Keep only the section with the same path and blobs.

@@ -483,6 +483,8 @@ pub struct GitWork {
     pub links: Vec<(i64, String, PullKind)>,
     #[serde(default)]
     pub unreadable: Vec<String>,
+    #[serde(default)]
+    pub protected: Vec<String>,
     pub total: u32,
 }
 

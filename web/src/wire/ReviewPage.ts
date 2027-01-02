@@ -7,4 +7,4 @@ export type ReviewPage = { number: number, revision: number, required: number, t
 /**
  * Only for the agent whose turn it is.
  */
-task: string | null, unreadable: Array<string>, };
+task: string | null, unreadable: Array<string>, protected: Array<string>, nothing_shown: boolean, };

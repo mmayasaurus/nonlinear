@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 use nonlinear_wire::{CodeFolder, Ms, name_key};
 use rustix::fs::{Mode, OFlags, open, openat};
 use sha2::{Digest, Sha256};
-use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::{CoreError, Store, issues::find_issue};
 
@@ -387,12 +387,8 @@ pub fn dataless(flags: u32) -> bool {
     flags & 0x4000_0000 != 0
 }
 
-pub(crate) fn folded(part: &str) -> String {
-    name_key(part)
-        .nfd()
-        .filter(|c| !is_combining_mark(*c))
-        .collect()
-}
+pub(crate) use nonlinear_wire::folded;
+pub use nonlinear_wire::holds_passwords;
 
 /// Whether a name stays in the folder, and isn't one of git's own files.
 pub fn inside(path: &str) -> bool {
@@ -453,44 +449,4 @@ pub fn rule_prose(text: &str, stopped: &dyn Fn() -> bool) -> Option<String> {
     }
     prose.push_str(text.get(at..)?);
     Some(prose)
-}
-
-/// Whether a file may hold passwords, by its name and by how it begins.
-pub fn holds_passwords(path: &str, bytes: &[u8]) -> bool {
-    let mut parts = path.split('/').map(folded);
-    let name = parts.next_back().unwrap_or_default();
-    let s = name.as_str();
-    parts.any(|part| matches!(part.as_str(), ".SSH" | ".AWS" | ".GNUPG"))
-        || matches!(
-            s,
-            ".ENV"
-                | ".NPMRC"
-                | ".NETRC"
-                | ".PYPIRC"
-                | ".GIT-CREDENTIALS"
-                | "CREDENTIALS"
-                | "CREDENTIALS.JSON"
-        )
-        || s.strip_prefix(".ENV.")
-            .is_some_and(|of| !matches!(of, "EXAMPLE" | "SAMPLE" | "TEMPLATE"))
-        || ["ID_RSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
-            .iter()
-            .any(|prefix| s.starts_with(prefix))
-        || (s.starts_with("SERVICE-ACCOUNT") && s.ends_with(".JSON"))
-        || s.contains(".TFSTATE")
-        || [
-            ".ENV",
-            ".PEM",
-            ".KEY",
-            ".P12",
-            ".PFX",
-            ".JKS",
-            ".KEYSTORE",
-            ".KDBX",
-        ]
-        .iter()
-        .any(|end| s.ends_with(end))
-        || bytes[..bytes.len().min(4096)]
-            .windows(b"PRIVATE KEY-----".len())
-            .any(|w| w == b"PRIVATE KEY-----")
 }

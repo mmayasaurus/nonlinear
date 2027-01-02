@@ -290,14 +290,28 @@ pub(crate) fn verify_review(
         .map_err(|why| CoreError::Invalid(why.message))?;
     let git = git_at(how, folder);
     let until = Instant::now() + how.patience;
+    let ask = |args: &[&str]| {
+        let bytes = match args {
+            ["cat-file", "blob", id] => git.blob(id, nonlinear_wire::BINARY_PREFIX as u64, until),
+            _ => git.read(args, nonlinear_wire::MAX_CALL as u64, until),
+        };
+        bytes.ok_or("Git couldn’t read the change. Check the base branch and both commits in this worktree.")
+    };
+    let base = target.base.as_ref().ok_or_else(|| {
+        CoreError::Invalid("Check the default branch and request a new review.".into())
+    })?;
+    if source.previous.is_none()
+        && nonlinear_wire::review_base(&source.base, ask)
+            .map_err(|why| CoreError::Invalid(why.into()))?
+            != *base
+    {
+        return Err(CoreError::Invalid(
+            "The review base changed. Check the default branch and request a new review.".into(),
+        ));
+    }
     let read = |base: &str, previous| {
-        nonlinear_wire::review_patch(base, &target.commit, previous, |args| {
-            match args {
-                ["cat-file", "blob", id] => git.blob(id, nonlinear_wire::BINARY_PREFIX as u64, until),
-                _ => git.read(args, nonlinear_wire::MAX_CALL as u64, until),
-            }
-                .ok_or("Git couldn’t read the change. Check the base branch and both commits in this worktree.")
-        }).map_err(|why| CoreError::Invalid(why.into()))
+        nonlinear_wire::review_patch(base, &target.commit, previous, ask)
+            .map_err(|why| CoreError::Invalid(why.into()))
     };
     let mismatch = || {
         CoreError::Invalid(
@@ -317,7 +331,7 @@ pub(crate) fn verify_review(
             return Err(mismatch());
         }
     }
-    if read(&source.base, false)? != patch {
+    if read(&base.commit, false)? != patch {
         return Err(mismatch());
     }
     Ok(())

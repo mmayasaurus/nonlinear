@@ -896,6 +896,7 @@ pub fn review(b: &Bench, writer: &Agent, id: &str, repo: &str) {
             id,
             &nonlinear_wire::ReviewAction::Request {
                 target: nonlinear_wire::ReviewTarget {
+                    base: None,
                     repo: repo.into(),
                     branch: id.into(),
                     commit: "a".repeat(40),

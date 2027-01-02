@@ -207,11 +207,21 @@ function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: str
   )
 }
 
-export function UnreadableFiles({ names }: { names: readonly string[] }) {
+export function UnreadableFiles({ names, protectedFiles = [], nothingShown }: { names: readonly string[]; protectedFiles?: readonly string[]; nothingShown?: boolean }) {
+  return <>
+    {nothingShown && <p>No files are left to review.</p>}
+    <Omitted names={protectedFiles} protectedPath />
+    <Omitted names={names} />
+  </>
+}
+
+function Omitted({ names, protectedPath }: { names: readonly string[]; protectedPath?: boolean }) {
   if (!names.length) return null
   return <>
-    <p>Reviewers couldn’t read {counted(names.length, 'binary file')}.</p>
-    <LongList label="Files reviewers couldn’t read" rows={names}>
+    {protectedPath
+      ? <p>{counted(names.length, 'file')} {names.length === 1 ? 'isn’t' : 'aren’t'} shown.</p>
+      : <p>Reviewers couldn’t read {counted(names.length, 'binary file')}.</p>}
+    <LongList label={protectedPath ? 'Protected files' : 'Files reviewers couldn’t read'} rows={names}>
       {(shown) => shown.map((name) => <div key={name} data-key={name}><FolderPath>{name}</FolderPath></div>)}
     </LongList>
   </>
@@ -268,7 +278,7 @@ function Permit({ issue, pull, work, crew, target }: Omit<OnPull, 'clean'> & { c
         <p>{crew} can merge this commit into the branch below. A change to the commit, branch or linked issues needs your approval again.</p>
         <FolderPath>{work.commit}</FolderPath>
         <FolderPath>{work.default_branch}</FolderPath>
-        <UnreadableFiles names={links.answers[0]?.unreadable ?? []} />
+        <UnreadableFiles names={links.answers[0]?.unreadable ?? []} protectedFiles={links.answers[0]?.protected ?? []} />
         {(links.total > 12 || search) && <Field label="Find a linked issue" value={search} onChange={(text) => { setSearch(text); setCount(5) }} />}
         {links.lines.length > 0 ? (
           <LongList label="Linked issues" rows={links.lines} total={links.total} onMore={setCount} isLoading={links.isLoading}>

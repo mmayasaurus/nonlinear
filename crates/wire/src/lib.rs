@@ -162,7 +162,9 @@ pub use show::{Show, counted, not_seen, size, size_down};
 pub use shown::{
     hides_in, is_plain, is_readable_line, line_shown, stripped, text_shown, write_json,
 };
-pub use text::{Hidden, as_seen, hidden_in, is_hidden, is_invisible, name_key};
+pub use text::{
+    Hidden, as_seen, folded, hidden_in, holds_passwords, is_hidden, is_invisible, name_key,
+};
 pub use time::Times;
 pub use trash::{
     BeforeTrash, CameBack, ChatFolder, DecisionStays, Emptied, FilesThatStay, GoneFile, Holds,

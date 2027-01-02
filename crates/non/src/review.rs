@@ -15,16 +15,20 @@ pub(crate) fn page(ready: &mut Ready, command: &Command, id: &str) -> Result<Rev
 pub(crate) fn request(
     git: &Git,
     target: ReviewTarget,
-    repo: &RepoView,
     page: &ReviewPage,
 ) -> Result<ReviewAction, Failed> {
     let previous = page.target.as_ref().filter(|old| {
         old.branch == target.branch
             && old.repo == target.repo
+            && old.base == target.base
             && old.commit != target.commit
             && page.state == ReviewState::Passed
     });
-    let patch = git.review_patch(&repo.default_branch, &target.commit, false)?;
+    let base = target
+        .base
+        .as_ref()
+        .ok_or_else(|| Failed::new("Check the default branch and request the review again."))?;
+    let patch = git.review_patch(&base.commit, &target.commit, false)?;
     if let Some(old) = previous
         && let Ok(difference) = git.review_patch(&old.commit, &target.commit, true)
     {
@@ -39,9 +43,6 @@ pub(crate) fn request(
 }
 
 pub(crate) fn status(page: ReviewPage) -> String {
-    if let Some(task) = page.task {
-        return task;
-    }
     if page.required == 0 && page.state != ReviewState::Bypassed {
         return "Reviews are off for this issue.".into();
     }
@@ -56,9 +57,21 @@ pub(crate) fn status(page: ReviewPage) -> String {
         ReviewState::Passed => "The review passed.",
         ReviewState::Bypassed => "The owner skipped the remaining reviews.",
     };
-    let mut lines = vec![state.to_owned()];
-    if let Some(target) = page.target {
-        lines.push(format!("Commit {}", target.commit));
+    let mut lines = Vec::new();
+    if page.nothing_shown {
+        lines.push(nonlinear_wire::NOTHING_SHOWN.trim_end().to_owned());
+    }
+    let count = page.protected.len();
+    if count > 0 {
+        let what = if count == 1 {
+            "file isn’t"
+        } else {
+            "files aren’t"
+        };
+        lines.push(format!("{count} {what} shown."));
+        for name in page.protected {
+            lines.push(quoted_from(&name, true));
+        }
     }
     let count = page.unreadable.len();
     if count != 0 {
@@ -67,6 +80,14 @@ pub(crate) fn status(page: ReviewPage) -> String {
         for name in page.unreadable {
             lines.push(quoted_from(&name, true));
         }
+    }
+    if let Some(task) = page.task {
+        lines.push(task);
+        return lines.join("\n");
+    }
+    lines.insert(0, state.to_owned());
+    if let Some(target) = page.target {
+        lines.push(format!("Commit {}", target.commit));
     }
     for skipped in page.skipped {
         lines.push(quoted_from(&skipped, true));
@@ -131,30 +152,28 @@ fn explain(
     }
     let page = page(ready, command, id)?;
     let git = Git::here(&ready.place)?;
-    let target = ReviewTarget {
-        repo: git.repo.clone(),
-        branch: git.branch()?,
-        commit: git.commit()?,
-    };
+    let branch = git.branch()?;
+    let commit = git.commit()?;
     let old = page
         .target
         .filter(|old| {
-            old.repo == target.repo
-                && old.branch == target.branch
+            old.repo == git.repo
+                && old.branch == branch
                 && page.revision == answer.revision
                 && page.state == ReviewState::Mending
         })
         .ok_or_else(|| Failed::new("Check the review and the branch before answering."))?;
+    let target = ReviewTarget {
+        commit,
+        ..old.clone()
+    };
     let (patch, difference) = if old.commit == target.commit {
         (String::new(), String::new())
     } else {
-        let repo: RepoView = ready.before(
-            command,
-            Op::Repo {
-                name: git.repo.clone(),
-            },
-        )?;
-        let patch = git.review_patch(&repo.default_branch, &target.commit, false)?;
+        let base = old.base.as_ref().ok_or_else(|| {
+            Failed::new("This review has no recorded base. Request a new review from the worktree.")
+        })?;
+        let patch = git.review_patch(&base.commit, &target.commit, false)?;
         let difference = git
             .review_patch(&old.commit, &target.commit, true)
             .unwrap_or_else(|_| patch.clone());
@@ -189,11 +208,12 @@ pub(crate) fn run(ready: &mut Ready, command: &Command) -> Result<Done, Failed> 
             },
         )?;
         let target = ReviewTarget {
+            base: Some(git.review_base(&repo.default_branch)?),
             repo: git.repo.clone(),
             branch: git.branch()?,
             commit: git.commit()?,
         };
-        request(&git, target, &repo, &page(ready, command, id)?)?
+        request(&git, target, &page(ready, command, id)?)?
     } else if *stop {
         ReviewAction::Stop {
             revision: page(ready, command, id)?.revision,

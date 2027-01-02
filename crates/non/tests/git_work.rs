@@ -61,7 +61,7 @@ case "$1" in
             [ "$1" != --no-lazy-fetch ] && [ "$GIT_ALLOW_PROTOCOL" = none ] && [ "$GIT_NO_LAZY_FETCH" = 1 ] || exit 91
         fi
         case "$FORGED $* " in
-            delta*" diff "*...*) ;;
+            *" --name-status "*|delta*" diff "*...*) ;;
             delta*" diff "*|patch*" diff "*) printf 'different text\n'; exit 0 ;;
         esac
         exec /usr/bin/git "$@" ;;
@@ -85,6 +85,9 @@ case "$4 $9" in
     "POST graphql")
         data=$(/bin/cat)
         case "$data" in
+            *"query ReviewBase"*)
+                if [ -n "$LATE_BASE" ] && [ -f "$TOOLS/pushed" ]; then BASE_ID=$LATE_BASE; fi
+                printf 'HTTP/2.0 200 OK\n\n{"data":{"repository":{"databaseId":%s,"defaultBranchRef":{"name":"%s","target":{"oid":"%s"}}}}}' "$RID" "${TRUNK:-main}" "$BASE_ID" ;;
             *"query Verify"*)
                 printf 'HTTP/2.0 200 OK\n\n{"data":{"repository":{"databaseId":%s,"defaultBranchRef":{"name":"%s"},"pullRequest":{"number":7,"title":"Work","body":"%s","stack":%s,"state":"OPEN","isDraft":false,"reviewDecision":null,"latestOpinionatedReviews":{"totalCount":0,"nodes":[]},"reviewThreads":{"totalCount":1,"nodes":[{"isResolved":%s}]},"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"totalCount":1,"nodes":[{"__typename":"StatusContext","context":"build","state":"%s"}]}}}}]},"mergeable":"%s","mergeStateStatus":"%s","isInMergeQueue":false,"headRefName":"%s","headRefOid":"%s","headRepository":{"databaseId":%s},"baseRefName":"main"}}}}' "$RID" "${TRUNK:-main}" "$BODY" "${STACK:-null}" "${RESOLVED:-true}" "$HEAD_ID" "${CHECK:-SUCCESS}" "${MERGEABLE:-MERGEABLE}" "${LIVE_STATE:-CLEAN}" "$BRANCH" "$HEAD_ID" "$RID" ;;
             *) exit 92 ;;
@@ -543,6 +546,7 @@ fn reviewing(team: &Team) -> (Agent<'_>, Agent<'_>, PathBuf, PathBuf) {
         &a.folder,
         &["update-ref", "refs/remotes/origin/main", "HEAD"],
     );
+    let a = a.with("BASE_ID", git(&a.folder, &["rev-parse", "HEAD"]).trim());
     a.does(&["start", "TST-1"]);
     let tree = nonlinear_wire::work_folder(&a.folder, &branch, false);
     (a, other, tools, tree)
@@ -611,6 +615,42 @@ fn review_names_files_git_cannot_show() {
     let task = other.does(&["review", "TST-1"]);
     assert!(
         task.contains("can’t be shown") && !task.contains("+now text"),
+        "{task}"
+    );
+}
+
+#[test]
+fn a_protected_file_leaves_the_rest_to_review() {
+    let team = Team::new();
+    let (a, other, _, tree) = reviewing(&team);
+    fs::create_dir(tree.join("a folder")).unwrap();
+    fs::write(tree.join("a folder/.env"), "must stay private").unwrap();
+    fs::write(tree.join("file"), "ordinary change").unwrap();
+    git(&tree, &["add", "."]);
+    git(&tree, &["commit", "-qm", "Mixed change"]);
+    let here = a.at(&tree);
+    here.does(&["review", "TST-1", "--request"]);
+    let task = other.does(&["review", "TST-1"]);
+    assert!(
+        task.contains("+ordinary change") && task.contains("a folder/.env"),
+        "{task}"
+    );
+    assert!(!task.contains("must stay private"));
+    let result = here.does(&["review", "TST-1"]);
+    assert!(
+        result.contains("a folder/.env") && result.contains("1 file"),
+        "{result}"
+    );
+    let page = here.ok(&["review", "TST-1"]);
+    assert_eq!(page["protected"], json!(["a folder/.env"]));
+    let pass = json!({"hand_in":{"revision":page["revision"],"findings":[]}});
+    other.does(&["review", "TST-1", "--answer", &pass.to_string()]);
+    fs::write(tree.join("a folder/.env"), "also private").unwrap();
+    git(&tree, &["commit", "-qam", "Only protected text"]);
+    here.does(&["review", "TST-1", "--request"]);
+    let task = other.does(&["review", "TST-1"]);
+    assert!(
+        task.contains("No files") && !task.contains("also private"),
         "{task}"
     );
 }
@@ -690,6 +730,29 @@ fn the_pull_request_waits_for_the_last_review() {
     let verdict = json!({"judge":{"revision":again["revision"],"each":["mended"]}});
     other.does(&["review", "TST-1", "--answer", &verdict.to_string()]);
     assert_eq!(here.ok(&["review", "TST-1"])["state"], "passed");
+    let stale = here
+        .with("BASE_ID", &"b".repeat(40))
+        .fails(1, &["pr", "--title", "Work"]);
+    assert!(stale.contains("fetch"), "{stale}");
+    let switched = here
+        .with("TRUNK", "next")
+        .fails(1, &["pr", "--title", "Work"]);
+    assert!(switched.contains("default branch"), "{switched}");
+    assert!(!tools.join("pushed").exists());
+    let late = here
+        .with("LATE_BASE", &"c".repeat(40))
+        .fails(1, &["pr", "--title", "Work"]);
+    assert!(
+        late.contains("branch was pushed") && late.contains("fetch"),
+        "{late}"
+    );
+    assert!(!tools.join("body").exists());
+    let base = here.ok(&["review", "TST-1"])["target"]["base"].clone();
+    assert_eq!(base["branch"], "main");
+    assert_eq!(
+        base["commit"],
+        git(&tree, &["rev-parse", "origin/main"]).trim()
+    );
     here.does(&["pr", "--title", "Work"]);
     assert!(
         !fs::read_to_string(tools.join("body"))

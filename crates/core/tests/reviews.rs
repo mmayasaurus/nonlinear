@@ -20,6 +20,10 @@ fn example(count: u32) -> (Bench, String, Agent, Agent, ReviewTarget) {
     change_it(&b,What::Team("TST".into()),Field::Reviewers,json!(null),
         json!({"rules":[{"project":null,"on":true,"count":count,"take_next":true,"order":[{"agent":a.id},{"agent":other.id}]}]})).unwrap();
     let target = ReviewTarget {
+        base: Some(nonlinear_wire::ReviewBase {
+            branch: "main".into(),
+            commit: "d".repeat(40),
+        }),
         repo: REPO.into(),
         branch: id.clone(),
         commit: "a".repeat(40),
@@ -525,10 +529,19 @@ fn the_next_reviewer_gets_the_fixed_state() {
     assert!(next.rounds.is_empty());
     assert!(next.task.is_none());
     let task = model_pass();
-    assert!(task.contains("-last") && task.contains("+fixed") && !task.contains("-original"));
+    assert!(
+        task.contains("-original") && task.contains("+fixed"),
+        "{task}"
+    );
     let end = b.store.reviews(&a.ctx(), &id).unwrap();
     assert_eq!(end.rounds.len(), 4);
     assert_eq!(end.state, ReviewState::Passed);
+    // The new default has already synced, even though the head is unchanged.
+    let mut repo = common::seen_as(&b, REPO, REPO);
+    repo.facts.as_mut().unwrap().default_branch = "next".into();
+    b.store.saw_pulls(&repo, &[]).unwrap();
+    assert_eq!(page().state, ReviewState::Waiting);
+    assert!(page().target.is_none());
 }
 
 #[test]
@@ -582,7 +595,7 @@ fn open_anyway_marks_the_pull_and_history_for_that_commit_only() {
             &id,
             &ReviewAction::Request {
                 target: target.clone(),
-                patch: "diff --git a/image b/image\nBinary file \"image\" can’t be shown.\n".into(),
+                patch: "diff --git a/image b/image\nBinary file \"image\" can’t be shown.\nProtected file \".env\"\n".into(),
             },
         )
         .unwrap();
@@ -659,6 +672,14 @@ fn open_anyway_marks_the_pull_and_history_for_that_commit_only() {
             .unreadable
     };
     assert_eq!(unreadable(), ["image"]);
+    assert_eq!(page().protected, [".env"]);
+    assert_eq!(
+        b.store
+            .git_work_page("TST", Some(&preview))
+            .unwrap()
+            .protected,
+        [".env"]
+    );
     target.commit = "c".repeat(40);
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
     assert_eq!(page().state, ReviewState::Reading);
@@ -836,4 +857,101 @@ fn a_replacement_cannot_settle_an_unchecked_finding() {
         .unwrap();
     b.store.review_answer(&id, chat, said).unwrap();
     assert_eq!(page().state, ReviewState::Open);
+}
+
+#[test]
+fn a_key_can_settle_an_explanation_once() {
+    let (b, id, a, other, target) = example(1);
+    let place = nonlinear_wire::ChatPlace::Key { id: test_key(&b) };
+    change_it(&b, What::Team("TST".into()), Field::Reviewers,
+        json!({"rules":[{"project":null,"on":true,"count":1,"take_next":true,"order":[{"agent":a.id},{"agent":other.id}]}]}),
+        json!({"rules":[{"project":null,"on":true,"count":1,"take_next":true,"order":[{"model":{"place":place,"name":"model-a"}}]}]})).unwrap();
+    let page = || b.store.reviews(&a.ctx(), &id).unwrap();
+    let reply = |text: String| {
+        let (chat, said, _) = b
+            .store
+            .review_message(&id)
+            .unwrap()
+            .expect("the model gets a question");
+        assert!(b.store.review_message(&id).unwrap().is_none());
+        let answer = b.store.chat_take(said).unwrap().unwrap();
+        b.store.chat_add(&[(answer, text)]).unwrap();
+        b.store
+            .chat_said(answer, nonlinear_core::SaidState::Whole)
+            .unwrap();
+        b.store.review_answer(&id, chat, said).unwrap();
+        chat
+    };
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    let chat = reply(serde_json::to_string(&findings(page().revision)).unwrap());
+    let explanation = ReviewAction::Answer {
+        revision: page().revision,
+        target,
+        each: vec!["The line is deliberately omitted".into()],
+        patch: String::new(),
+        difference: String::new(),
+    };
+    b.store.review(&a.ctx(), &id, &explanation).unwrap();
+    let verdict =
+        json!({"judge":{"revision":page().revision,"each":[{"doesnt_apply":"Intentional"}]}});
+    assert_eq!(reply(verdict.to_string()), chat);
+    assert!(
+        b.store
+            .chat(chat, None)
+            .unwrap()
+            .said
+            .iter()
+            .any(|s| s.words.contains("deliberately omitted"))
+    );
+    assert_eq!(page().state, nonlinear_wire::ReviewState::Passed);
+    assert_eq!(page().rounds.len(), 1);
+    assert!(b.store.review(&a.ctx(), &id, &explanation).is_err());
+    assert!(b.store.review_message(&id).unwrap().is_none());
+}
+
+#[test]
+#[ignore = "measure on a quiet machine"]
+fn measure_history_cost() {
+    let (b, id, a, other, target) = example(1);
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    let revision = b.store.reviews(&other.ctx(), &id).unwrap().revision;
+    b.store
+        .review(
+            &other.ctx(),
+            &id,
+            &ReviewAction::HandIn {
+                revision,
+                findings: vec![],
+            },
+        )
+        .unwrap();
+    common::seed(&b, "seed", "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.told',json('true'));
+        WITH RECURSIVE n(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM n WHERE i < 5000)
+        INSERT INTO issues(team_id,number,title,status_id,status_since,board_order,created_by,created_at,updated_at,commit_reviews)
+        SELECT team_id,i,title,status_id,status_since,i,created_by,created_at,updated_at,
+        json_set(commit_reviews,'$.page.revision',i,'$.page.target.branch','TST-' || i)
+        FROM issues,n WHERE number=1");
+    let n: i64 = b
+        .store
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT count(*) FROM issues WHERE commit_reviews->>'$.page.state'='passed'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(n, 5000);
+    let mut times = vec![];
+    for _ in 0..51 {
+        let now = std::time::Instant::now();
+        std::hint::black_box(b.store.notice_for(other.id).unwrap());
+        times.push(now.elapsed());
+    }
+    times.sort();
+    eprintln!(
+        "5000 finished, 51 calls: median {:?}, p95 {:?}",
+        times[25], times[48]
+    );
+    assert!(times[25] < std::time::Duration::from_millis(5));
 }

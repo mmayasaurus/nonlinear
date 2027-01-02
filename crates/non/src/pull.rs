@@ -49,14 +49,25 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         }
         (repo, issue, reply.notice)
     };
+    let page = crate::review::page(ready, command, &id)?;
     let target = ReviewTarget {
+        base: if page.required > 0 || page.state == ReviewState::Bypassed {
+            Some(git.review_base(&known.default_branch)?)
+        } else {
+            None
+        },
         repo: git.repo.clone(),
         branch: branch.clone(),
         commit: commit.clone(),
     };
-    let allowed = permission(ready, command, &id, &target, Some((&git, &known)))?;
+    let allowed = permission(ready, command, &id, &target, Some((&git, page)))?;
     let gh = GitHub::new(&git.repo)?;
     let current = gh.repository(Some(known.github_id))?;
+    if allowed.is_some() && current.default_branch != known.default_branch {
+        return Err(Failed::new(
+            "The default branch changed. Refresh GitHub in Nonlinear and request a new review.",
+        ));
+    }
     if branch == current.default_branch {
         return Err(Failed::new(
             "This is the default branch. Go to the issue’s worktree before pushing.",
@@ -98,12 +109,13 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         ));
     }
     let uncommitted = git.uncommitted()?;
-    if allowed != permission(ready, command, &id, &target, None)?
-        || (allowed.is_some() && current.default_branch != known.default_branch)
-    {
+    if allowed != permission(ready, command, &id, &target, None)? {
         return Err(Failed::new(
-            "The review or base branch changed. Check the issue before pushing.",
+            "The review changed. Check the issue before pushing.",
         ));
+    }
+    if let Some(base) = &target.base {
+        gh.check_review_base(known.github_id, base)?;
     }
     git.push(&branch, &commit)?;
     if old.is_none() || title.is_some() || text.is_some() {
@@ -119,6 +131,13 @@ pub(crate) fn open(ready: &mut Ready, command: &Command) -> Result<Done, Failed>
         return Err(Failed::new(
             "The branch was pushed. The review, branch or commit changed. Check the issue before opening or updating the pull request.",
         ));
+    }
+    if let Some(base) = &target.base {
+        gh.check_review_base(known.github_id, base)
+            .map_err(|mut error| {
+                error.message = format!("The branch was pushed. {}", error.message);
+                error
+            })?;
     }
     let published = match old {
         Some(number) if title.is_some() || text.is_some() => gh
@@ -172,9 +191,12 @@ fn permission(
     command: &Command,
     id: &str,
     target: &ReviewTarget,
-    ask: Option<(&Git, &RepoView)>,
+    ask: Option<(&Git, nonlinear_wire::ReviewPage)>,
 ) -> Result<Option<(i64, bool)>, Failed> {
-    let page = crate::review::page(ready, command, id)?;
+    let (git, page) = match ask {
+        Some((git, page)) => (Some(git), page),
+        None => (None, crate::review::page(ready, command, id)?),
+    };
     let same = page.target.as_ref() == Some(target);
     if same && matches!(page.state, ReviewState::Passed | ReviewState::Bypassed) {
         return Ok(Some((page.revision, page.state == ReviewState::Bypassed)));
@@ -182,10 +204,10 @@ fn permission(
     if page.required == 0 {
         return Ok(None);
     }
-    if let Some((git, repo)) = ask
+    if let Some(git) = git
         && (!same || page.state == ReviewState::Waiting)
     {
-        let change = crate::review::request(git, target.clone(), repo, &page)?;
+        let change = crate::review::request(git, target.clone(), &page)?;
         let _: Vec<i64> = ready.before(
             command,
             Op::Review {

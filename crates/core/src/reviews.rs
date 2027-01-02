@@ -97,6 +97,10 @@ struct Credit {
 struct Unreadable {
     target: ReviewTarget,
     names: Vec<String>,
+    #[serde(default)]
+    protected: Vec<String>,
+    #[serde(default)]
+    nothing_shown: bool,
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -220,7 +224,19 @@ fn check_target(
     issue: &Found,
     target: &ReviewTarget,
 ) -> Result<(), CoreError> {
-    let (_, teams) = crate::git_work::visible_repo(conn, ctx, &target.repo)?;
+    let (repo, teams) = crate::git_work::visible_repo(conn, ctx, &target.repo)?;
+    if let Some(base) = &target.base
+        && (object_id(base.commit.as_bytes()).is_none()
+            || !conn.query_row(
+                "SELECT default_branch=?2 FROM repos WHERE id=?1",
+                (repo, &base.branch),
+                |r| r.get::<_, bool>(0),
+            )?)
+    {
+        return Err(CoreError::Invalid(
+            "The review base changed. Check the default branch and request a new review.".into(),
+        ));
+    }
     if object_id(target.commit.as_bytes()).is_none()
         || !matches!(pull_ids_in(&target.branch).next(), Some((0, name)) if name.id() == issue.name && teams.contains(&name.prefix))
     {
@@ -311,17 +327,38 @@ impl Record {
             .any(|c| Some(&c.target) == self.page.target.as_ref() && c.who.overlaps(who))
     }
 
-    fn sent_already(&self, place: crate::ChatPlace, name: &str) -> bool {
+    // The first read and a verdict on an explanation are different calls.
+    // A verdict that also reads a new commit is that commit’s first read.
+    // Keep the original key for reads so retries and undo still recognize them.
+    fn paid_step(&self, checking: bool) -> Option<String> {
+        let target = self.page.target.as_ref()?;
+        let reply = checking
+            && self.page.rounds.last().is_some_and(|last| {
+                last.target == *target && last.checked.as_ref() == Some(target)
+            });
+        Some(if reply {
+            format!("reply:{}", target.commit)
+        } else {
+            target.commit.clone()
+        })
+    }
+
+    fn sent_already(&self, place: crate::ChatPlace, name: &str, checking: bool) -> bool {
         matches!(place, crate::ChatPlace::Key { .. })
-            && self.page.target.as_ref().is_some_and(|t| {
+            && self.paid_step(checking).is_some_and(|step| {
                 self.sent
                     .iter()
-                    .any(|(commit, model)| commit == &t.commit && model == name)
+                    .any(|(sent, model)| sent == &step && model == name)
             })
     }
 }
 
-fn assign(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> {
+fn assign(
+    tx: &Tx,
+    issue: &Found,
+    record: &mut Record,
+    checking: Option<&Identity>,
+) -> Result<(), CoreError> {
     let rule = record.rule.as_ref().ok_or_else(invalid)?;
     record.reader = None;
     record.chat = None;
@@ -368,7 +405,7 @@ fn assign(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> 
                 if record.counted(&who) {
                     continue;
                 }
-                if record.sent_already(*place, name) {
+                if record.sent_already(*place, name, checking == Some(&who)) {
                     record
                         .page
                         .skipped
@@ -471,6 +508,10 @@ fn delta_at(conn: &Connection, event: i64) -> Result<String, CoreError> {
 }
 
 fn patch(conn: &Connection, record: &Record) -> Result<String, CoreError> {
+    // A fresh model conversation has no earlier patch or notes from a clean pass.
+    if record.model.is_some() {
+        return patch_at(conn, record.patch);
+    }
     if let Some(credit) = record
         .credits
         .iter()
@@ -595,11 +636,18 @@ fn save(
             .flatten()
             .flat_map(nonlinear_wire::unreadable_files)
             .collect::<std::collections::BTreeSet<_>>();
+        let protected = [Some(patch), difference]
+            .into_iter()
+            .flatten()
+            .flat_map(nonlinear_wire::protected_files)
+            .collect::<std::collections::BTreeSet<_>>();
         record.unreadable.retain(|files| &files.target != target);
-        if !names.is_empty() {
+        if !names.is_empty() || !protected.is_empty() {
             record.unreadable.push(Unreadable {
                 target: target.clone(),
                 names: names.into_iter().collect(),
+                protected: protected.into_iter().collect(),
+                nothing_shown: patch.starts_with(nonlinear_wire::NOTHING_SHOWN),
             });
         }
     }
@@ -774,6 +822,8 @@ impl Store {
                 page.skipped.clear();
             } else if let Some(files) = record.unreadable.into_iter().find(|f| Some(&f.target) == page.target.as_ref()) {
                 page.unreadable = files.names;
+                page.protected = files.protected;
+                page.nothing_shown = files.nothing_shown;
             }
             Ok(page)
         })
@@ -827,7 +877,7 @@ fn retry(tx: &Tx, issue: &Found, record: &mut Record) -> Result<bool, CoreError>
             })
             .unwrap_or(0);
     }
-    assign(tx, issue, record)?;
+    assign(tx, issue, record, checking.then_some(&was))?;
     if checking {
         if record.page.state == ReviewState::Waiting {
             record.page.state = ReviewState::Open;
@@ -877,6 +927,8 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
                 CoreError::Invalid("Reviews are off. Check Proof in Team settings.".into())
             })?;
             let current = record.rule.as_ref() == Some(&choice)
+                // A review saved before bases were recorded needs a fresh request.
+                && !record.page.target.as_ref().is_some_and(|old| old.base.is_none() && target.base.is_some())
                 && valid_target(tx.conn, tx.ctx, &issue, &record)?;
             if current && record.page.target.as_ref() == Some(target) {
                 if !retry(tx, &issue, &mut record)? {
@@ -911,7 +963,9 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
                         || record.page.revision != *revision
                         || record.page.state != ReviewState::Passed
                         || !record.page.target.as_ref().is_some_and(|old| {
-                            old.repo == target.repo && old.branch == target.branch
+                            old.repo == target.repo
+                                && old.branch == target.branch
+                                && old.base == target.base
                         })
                     {
                         return Err(invalid());
@@ -930,7 +984,7 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
                 record.next = 0;
                 record.tried = 0;
                 new_patch = Some(patch.as_str());
-                assign(tx, &issue, &mut record)?;
+                assign(tx, &issue, &mut record, None)?;
             }
         }
         ReviewAction::HandIn { revision, findings } => {
@@ -1016,7 +1070,7 @@ pub(crate) fn notice(
     crew: i64,
     session: Option<&str>,
 ) -> Result<(Vec<(i64, i64)>, String), CoreError> {
-    let mut query=conn.prepare("SELECT i.id, i.team_id, i.commit_reviews->>'$.page.revision'
+    let mut query=conn.prepare_cached("SELECT i.id, i.team_id, i.commit_reviews->>'$.page.revision'
         FROM issues i JOIN teams t ON t.id=i.team_id WHERE i.commit_reviews IS NOT NULL
         AND i.trashed_at IS NULL AND t.trashed_at IS NULL AND NOT (i.commit_reviews->>'told')
         AND i.commit_reviews->>'$.recipient.crew'=?1 AND (?2 IS NULL OR i.commit_reviews->>'$.recipient.session'=?2)")?;
@@ -1103,7 +1157,10 @@ fn answer(
     delta: &str,
 ) -> Result<bool, CoreError> {
     let last = record.page.rounds.last_mut().ok_or_else(invalid)?;
-    if last.target.repo != target.repo || last.target.branch != target.branch {
+    if last.target.repo != target.repo
+        || last.target.branch != target.branch
+        || last.target.base != target.base
+    {
         return Err(invalid());
     }
     if each.len() != last.findings.len() || each.iter().any(|answer| answer.trim().is_empty()) {
@@ -1129,7 +1186,7 @@ fn answer(
     if record
         .model
         .as_ref()
-        .is_some_and(|m| record.sent_already(m.place, &m.model))
+        .is_some_and(|m| record.sent_already(m.place, &m.model, true))
     {
         record.page.state = ReviewState::Open;
         record.page.skipped.push("This model was already asked to review this commit. Ask another reviewer or skip the remaining reviews.".into());
@@ -1207,7 +1264,7 @@ fn unavailable(tx: &Tx, issue: &Found, record: &mut Record, why: &str) -> Result
         // on another reviewer’s findings.
         record.page.state = ReviewState::Open;
     } else if record.rule.as_ref().is_some_and(|r| r.take_next) {
-        return assign(tx, issue, record);
+        return assign(tx, issue, record, None);
     } else {
         record.page.state = ReviewState::Waiting;
     }
@@ -1314,7 +1371,7 @@ fn advance(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError>
     record.page.number = count;
     if count < record.page.required {
         record.page.number += 1;
-        return assign(tx, issue, record);
+        return assign(tx, issue, record, None);
     }
     record.recipient = writer(tx.conn, issue)?;
     let unresolved = record.page.rounds[record.first..].iter().any(|round| {
@@ -1372,14 +1429,20 @@ pub(crate) fn before_sending(conn: &Connection, said: i64) -> Result<(), CoreErr
         same_chat(conn, &record, chat)?;
         let model = record.model.as_ref().ok_or_else(invalid)?;
         if !connected(conn, model.place, &model.model)?
-            || record.sent_already(model.place, &model.model)
+            || record.sent_already(
+                model.place,
+                &model.model,
+                record.page.state == ReviewState::Checking,
+            )
         {
             return Err(invalid());
         }
         if matches!(model.place, crate::ChatPlace::Key { .. }) {
-            let target = record.page.target.as_ref().ok_or_else(invalid)?;
+            let step = record
+                .paid_step(record.page.state == ReviewState::Checking)
+                .ok_or_else(invalid)?;
             let mut sent = record.sent.clone();
-            sent.push((target.commit.clone(), model.model.clone()));
+            sent.push((step, model.model.clone()));
             conn.execute(
                 "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.sent',json(?1)) WHERE id=?2",
                 params![serde_json::to_string(&sent)?,id],
@@ -1447,7 +1510,11 @@ impl Store {
                 }
                 let model = record.model.as_ref().ok_or_else(invalid)?;
                 if !connected(tx.conn, model.place, &model.model)?
-                    || record.sent_already(model.place, &model.model)
+                    || record.sent_already(
+                        model.place,
+                        &model.model,
+                        record.page.state == ReviewState::Checking,
+                    )
                 {
                     return Err(invalid());
                 }
