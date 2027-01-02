@@ -70,6 +70,8 @@ pub(crate) enum Way {
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
+    /// A note or a design that was put on an issue.
+    Filed,
     Review,
     // Removing a reason must also undo the decision that came with it.
     Reason,
@@ -99,11 +101,21 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_new", Err(NEW)),
     ("canvas_draw", Ok(())),
     ("canvas_undo", Ok(())),
+    ("canvas_release", Ok(())),
+    (
+        "give_note",
+        Err("You can’t undo a request once it’s sent. Resolve the note instead."),
+    ),
+    (
+        "ask_instead",
+        Err("You can’t undo a request once it’s sent. Stop waiting for the screen instead."),
+    ),
     ("canvas_screen", Ok(())),
     ("screen_back", Ok(())),
     ("canvas_back", Ok(())),
     ("change_part", Ok(())),
     ("canvas_picture", Ok(())),
+    ("add_to_issue", Ok(())),
     (
         "ask_screens",
         Err(
@@ -574,6 +586,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "team.triage" => Way::Triage,
         "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
+        "canvas.filed" => Way::Filed,
         "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
         "team.merging"
@@ -622,7 +635,9 @@ pub(crate) fn way(kind: &str) -> Way {
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
         "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
-        | "label.create" | "note.issue" | "session.end" | "chat.took_offer" => Way::None,
+        | "label.create" | "note.issue" | "note.line" | "session.end" | "chat.took_offer" => {
+            Way::None
+        }
         // The old history has no destination to check before restoring a yes.
         "repo.approve" => Way::Never,
         _ => Way::Never,
@@ -713,6 +728,7 @@ impl Verdict {
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
         let (mut refused, mut of_the_crew, mut filed) = (None, false, false);
+        let mut added_comment = None;
         // Of each event, whether it changed the labels of something.
         let (mut worn, mut joined) = (Vec::new(), false);
         while let Some(row) = rows.next()? {
@@ -763,7 +779,7 @@ impl Verdict {
                     Way::Verdict
                 }
                 (_, "comment.add" | "comment.trash" | "comment.put_back")
-                    if matches!(source, Some("judge" | "automation_run")) =>
+                    if matches!(source, Some("judge" | "automation_run" | "add_to_issue")) =>
                 {
                     Way::Reason
                 }
@@ -782,6 +798,8 @@ impl Verdict {
                 // A plain add, including one from an older program, stays as it was.
                 (Some("add_team_like"), "team.add") => Way::Trash,
                 // The first picture goes to Trash with the canvas. Redo brings both back.
+                // What was said about it stays in the thread. The screen waits again.
+                (Some("canvas_release"), "note.answer") => Way::None,
                 (Some("canvas_picture"), "canvas.new") => Way::Trash,
                 (Some("canvas_picture"), "canvas.change")
                     if matches!(ways.first(), Some((_, Way::Trash))) =>
@@ -790,6 +808,11 @@ impl Verdict {
                 }
                 _ => way(&kind),
             };
+            if source == Some("add_to_issue")
+                && matches!(&*kind, "comment.add" | "comment.put_back")
+            {
+                added_comment = Some(id);
+            }
             refused = refused.or(if row.get(4)? {
                 Some(Refusal::Removed)
             } else {
@@ -928,6 +951,12 @@ impl Verdict {
             } else {
                 "To remove these issues, move them to Trash."
             })
+        } else if refused.is_none()
+            && undone_by.is_none()
+            && let Some(comment) = added_comment
+            && crate::trash::comment_since(conn, comment)?.is_some()
+        {
+            Some("Its comment was edited or answered since, so it stays on the issue.")
         } else if joined && latest != step {
             // A repeated join can affect different issues. Only its latest count describes Undo.
             Some("Use the newest entry for this merge.")
@@ -1055,7 +1084,7 @@ fn original_action(conn: &Connection, event: i64) -> Result<Option<(i64, String)
                    ON e.issue_id=back.issue AND e.step=back.step WHERE e.undoes IS NOT NULL)
          SELECT e.id, e.op FROM back JOIN events e ON e.issue_id=back.issue AND e.step=back.step
          JOIN events it ON it.id=?1
-         WHERE (e.op IN ('automation_run', 'build_opinion') OR (e.op IN ('check','judge') AND e.kind='comment.add'))
+         WHERE (e.op IN ('automation_run', 'build_opinion') OR (e.op IN ('check','judge','add_to_issue') AND e.kind='comment.add'))
            AND CASE
              WHEN it.kind IN ('comment.trash','comment.put_back') THEN e.kind='comment.add'
                AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment')

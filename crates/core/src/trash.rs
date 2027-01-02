@@ -719,6 +719,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
                 )?;
                 crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.trash")?;
+                crate::canvas::filed::settle(tx, issue)?;
             }
             return Ok(());
         }
@@ -760,8 +761,14 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
     }
     one.mark(tx, Some(tx.now))?;
     match one.kind {
-        TrashKind::Team => crate::pulls::forget_unlinked(tx, one.id, None)?,
-        TrashKind::Issue => crate::pulls::issue_link_changed(tx, one.id)?,
+        TrashKind::Team => {
+            crate::pulls::forget_unlinked(tx, one.id, None)?;
+            crate::canvas::filed::settle_team(tx, one.id)?;
+        }
+        TrashKind::Issue => {
+            crate::pulls::issue_link_changed(tx, one.id)?;
+            crate::canvas::filed::settle(tx, one.id)?;
+        }
         _ => {}
     }
     if let Some(issue) = one.issue {
@@ -925,6 +932,7 @@ pub(crate) fn take_out(
     match one.kind {
         TrashKind::Issue => {
             crate::pulls::issue_link_changed(tx, one.id)?;
+            crate::canvas::filed::settle(tx, one.id)?;
             back.push(On::Issue(one.id));
         }
         TrashKind::Project => {
@@ -936,11 +944,13 @@ pub(crate) fn take_out(
                 )?;
                 crate::pulls::issue_link_changed(tx, issue)?;
                 went_along(one.id, issue).save(tx, "issue.put_back")?;
+                crate::canvas::filed::settle(tx, issue)?;
                 back.push(On::Issue(issue));
             }
         }
         TrashKind::Team => {
             crate::git_work::check_team_links(conn, one.id)?;
+            crate::canvas::filed::settle_team(tx, one.id)?;
             team = Some(one.id);
             // The lead could have gone into the trash while every other
             // team was there too. Now there is somebody to take over.
@@ -1050,6 +1060,15 @@ pub(crate) fn turn_around(
     if event.kind == "issue.create" {
         as_it_was_filed(tx.conn, &one, step.first().copied())?;
     }
+    if matches!(event.kind.as_str(), "comment.add" | "comment.put_back")
+        && let Some(what) = comment_since(tx.conn, event.id)?
+    {
+        let on = crate::issues::issue_name(tx.conn, event.issue.unwrap_or_default())?;
+        return Err(CoreError::Invalid(format!(
+            "You can’t undo this, because the comment on {on} was {what} since. It stays, and so does \
+             everything else that was added with it."
+        )));
+    }
     // Whoever has an issue by now stands in the question, and that claim is over already.
     nobody_works_there(tx.conn, std::slice::from_ref(&one), &[])?;
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
@@ -1081,6 +1100,28 @@ fn as_it_was_filed(conn: &Connection, one: &Binned, first: Option<i64>) -> Resul
          what else will move before you confirm.",
         one.name
     )))
+}
+
+/// What happened to a comment since a note or a design was added to its issue with it. `event`: the one
+/// that wrote it or brought it back. The rule is that of a new issue: with somebody’s work in it, it
+/// doesn’t go as a whole.
+pub(crate) fn comment_since(conn: &Connection, event: i64) -> Result<Option<String>, CoreError> {
+    let Some(first) = original_step(conn, event)? else {
+        return Ok(None);
+    };
+    Ok(conn
+        .prepare_cached(
+            "SELECT CASE
+                 WHEN EXISTS(SELECT 1 FROM events WHERE issue_id=c.issue_id AND kind='comment.body'
+                     AND id>?2 AND after ->> 'comment'=c.id) THEN 'edited'
+                 WHEN EXISTS(SELECT 1 FROM comments WHERE issue_id=c.issue_id AND answers=c.id
+                     AND trashed_at IS NULL) THEN 'answered' END
+             FROM events e JOIN comments c ON c.id=coalesce(e.after ->> 'comment',e.before ->> 'comment')
+             WHERE e.id=?1 AND (SELECT op FROM events WHERE id=?2)='add_to_issue'",
+        )?
+        .query_row([event, first], |r| r.get(0))
+        .optional()?
+        .flatten())
 }
 
 /// History checks the whole step in one query, using the same rules as Undo.

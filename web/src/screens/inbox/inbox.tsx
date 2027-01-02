@@ -32,6 +32,7 @@ import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { Op } from '../../wire/Op.ts'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { canvasHref } from '../canvas/called.ts'
 import { pageHref } from '../find/leads.ts'
 import { crewNowOf, GiveIssue, type GiveTo } from '../issue/holder.tsx'
 import type { CrewNow } from '../issue/props.ts'
@@ -331,7 +332,7 @@ const rowOf = ({ issue }: NewsLine, { row }: Pick<InboxProps, 'row'>) => (issue 
 
 function lineSaid(line: NewsLine, props: InboxProps) {
   const row = rowOf(line, props)
-  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.page_note ?? line.page_suggested ? [(line.page_note ?? line.page_suggested)?.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
+  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.canvas_note ? [line.canvas_note.title] : line.page_note ?? line.page_suggested ? [(line.page_note ?? line.page_suggested)?.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
 }
 
 const inTheRoom = ({ between: [a, b], room_name: name }: CircleView) => `${a} and ${b}, in the room of ${name}`
@@ -348,7 +349,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
+          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? line.canvas_note?.title ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -372,6 +373,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
+    case 'canvas_note': return <Icon name="shape" size={17} color="acc" />
     case 'page_suggested':
     case 'page_note': return <Icon name="docs" size={17} color="acc" />
     case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
@@ -394,6 +396,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
   const issue = row?.id ?? line.issue
   const note = line.page_note
   const suggested = line.page_suggested
+  const drawn = line.canvas_note
   // A suggestion has its card in the page, and isn't among its notes.
   const noteHref = note && (note.suggestion ? pageHref(note) : `${pageHref(note)}&note=${String(note.note)}`)
   const view = line.kind === 'in_view' && issue === null && line.view !== undefined ? viewAddress(line.view) : undefined
@@ -413,6 +416,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
       }
       who={<h2><Words>{says}</Words></h2>}
       about={suggested ? <TextLink href={pageHref(suggested)}><Words>{suggested.name}</Words></TextLink>
+        : drawn ? <TextLink href={`${canvasHref(drawn.canvas)}?note=${String(drawn.note)}`}><Words>{drawn.title}</Words></TextLink>
         : note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink>
         : view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
         : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={updateHref(line.project, line)}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}

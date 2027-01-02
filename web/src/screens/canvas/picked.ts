@@ -1,9 +1,11 @@
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
+import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { CanvasView } from '../../wire/CanvasView.ts'
 import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 
 // What is picked is what somebody sees, and whoever gets it later gets exactly that: never what the canvas shows by now.
 
@@ -27,6 +29,15 @@ export function whyNoPick({ screen }: CanvasThing, shown: { html: number } | und
   return shown?.html === screen.html ? undefined : 'This version is still loading.'
 }
 
+/** What was picked, out of the canvas of that change: the screen as big and in the mode in which it was picked, because
+    an older version of it can have been. What lies on it stays as it was, and so does all of a drawing. */
+export const asPicked = (things: readonly CanvasThing[], picked: number, kept: PickedAs | undefined): readonly CanvasThing[] => things.map((thing) => {
+  if (thing.n !== picked || kept?.version === undefined) return thing
+  const { size: [width, height], dark } = kept
+  const body = thing.body as { customData?: Record<string, JsonValue> }
+  return { ...thing, body: { ...body, width, height, customData: { ...body.customData, dark } } }
+})
+
 interface Draws {
   getScreen: (thing: number, options: { version: number }) => Promise<ScreenView>
   getCanvas: (change: number) => Promise<CanvasView>
@@ -36,7 +47,7 @@ interface Draws {
 }
 /** The picture of what was picked, or why there is none. Another one never takes its place. */
 export async function pictureOfPick({ thing, kept }: CanvasPick, { getScreen, getCanvas, drawScreen, drawThings }: Draws): Promise<{ picture: Blob } | { why: string }> {
-  if (!kept) return { why: 'The version wasn’t saved when this design was picked.' }
+  if (!kept) return { why: 'This pick doesn’t say which version it was. To include the picture and files, clear it and pick the design again.' }
   try {
     if (kept.version !== undefined) {
       const view = await getScreen(thing, { version: kept.version })
@@ -62,9 +73,20 @@ export function stylesSaid(look: ProjectLook, dark: boolean): string[] {
   ]
 }
 
-/** What an issue says of the design that it is about. */
-export function designSaid({ name, why, kept }: CanvasPick, canvas: { id: number; title: string }): string {
+/** What to know before an issue is made of a pick: the canvas shows something else by now, and the issue gets what was
+    picked. Nothing if it is still the same. */
+export function sinceSaid({ picked, picked_now: now }: Pick<CanvasRow, 'picked' | 'picked_now'>): string | undefined {
+  if (!picked?.kept || !now?.changed) return undefined
+  const { version } = picked.kept
+  const gets = version === undefined ? 'The issue gets the design as you picked it.' : `The issue gets version ${String(version)}.`
+  if (now.gone) return `Your chosen design was removed from the canvas. ${gets}`
+  const shows = now.version === null || now.version === version ? '' : ` The canvas now shows version ${String(now.version)}.`
+  return `Changed since you picked it.${shows} ${gets}`
+}
+
+/** What an issue says of the design that it is about. `withStyles`: unless they go along as a file. */
+export function designSaid({ name, why, kept }: CanvasPick, canvas: { id: number; title: string }, withStyles = true): string {
   const how = !kept ? '' : `, ${kept.version === undefined ? '' : `version ${String(kept.version)}, `}${kept.size.join(' × ')}${kept.version === undefined ? '' : ` in ${kept.dark ? 'dark' : 'light'} mode`},`
-  const styles = kept?.look ? stylesSaid(kept.look, kept.dark) : []
-  return [why, `The design is “${name}”${how} on canvas ${String(canvas.id)}, “${canvas.title}”.`, styles.length === 0 ? '' : `Its styles:\n\n${styles.join('\n')}`].filter(Boolean).join('\n\n')
+  const styles = withStyles && kept?.look ? stylesSaid(kept.look, kept.dark) : []
+  return [why, `Build “${name}”${how} from canvas ${String(canvas.id)}, “${canvas.title}”.`, styles.length === 0 ? '' : `Its styles:\n\n${styles.join('\n')}`].filter(Boolean).join('\n\n')
 }

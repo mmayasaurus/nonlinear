@@ -729,6 +729,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::CanvasNew(_)
             | Op::CanvasDraw(_)
             | Op::CanvasUndo { .. }
+            | Op::CanvasRelease { .. }
             | Op::CanvasScreen(_)
             | Op::CanvasHtml { .. }
             | Op::CanvasPicture(_)
@@ -830,8 +831,11 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                 | OwnerOp::CanvasBack { .. }
                 | OwnerOp::ScreenBack { .. }
                 | OwnerOp::AskScreens(_)
+                | OwnerOp::AskInstead(_)
+                | OwnerOp::GiveNote { .. }
                 | OwnerOp::AskOpinions(_)
                 | OwnerOp::PickToIssue { .. }
+                | OwnerOp::AddToIssue { .. }
                 | OwnerOp::AddTeam { .. }
                 | OwnerOp::SaveField(_)
                 | OwnerOp::Follow { .. }

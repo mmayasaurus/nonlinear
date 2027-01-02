@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 66] = [
+const TOOLS: [&str; 67] = [
     "areas",
     "ask",
     "ask_answered",
@@ -48,6 +48,7 @@ const TOOLS: [&str; 66] = [
     "canvas_list",
     "canvas_look",
     "canvas_new",
+    "canvas_release",
     "canvas_screen",
     "canvas_shot",
     "canvas_undo",
@@ -180,7 +181,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
     let (mut size, mut rooms, mut extra, mut seeing, mut decides) = (0, 0, 0, 0, 0);
-    let (mut review, mut opinions) = (0, 0);
+    let (mut review, mut opinions, mut releases) = (0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
@@ -191,6 +192,8 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             Some("canvas_shot" | "canvas_check") => seeing += length,
             // Only for the agents that the owner lets decide, and for whoever can only suggest.
             Some("decide_suggestion") => decides += length,
+            // Only for whoever was asked for a screen. It names the request, so a newer one stays.
+            Some("canvas_release") => releases += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
                 | "update" | "vote" | "votes",
@@ -205,6 +208,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(seeing <= 450, "{seeing}");
     assert!(extra <= 1_930, "{extra}");
     assert!(decides <= 400, "{decides}");
+    assert!(releases <= 360, "{releases}");
 }
 
 /// The list of tools has no `after`, so the answer has to name it.
