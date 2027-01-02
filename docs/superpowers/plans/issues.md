@@ -8108,6 +8108,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has done the tries in the table of the plan that they wanted to do, in any order.
 - Done: Each answer is written down, and for each try that was left out what is built instead.
 
+### watching/2
+
+- For: Everybody who builds the browser for agents knows who could attack it, and what has to hold.
+- Done: `docs/notes/watching-threats.md` says for each way what stops it, where, and which test holds it.
+- Done: Somebody who didn't write it has looked for a way that is missing, and what they found stands in it.
+
 ### watching/4b
 
 - For: Whoever signs in to a website in the built-in browser with a passkey, such as at "Sign in with Apple".
