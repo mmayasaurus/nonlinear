@@ -2081,3 +2081,135 @@ fn the_queue_counts_waits_locally_and_filing_an_outside_pull_is_one_change() {
     assert_eq!(item(2)["issues"], json!([]));
     assert_eq!(gh.asked("details"), 0);
 }
+
+// ---- Ways around the promises of a review. Each says what was promised. ----
+
+fn gives(gh: &Gh, key: &str, body: &Value) {
+    gh.prints(key, 0, &answer(200, &[], &body.to_string()));
+}
+
+fn says_yes(s: &Open) {
+    s.desk.prepare(nonlinear_server::Answers {
+        yes: true,
+        ..Default::default()
+    });
+}
+
+/// What GitHub says of the pull request before and after the question.
+fn ready_to_send(gh: &Gh, base: &str, head: &str) -> (Value, Value) {
+    let details = review::details(1000, 7, base, head);
+    gives(gh, "details", &details);
+    let mut node = details["data"]["repository"]["pullRequest"].clone();
+    node["repository"] = json!({"databaseId":1000,"nameWithOwner":REPO,"isPrivate":true});
+    let confirm = json!({"data":{"viewer":{"login":"agent-a"},"node":node}});
+    gives(gh, "confirm", &confirm);
+    gives(
+        gh,
+        "reply",
+        &json!({"data":{"addPullRequestReviewThreadReply":{"comment":{"id":"reply-9","viewerDidAuthor":true,"state":"SUBMITTED"}}}}),
+    );
+    gives(
+        gh,
+        "comment",
+        &json!({"data":{"addPullRequestReview":{"pullRequestReview":{"id":"review-9","viewerDidAuthor":true,"state":"COMMENTED"}}}}),
+    );
+    (details, confirm)
+}
+
+#[test]
+fn way_around_words_that_github_refused_for_its_limit_can_be_sent_later() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (pull, head, base) = for_review(&gh, &s);
+    ready_to_send(&gh, &base, &head);
+    says_yes(&s);
+    let batch = json!({"send_review":{"pull":pull,"head":head,"base":base,"viewer":"agent-a",
+        "replies":{},"resolve":{},"body":{"text":"Please look again.","from":"draft-1"}}});
+    gh.prints(
+        "comment",
+        1,
+        &answer(
+            403,
+            &[("Retry-After", "1")],
+            r#"{"message":"You have exceeded a secondary rate limit."}"#,
+        ),
+    );
+    let first = s.asks(&batch).refused(400);
+    assert_eq!(gh.asked("comment"), 1);
+    ready_to_send(&gh, &base, &head);
+    s.clock.advance(2_000);
+    let again = s.asks(&batch);
+    let again = (
+        again.status,
+        String::from_utf8_lossy(&again.body).into_owned(),
+    );
+    assert_eq!(
+        gh.asked("comment"),
+        2,
+        "first: {first}; once the limit is over: {again:?}"
+    );
+}
+
+#[test]
+fn way_around_a_repository_made_public_within_a_batch_gets_no_more_words() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (pull, head, base) = for_review(&gh, &s);
+    let (_, mut confirm) = ready_to_send(&gh, &base, &head);
+    says_yes(&s);
+    let batch = json!({"send_review":{"pull":pull,"head":head,"base":base,"viewer":"agent-a",
+        "replies":{"thread-1":{"text":"A first answer.","from":"draft-1"}},"resolve":{},
+        "body":{"text":"Only for the people here.","from":"draft-2"}}});
+    thread::scope(|all| {
+        all.spawn(|| {
+            until("the reply was sent", || gh.asked("reply") == 1);
+            confirm["data"]["node"]["repository"]["isPrivate"] = json!(false);
+            gives(&gh, "confirm", &confirm);
+        });
+        let _ = s.asks(&batch);
+    });
+    assert_eq!(
+        gh.asked("comment"),
+        0,
+        "sent to a public repository; confirmed {} time(s)",
+        gh.asked("confirm")
+    );
+}
+
+#[test]
+fn way_around_a_database_from_before_the_sending_says_that_the_words_are_there() {
+    use nonlinear_server::AskedOfMac;
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (pull, head, base) = for_review(&gh, &s);
+    let (mut details, _) = ready_to_send(&gh, &base, &head);
+    says_yes(&s);
+    let batch = |pull: i64| {
+        json!({"send_review":{"pull":pull,"head":head,"base":base,"viewer":"agent-a",
+            "replies":{"thread-1":{"text":"Keep this check.","from":"draft-1"}},"resolve":{},"body":null}})
+    };
+    s.asks(&batch(pull)).ok();
+    assert_eq!(gh.asked("reply"), 1);
+    let comments =
+        &mut details["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0]["comments"];
+    let mut ours = comments["nodes"][0].clone();
+    ours["id"] = json!("reply-9");
+    ours["body"] = json!("Keep this check.");
+    ours["viewerDidAuthor"] = json!(true);
+    comments["nodes"].as_array_mut().unwrap().push(ours);
+    comments["totalCount"] = json!(2);
+    gives(&gh, "details", &details);
+    // As after going back: the draft is there, and nothing knows that it was sent.
+    drop(s);
+    let before = open(&gh);
+    let (pull, ..) = for_review(&gh, &before);
+    gives(&gh, "details", &details);
+    says_yes(&before);
+    before.asks(&batch(pull)).ok();
+    let asked = before.desk.asked();
+    let words = asked.iter().find_map(|q| match q {
+        AskedOfMac::Yes { words, .. } => Some(words.as_str()),
+        _ => None,
+    });
+    assert_eq!(gh.asked("reply"), 1, "sent again after: {words:?}");
+}
