@@ -100,7 +100,7 @@ test('a longer cycle and a longer plan can be entered beside the presets', async
   await open(page, 'TeamPlanning')
   await pick(page, /Cycle length$/, 'Other…')
   await page.getByRole('textbox', { name: 'Weeks' }).fill('13')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).press('Enter')
   await pick(page, /Cycles to plan ahead$/, 'Other…')
   await page.getByRole('textbox', { name: 'Cycles ahead' }).fill('200')
   await page.keyboard.press('Enter')

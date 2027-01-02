@@ -71,8 +71,11 @@ export function useAnew(draft: UpdateDraft | null, which = '') {
     before: now.before,
     /** Nobody can have read by now what has just changed. A press in this moment was meant for what stood there. */
     isJustNow: () => performance.now() - changed.current < PAUSE,
-    /** The owner goes on writing or choosing here. */
-    onSeen: () => { setNow((one) => ({ ...one, before: null })) },
+    /** The owner goes on writing or choosing here, so they have seen what stands there now. */
+    onSeen: () => {
+      changed.current = -Infinity
+      setNow((one) => ({ ...one, before: null }))
+    },
     /** Notes what is sent from here, and gives back what ends it once the server answers. */
     onSent: (says: Says | null) => {
       setNow((one) => expectingSent(one, says))

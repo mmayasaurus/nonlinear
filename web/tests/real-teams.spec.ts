@@ -95,7 +95,8 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
     await button.press('Enter')
     await page.keyboard.type(day)
     await page.keyboard.press('Enter')
-    await question.getByRole('button', { name: 'Cancel', exact: true }).click()
+    // By key: a second press with the pointer in the same place would be held back.
+    await question.getByRole('button', { name: 'Cancel', exact: true }).press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(button).toBeFocused()
   }
@@ -103,7 +104,7 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await first.press('Enter')
   await page.keyboard.type(firstDay)
   await page.keyboard.press('Enter')
-  await question.getByRole('button', { name: 'Change dates', exact: true }).click()
+  await question.getByRole('button', { name: 'Change dates', exact: true }).press('Enter')
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } }))[1]?.ends_on).toBe(later(firstDay, { days: -1 }))
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(first).toBeFocused()
