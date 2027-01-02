@@ -541,6 +541,7 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
                     chat,
                     program: opened,
                     spoke: true,
+                    knows: false,
                     retire: false,
                     account: Some(nonlinear_wire::WhichAccount {
                         program,

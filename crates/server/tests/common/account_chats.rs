@@ -259,6 +259,29 @@ async fn claude_checks_each_init_before_any_words_and_resumes_after_a_restart() 
         page_of(&s, &page, chat).await["said"][4]["words"],
         "resumed"
     );
+    // From the last answer the program goes on in a copy of its own, and is told nothing twice.
+    let branch = async |said: &Value| {
+        let to = chats(json!({"branch":{"chat":chat,"said":said}}));
+        let new = s.call(&page, to).await.ok().as_i64().unwrap();
+        s.call(&page, say(new, "another way")).await.ok();
+        ended(&s, new).await;
+        new
+    };
+    let old = page_of(&s, &page, chat).await;
+    let new = branch(&old["said"][4]["id"]).await;
+    let forked = page_of(&s, &page, new).await;
+    let last = forked["said"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["words"], "forked", "{forked}");
+    assert_eq!(last["turn_use"]["earlier"], 0, "{forked}");
+    let theirs = |chat| s.store.chat_to_run(chat).unwrap().their_id.unwrap();
+    assert_ne!(theirs(new), theirs(chat));
+    // From an earlier one it begins anew, with our words up to there.
+    let early = branch(&old["said"][1]["id"]).await;
+    let begun = page_of(&s, &page, early).await;
+    let last = begun["said"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["words"], "hello", "{begun}");
+    assert!(last["turn_use"]["earlier"].as_i64().unwrap() > 0, "{begun}");
+    assert_eq!(page_of(&s, &page, chat).await["said"], old["said"]);
     let accounts = || s.call(&page, json!({"window":"accounts"}));
     let models = || s.call(&page, chats(json!("models")));
     accounts().await.ok();
@@ -462,6 +485,70 @@ async fn memory_paths_in_go_ahead_still_follow_the_memory_setting() {
             assert!(!opened.to_string().contains("A note for later"));
         }
     }
+}
+
+#[tokio::test]
+async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile() {
+    use nonlinear_server::{WorkAnswer, WorkChoice::*};
+    let tree = Arc::new(std::sync::OnceLock::<std::path::PathBuf>::new());
+    let theirs = tree.clone();
+    let desk = Arc::new(StandIn::with_work_pane(move |pane| {
+        let asks = pane.title == "May I?";
+        if asks {
+            // Somebody else saves a file while the question is open.
+            fs::write(theirs.get().unwrap().join("theirs"), "not ours").unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        Some(WorkAnswer {
+            choice: if asks { Once } else { Start },
+            reason: String::new(),
+        })
+    }));
+    let (s, page, home) = with_desk(
+        "claude",
+        include_str!("../stand-ins/claude"),
+        1,
+        desk.clone(),
+    );
+    fs::write(home.path().join("mark-work"), "").unwrap();
+    let (project, folder) = project_folder(&s, &desk, &home);
+    tree.set(folder.clone()).unwrap();
+    let chat = begin(&s, &page).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":project}})),
+    )
+    .await
+    .ok();
+    s.call(&page, say(chat, "run it")).await.ok();
+    may_i(&s, &page, chat).await;
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":null}})),
+    )
+    .await
+    .ok();
+    ended(&s, chat).await;
+    let after = page_of(&s, &page, chat).await;
+    let said = after["said"].as_array().unwrap();
+    let reply = said.iter().find(|one| one["by"] == "model").unwrap();
+    let changed = &reply["turn_use"]["changed"];
+    assert_eq!(changed["count"], 1, "{after}");
+    assert_eq!(
+        changed["files"],
+        json!([{"path":"worked","how":"new","lines":[1,0]}])
+    );
+    assert!(folder.join("theirs").exists());
+    // A command ran that is no test, and the file that it wrote is no code.
+    assert_eq!(after["chat"]["work"]["facts"]["untested"], false, "{after}");
+    let file =
+        |path: &str| chats(json!({"turn_file":{"chat":chat,"said":reply["id"],"path":path}}));
+    // It shows how the file was then, whatever became of it.
+    fs::write(folder.join("worked"), "later").unwrap();
+    let shown = s.call(&page, file("worked")).await.ok();
+    assert_eq!(shown["before"], Value::Null, "{shown}");
+    assert_ne!(shown["now"], "later", "{shown}");
+    s.call(&page, file("theirs")).await.refused(400);
 }
 
 #[tokio::test]

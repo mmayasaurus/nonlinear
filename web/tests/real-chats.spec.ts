@@ -649,3 +649,53 @@ test('automatic refresh previews one handoff in two windows and continues in pla
   await expect(page.locator('.chat[data-chat]')).toHaveAttribute('data-chat', id)
   expect(readFileSync(join(nonlinear.home, 'sent'), 'utf8').trim().split('\n')).toHaveLength(4)
 })
+
+test('from a message: a new chat, a quote, a chapter and a suggestion, and the old chat stays whole', async ({ nonlinear, openWindow }) => {
+  await installStandInModel(nonlinear, ['one.', 'two.'])
+  const page = await openWindow({ path: '/chats', mayComplain: true })
+  await standInOffer(page).click()
+  for (const [question, answer] of [['First question', 'First piece one.'], ['Second question', 'First piece two.']] as const) {
+    await field(page).fill(question)
+    await button(page, 'Send').click()
+    await expect(said(page).getByText(answer)).toBeVisible()
+    await expect(button(page, 'Stop')).toHaveCount(0)
+  }
+  const old = await page.locator('.chat[data-chat]').getAttribute('data-chat')
+  const reply = said(page).locator('.said-model').first()
+
+  // A right-click opens the same menu. The quote goes behind what was typed, and nothing is sent.
+  await field(page).fill('I wonder')
+  await reply.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Quote' }).click()
+  await expect(field(page)).toHaveValue('I wonder\n\n> First piece one.\n\n')
+  await expect(field(page)).toBeFocused()
+
+  await reply.hover()
+  await reply.getByRole('button', { name: 'More about this reply' }).click()
+  await page.getByRole('menuitem', { name: /Mark as chapter/ }).click()
+  await page.getByRole('dialog', { name: 'Mark as chapter' }).getByRole('textbox', { name: 'Name' }).fill('The beginning')
+  await page.keyboard.press('Enter')
+  await expect(said(page).locator('.chat-chapter')).toHaveText('The beginning')
+  await page.getByRole('button', { name: /^More about First question/ }).click()
+  await page.getByRole('menuitem', { name: /^Chapters/ }).click()
+  await expect(page.getByRole('list', { name: 'Chapters' }).getByRole('button', { name: 'The beginning' })).toBeVisible()
+
+  // Words that stand in the field hold back whatever would move it.
+  await nonlinear.call({ window: { set_pref: { key: 'chats.suggestions', value: [{ id: 'own-1', when: 'always', words: 'Sum it up' }] } } })
+  await expect(page.getByRole('list', { name: 'Suggestions' })).toHaveCount(0)
+
+  await reply.hover()
+  await reply.getByRole('button', { name: 'New chat from this reply' }).click()
+  const fresh = page.locator(`.chat[data-chat]:not([data-chat="${old ?? ''}"])`)
+  await expect(fresh.getByText('First piece one.')).toBeVisible()
+  await expect(fresh.getByText('Second question')).toHaveCount(0)
+  await expect(fresh.getByRole('link', { name: /^From “First question”/ })).toBeVisible()
+  await fresh.getByRole('list', { name: 'Suggestions' }).getByRole('button', { name: 'Sum it up', exact: true }).click()
+  await expect(fresh.getByRole('textbox', { name: /^Write to/ })).toHaveValue('Sum it up')
+
+  await fresh.getByRole('link', { name: /^From “First question”/ }).click()
+  const first = page.locator(`.chat[data-chat="${old ?? ''}"]`)
+  await expect(first.getByText('Second question')).toBeVisible()
+  await expect(first.getByRole('link', { name: /^Went on in/ })).toBeVisible()
+  await expect(first.getByRole('textbox', { name: /^Write to/ })).toHaveValue(/^I wonder/)
+})

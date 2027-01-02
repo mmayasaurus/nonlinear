@@ -40,6 +40,13 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError, Weak};
 use nonlinear_core::{Account, ChatToRun};
 use nonlinear_wire::{ChatFile, ChatState, LimitView, ModelView, SignedIn};
 
+/// The clock that the disk's own times go by.
+fn now_ms() -> nonlinear_core::Ms {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
 // Another lookup can be waiting on a different program for many seconds.
 pub(crate) fn while_running<'a, T>(
     mutex: &'a Mutex<T>,
@@ -100,6 +107,10 @@ pub trait Talk: Send {
     /// Does the program need another sign-in check outside its own protocol?
     fn needs_sign_in(&self) -> bool {
         false
+    }
+    /// A program of its own for this chat alone, whose commands can be listed.
+    fn pid(&self) -> Option<u32> {
+        None
     }
     /// Also checked between turns, when there is nobody to reply to.
     fn has_ended(&self) -> bool {

@@ -93,7 +93,7 @@ export function useHandoff({ page, does, saving, writing, drop, off, box, reveal
     ? () => { press(latest, { go_back: { boundary } }, close) } : undefined
   const showing = !!selected && !!document
   return {
-    restore, open, off: why, now: () => { if (latest) press?.(latest, 'now') },
+    restore, open, goTo: follow, off: why, now: () => { if (latest) press?.(latest, 'now') },
     notice: <>
       {job && <Goes returnTo={returnTo}><div className="chat-refresh" role="status">
         {job.stage === 'review'

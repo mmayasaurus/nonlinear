@@ -373,6 +373,9 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   offers: ChatOffer[]
   take_offer: OfferTaken
   leave_offer: number
+  branch: number
+  turn_file: CodeFile
+  chapter: null
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
@@ -810,6 +813,9 @@ const windowKinds = {
     offers: 'looks',
     take_offer: 'changes',
     leave_offer: 'changes',
+    branch: 'changes',
+    turn_file: 'looks',
+    chapter: 'changes',
   },
   decide_from: 'changes',
   find_in_rooms: 'looks',

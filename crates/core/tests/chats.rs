@@ -3596,6 +3596,7 @@ fn a_reminder_follows_the_nearest_choice_once_per_crossing() {
                 earlier: 0,
                 files: 0,
                 file_text: 0,
+                changed: None,
                 tokens: None,
             },
             readings: vec![
@@ -3897,4 +3898,78 @@ fn settling_a_handoff_consumes_only_its_correction_even_without_a_window() {
     )
     .unwrap();
     assert_eq!(s.pref(&key).unwrap().unwrap()["text"], "Three");
+}
+
+#[test]
+fn a_new_chat_from_here_has_nothing_that_came_after() {
+    let b = Bench::quick();
+    let chat = new_chat(&b);
+    let (first, one) = asked(&b, chat, "First question", "First answer");
+    // Both are sent before either is answered, so the second stands above the first answer.
+    let second = say(&b, chat, "Second question");
+    let third = say(&b, chat, "Third question");
+    let two = take(&b, second);
+    add(&b.store, &[(two, "Second answer")]);
+    assert!(b.store.chat_said(two, SaidState::Whole).unwrap());
+    b.store
+        .chat_chapter(&owner_ctx(), chat, first, "", "Beginning")
+        .unwrap();
+    b.store
+        .chat_chapter(&owner_ctx(), chat, third, "", "Later")
+        .unwrap();
+    b.store.chat_their_id(chat, Some("theirs")).unwrap();
+    let before = page(&b.store, chat);
+
+    let new = b.store.chat_branch(&owner_ctx(), chat, two).unwrap();
+    let copied: Vec<_> = said(&b.store, new).into_iter().map(|(_, w, _)| w).collect();
+    assert_eq!(
+        copied,
+        [
+            "First question",
+            "First answer",
+            "Second question",
+            "Second answer"
+        ]
+    );
+    let told = b.store.chat_so_far(new, 10_000).unwrap();
+    assert!(
+        told.contains("Second answer") && !told.contains("Third"),
+        "{told}"
+    );
+    let now = page(&b.store, new);
+    assert_eq!(now.chapters.len(), 1);
+    assert_eq!(now.chapters[0].said, now.said[0].id);
+    let from = now.from.unwrap();
+    assert_eq!(
+        (from.chat, from.said, from.here),
+        (chat, two, Some(now.said[3].id))
+    );
+    // What a program calls the old conversation never becomes this chat's own.
+    assert_eq!(b.store.chat_to_run(new).unwrap().their_id, None);
+
+    // the_old_chat_stays_whole: all of it, and it says where the new one is.
+    let after = page(&b.store, chat);
+    assert_eq!(after.said, before.said);
+    assert_eq!(after.chapters, before.chapters);
+    assert_eq!(
+        b.store.chat_to_run(chat).unwrap().their_id.as_deref(),
+        Some("theirs")
+    );
+    assert_eq!(
+        (
+            after.branches.len(),
+            after.branches[0].chat,
+            after.branches[0].said
+        ),
+        (1, new, two)
+    );
+    asked(&b, new, "Only in the new one", "Yes");
+    assert_eq!(page(&b.store, chat).said, before.said);
+    // An earlier answer leaves the rest out, and what waits can't be a beginning.
+    let early = b.store.chat_branch(&owner_ctx(), chat, one).unwrap();
+    assert_eq!(said(&b.store, early).len(), 2);
+    invalid(b.store.chat_branch(&owner_ctx(), chat, third));
+    // Nobody else's, and for good with the trash.
+    trash(&b, TrashKind::Chat, new);
+    assert_eq!(page(&b.store, chat).branches.len(), 1);
 }

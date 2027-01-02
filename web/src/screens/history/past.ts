@@ -310,6 +310,8 @@ const deeds: Record<string, string> = {
   'chat.again': 'asked for another answer in a chat',
   'chat.model': 'switched models in a chat',
   'chat.tune': 'changed how a chat is answered',
+  'chat.branch': 'began a chat from a message',
+  'chat.chapter': 'changed a chapter in a chat',
   'tuning.usual': 'changed how new chats are answered',
   'mac_model.add': 'added a model of your own',
   'mac_model.change': 'changed a model of your own',

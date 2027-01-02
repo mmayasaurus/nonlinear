@@ -136,8 +136,23 @@ pub(super) struct Rights {
     commands: BTreeSet<(Folder, String)>,
 }
 
+/// What the program reported since its message was sent. It says which changes are its own.
+#[derive(Default)]
+struct Turn {
+    before: Option<i64>,
+    steps: nonlinear_core::TurnSteps,
+    /// By the number that the program gave each command, and whether it runs tests.
+    running: BTreeMap<String, (usize, bool)>,
+    tested: bool,
+}
+
 #[derive(Default)]
 struct Here {
+    turn: Turn,
+    /// Every file that this chat changed since it got the folder.
+    own: BTreeSet<String>,
+    facts: Option<nonlinear_wire::WorkFacts>,
+    untested: bool,
     approved: ChatContext,
     warned: bool,
     rules: rule_files::Active,
@@ -317,6 +332,62 @@ impl Folder {
     }
 }
 
+/// A text about the code needs no tests.
+fn is_code(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.').is_some_and(|(_, kind)| {
+        !matches!(
+            &*kind.to_ascii_lowercase(),
+            "md" | "txt" | "rst" | "adoc" | "png" | "jpg" | "jpeg" | "gif" | "svg" | "pdf" | "log"
+        )
+    })
+}
+
+/// Whether a command runs tests, by the words that the usual programs have for it.
+fn runs_tests(command: &str) -> bool {
+    command
+        .split(['\n', ';', '&', '|'])
+        .map(|part| part.split_whitespace().collect::<Vec<_>>())
+        .any(|words| {
+            words.iter().enumerate().any(|(i, word)| {
+                let program = word.rsplit('/').next().unwrap_or(word);
+                matches!(
+                    program,
+                    "pytest"
+                        | "vitest"
+                        | "jest"
+                        | "rspec"
+                        | "phpunit"
+                        | "ctest"
+                        | "tox"
+                        | "nextest"
+                ) || (matches!(
+                    program,
+                    "cargo"
+                        | "npm"
+                        | "pnpm"
+                        | "yarn"
+                        | "bun"
+                        | "deno"
+                        | "go"
+                        | "swift"
+                        | "make"
+                        | "just"
+                        | "mix"
+                        | "dotnet"
+                        | "gradle"
+                        | "gradlew"
+                        | "mvn"
+                        | "rake"
+                        | "zig"
+                ) && words[i + 1..]
+                    .iter()
+                    .take(3)
+                    .any(|next| *next == "test" || *next == "t" || next.starts_with("test:")))
+            })
+        })
+}
+
 fn project_name(app: &App, ctx: &Ctx, id: i64) -> Result<String, Refusal> {
     app.store
         .projects(ctx)?
@@ -389,6 +460,11 @@ impl Work {
     }
 
     pub(super) fn view(&self, rights: &Rights) -> ChatWork {
+        // Two locks in one expression would both be held, and the second would wait for good.
+        let (asking, facts) = {
+            let here = lock(&self.here);
+            (here.question.is_some(), here.facts)
+        };
         ChatWork {
             path: visible(&self.path().to_string_lossy()),
             own_copy: true,
@@ -402,7 +478,8 @@ impl Work {
                     .unwrap_or_default(),
             ),
             mode: self.mode(rights).label().into(),
-            asking: lock(&self.here).question.is_some(),
+            asking,
+            facts,
         }
     }
 
@@ -708,6 +785,90 @@ impl Work {
                 .is_some_and(|a| a.id == said && a.ending.is_none() && a.stopping.is_none())
     }
 
+    /// A step wrote this file, by the path that the program gave.
+    pub(crate) fn wrote(&self, path: &Value) {
+        let Some(name) = path.as_str() else { return };
+        let full = self.path().join(name);
+        let real = destination(&full).unwrap_or(full);
+        let root = self.path();
+        let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+        if let Ok(inside) = real.strip_prefix(&root)
+            && let Some(name) = inside.to_str()
+        {
+            let mut here = lock(&self.here);
+            here.untested |= is_code(name);
+            here.turn.tested &= !is_code(name);
+            here.turn.steps.named.insert(name.to_owned());
+        }
+    }
+
+    pub(crate) fn command_began(&self, id: &str, command: &Value, now: nonlinear_core::Ms) {
+        let turn = &mut lock(&self.here).turn;
+        let tests = command.as_str().is_some_and(runs_tests);
+        turn.running
+            .insert(id.to_owned(), (turn.steps.commands.len(), tests));
+        turn.steps.commands.push((now, None));
+    }
+
+    pub(crate) fn command_ended(&self, id: &str, now: nonlinear_core::Ms) {
+        let mut here = lock(&self.here);
+        if let Some((at, tests)) = here.turn.running.remove(id) {
+            here.turn.steps.commands[at].1 = Some(now);
+            // Also if they failed: then the agent knows, and nobody has to ask for them.
+            if tests {
+                here.untested = false;
+                here.turn.tested = true;
+            }
+        }
+    }
+
+    fn look_at_facts(&self, app: &App) {
+        let own = lock(&self.here).own.clone();
+        let uncommitted = !own.is_empty()
+            && crate::code::uncommitted(app, &self.root)
+                .is_ok_and(|names| names.iter().any(|name| own.contains(name)));
+        let mut here = lock(&self.here);
+        here.facts = Some(nonlinear_wire::WorkFacts {
+            uncommitted,
+            untested: here.untested,
+        });
+    }
+
+    /// A list that can't be made is only missing. The files themselves were kept.
+    fn count(&self, app: &App, said: i64, after: i64) {
+        let (before, steps) = {
+            let turn = &lock(&self.here).turn;
+            (turn.before, turn.steps.clone())
+        };
+        let Some(before) = before else { return };
+        match app.store.turn_changes(self.path(), before, after, &steps) {
+            Ok(Some(changed)) => {
+                {
+                    let mut here = lock(&self.here);
+                    let by_command = here.turn.steps.named.is_empty() && !here.turn.tested;
+                    here.untested |=
+                        by_command && changed.files.iter().any(|file| is_code(&file.path));
+                    here.own
+                        .extend(changed.files.iter().map(|file| file.path.clone()));
+                }
+                let mut book = app.talks.book();
+                if self.live(&book, said)
+                    && let Some(report) = book
+                        .answers
+                        .get_mut(&self.chat)
+                        .and_then(|answer| answer.report.as_mut())
+                {
+                    report.usage.changed = Some(changed);
+                }
+            }
+            Ok(None) => (),
+            Err(_) => app
+                .settings
+                .log
+                .line("Couldn't list the files that a chat changed. The files are kept."),
+        }
+    }
+
     pub(crate) fn after(&self, to: &ReplyTo, turn: i64, stop: &AtomicBool) {
         if let Some(app) = to.app.upgrade()
             && !stop.load(Ordering::SeqCst)
@@ -760,6 +921,18 @@ impl Work {
             &options,
         )
         .map_err(copy_problem)?;
+        match answer {
+            None => {
+                lock(&self.here).turn = Turn {
+                    before: Some(saved.state),
+                    ..Turn::default()
+                }
+            }
+            Some(said) => {
+                self.count(app, said, saved.state);
+                self.look_at_facts(app);
+            }
+        }
         let mut large = false;
         let mut other = false;
         for (_, reason) in saved.left_out {

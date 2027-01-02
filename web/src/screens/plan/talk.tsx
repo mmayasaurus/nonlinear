@@ -312,7 +312,7 @@ function One(props: TalkProps | Panel) {
                 <>
                   <ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />
                   <div>{foot}</div>
-                  {tools.workFoot ?? (afterMessage && ('key' in chat.place
+                  {(afterMessage && ('key' in chat.place
                     ? <KeyChatFoot place={chat.place} said={page.said} more={page.more} companyKeys={companyKeys} />
                     : <Where talks={false} place={chat.place} runs={about?.runs} />))}
                   {paid !== undefined && <div className="costs-money"><Words>{paid}</Words></div>}

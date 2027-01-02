@@ -4047,8 +4047,12 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::MacDiscover { .. }
                 | ChatOp::BringIn { .. }
                 | ChatOp::BringFind { .. }
-                | ChatOp::KeepConversations { .. },
+                | ChatOp::KeepConversations { .. }
+                // The only message there hasn't been sent yet.
+                | ChatOp::Branch { .. },
             ) => 400,
+            // No reply changed a file.
+            WindowOp::Chats(ChatOp::TurnFile { .. }) => 404,
             // A window key alone cannot give a test server a native permission pane.
             WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
             // A window still needs this project’s current orchestrator.
@@ -4083,11 +4087,14 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Kept { .. }
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
+            | ChatOp::TurnFile { .. }
             | ChatOp::MacKey { .. } => false,
             ChatOp::Refresh { .. }
             | ChatOp::Lead { .. }
             | ChatOp::TakeOffer { .. }
-            | ChatOp::LeaveOffer { .. } => true,
+            | ChatOp::LeaveOffer { .. }
+            | ChatOp::Branch { .. }
+            | ChatOp::Chapter { .. } => true,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
@@ -4534,7 +4541,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
-                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. },
+                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. } | ChatOp::TurnFile { .. },
             ) => 404,
             _ => 200,
         };

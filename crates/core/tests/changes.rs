@@ -1822,6 +1822,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
         &[("owner", "chat.name", "", it)],
     );
+    says(
+        &|| b.store.chat_chapter(&owner(), 1, 1, "", "Tests").unwrap(),
+        &[("owner", "chat.chapter", "", it)],
+    );
     let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
     says(
         &|| {
@@ -1881,6 +1885,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             )
         },
         &[("owner", "chat.brought", "", "Chat number 2")],
+    );
+    says(
+        &|| done(b.store.chat_branch(&owner(), 1, coming).unwrap()),
+        &[("owner", "chat.branch", "", "Chat number 3")],
     );
     let preview = b.store.kept_chats(Some(30), false).unwrap();
     says(

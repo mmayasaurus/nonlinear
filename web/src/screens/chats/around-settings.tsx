@@ -1,0 +1,148 @@
+import { useId, useState } from 'react'
+import { GridList, GridListItem } from 'react-aria-components/GridList'
+import { Button, IconButton } from '../../parts/button.tsx'
+import { textOf } from '../../parts/drafts.ts'
+import { Field } from '../../parts/field.tsx'
+import { useNextLine } from '../../parts/lines.ts'
+import { Words } from '../../parts/long-words.tsx'
+import { Picker } from '../../parts/picker.tsx'
+import { Switch } from '../../parts/tick.tsx'
+import { toast } from '../../parts/toast.tsx'
+import { useDrafts, useNotNow, usePref, usePrefValue, useStore } from '../../store/hooks.tsx'
+import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
+import { MoveGrip, useMoving } from '../table/moving.tsx'
+import {
+  above, AROUND_PREF, aroundOf, AT_ONCE_PREF, below, hiddenIn, keepAround, moved, NEVER_PREF, OWN_PREF, readAround, type Piece,
+} from './around.ts'
+import { AroundExample } from './around-field.tsx'
+import { names, ownSuggestions, whens, type When } from './suggestions.ts'
+import '../team/settings.css'
+
+export const aroundLabel = 'Around the text field'
+const isList = (value: JsonValue): value is string[] => Array.isArray(value) && value.every((one) => typeof one === 'string')
+
+interface PiecesProps<K extends string> {
+  label: string
+  all: readonly { id: K; name: string; note?: string }[]
+  set: readonly Piece<K>[]
+  off: string | undefined
+  onChange: (set: Piece<K>[]) => void
+}
+
+/** The pieces of one side. Each can be off, and they stand in the order of this list. */
+function Pieces<K extends string>({ label, all, set, off, onChange }: PiecesProps<K>) {
+  const head = useId()
+  const nameOf = (id: string) => all.find((one) => one.id === id)?.name ?? ''
+  const moving = useMoving({
+    isDisabled: off !== undefined,
+    keys: set.map(({ id }) => id),
+    nameOf,
+    onMove: ([one], to, place) => { if (one !== undefined) onChange(moved(set, one, to, place)) },
+  })
+  return (
+    <>
+      <h4 id={head}>{label}</h4>
+      <div className="team-list">
+        <GridList {...moving} aria-labelledby={head} items={set.map((one) => ({ ...one }))} dependencies={[off, set]}>
+          {({ id, on }) => (
+            <GridListItem id={id} textValue={nameOf(id)} className="team-line around-line" data-key={id}>
+              <MoveGrip name={nameOf(id)} className="team-grip" />
+              <span>{nameOf(id)}{all.find((one) => one.id === id)?.note !== undefined && <small>{all.find((one) => one.id === id)?.note}</small>}</span>
+              <Switch label={nameOf(id)} isSelected={on} off={off} onChange={(now) => { onChange(set.map((one) => one.id === id ? { ...one, on: now } : one)) }}>{' '}</Switch>
+            </GridListItem>
+          )}
+        </GridList>
+      </div>
+    </>
+  )
+}
+
+/** For all chats, or with a number for one of them: then "Default" is the first choice. */
+export function AroundSettings({ chat }: { chat?: number }) {
+  const store = useStore()
+  const off = useNotNow()
+  const all = readAround(usePrefValue(AROUND_PREF) ?? null)
+  const here = usePrefValue(chat === undefined ? AROUND_PREF : aroundOf(chat)) ?? null
+  const isOwn = chat === undefined || here !== null
+  const set = isOwn && chat !== undefined ? readAround(here) : all
+  const key = chat === undefined ? AROUND_PREF : aroundOf(chat)
+  const save = (to: JsonValue) => { store.setPref(key, to) }
+  return (
+    <section className="around-settings" data-setting="around">
+      <h3>{aroundLabel}</h3>
+      {chat !== undefined && (
+        <Picker label="In this chat" off={off} caret none="Default" value={isOwn ? 'own' : 'default'}
+          choices={[{ id: 'default', name: 'Default from all chats' }, { id: 'own', name: 'Its own' }]}
+          onChange={(to) => { save(to === 'own' ? keepAround(all) : null) }} />
+      )}
+      <AroundExample set={set} />
+      {isOwn && <>
+        <Pieces label="Above the text field" all={above} set={set.above} off={off} onChange={(to) => { save(keepAround({ ...set, above: to })) }} />
+        <Pieces label="Below the text field" all={below} set={set.below} off={off} onChange={(to) => { save(keepAround({ ...set, below: to })) }} />
+      </>}
+      {chat === undefined ? <OwnSuggestions off={off} /> : <HiddenHere chat={chat} off={off} />}
+    </section>
+  )
+}
+
+function HiddenHere({ chat, off }: { chat: number; off: string | undefined }) {
+  const [hidden, setHidden] = usePref<string[]>(hiddenIn(chat), [], isList)
+  return hidden.length > 0 && <Button size="small" off={off} onPress={() => { setHidden([]) }}>Show hidden suggestions again</Button>
+}
+
+const ABOUT = 'owner'
+const TEXT = 'chat suggestion'
+
+/** The owner's own suggestions, and those that were put away for good. */
+function OwnSuggestions({ off }: { off: string | undefined }) {
+  const store = useStore()
+  const own = ownSuggestions(usePrefValue(OWN_PREF) ?? null)
+  const [never, setNever] = usePref<string[]>(NEVER_PREF, [], isList)
+  const [atOnce, setAtOnce] = usePref<boolean>(AT_ONCE_PREF, false)
+  const [when, setWhen] = useState<When>('uncommitted')
+  const writing = useDrafts(ABOUT)
+  const words = textOf(writing, TEXT)
+  const list = useNextLine()
+  const keep = (all: typeof own) => { store.setPref(OWN_PREF, all.map((one) => ({ ...one }))) }
+  const nameOf = (id: string) => names[id] ?? own.find((one) => one.id === id)?.words
+  const add = () => {
+    if (words.trim() === '' || off !== undefined) return
+    keep([...own, { id: `own-${crypto.randomUUID()}`, when, words: words.trim() }])
+    writing.putAway(TEXT, words)
+  }
+  return (
+    <>
+      <h4>Your own suggestions</h4>
+      {own.length > 0 && <ul ref={list} className="team-list" aria-label="Your own suggestions" tabIndex={-1}>
+        {own.map((one) => (
+          <li key={one.id} data-key={one.id} className="team-line around-line">
+            <span><Words>{one.words}</Words><small>{whens.find(({ id }) => id === one.when)?.name}</small></span>
+            <IconButton icon="close" size={26} label={`Remove “${one.words}”`} off={off} onPress={() => {
+              keep(own.filter(({ id }) => id !== one.id))
+              toast({ text: 'Removed the suggestion.', action: { name: 'Undo', icon: 'undo', onPress: () => {
+                const now = ownSuggestions(store.pref(OWN_PREF) ?? null)
+                if (!now.some(({ id }) => id === one.id)) keep([...now, one])
+              } } })
+            }} />
+          </li>
+        ))}
+      </ul>}
+      <div className="around-new">
+        <Picker label="When" choices={whens} value={when} none="Choose" caret off={off} onChange={setWhen} />
+        <Field label="Suggest these words" value={words} onChange={(text) => { writing.write(TEXT, text) }}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add() } }} />
+        <Button off={off ?? (words.trim() === '' ? 'Write the words first' : undefined)} onPress={add}>Add</Button>
+      </div>
+      <Switch label="Send a suggestion as soon as I press it" isSelected={atOnce} off={off} onChange={setAtOnce} />
+      <p>Otherwise its words go into the text field, and you can add to them first.</p>
+      {never.some((id) => nameOf(id) !== undefined) && <>
+        <h4>Never suggested</h4>
+        {never.flatMap((id) => nameOf(id) === undefined ? [] : [
+          <div key={id} className="around-never"><Words>{nameOf(id) ?? ''}</Words>
+            <Button size="small" look="text" off={off} onPress={() => { setNever(never.filter((one) => one !== id)) }}>Suggest again</Button>
+          </div>,
+        ])}
+      </>}
+    </>
+  )
+}

@@ -39,6 +39,26 @@ pub(crate) fn signed_on(app: &App, crew: i64, outer: &str, session: &str, proces
     all.push(run);
 }
 
+/// The server itself started this program, so nothing has to confirm which one it is. Gives no
+/// news: nothing is listed before it has run for a while.
+pub(crate) fn chat_began(app: &App, chat: i64, program: AiProgram, pid: u32) {
+    let Some(root) = still_runs::in_time(move || Process::find(pid)).flatten() else {
+        return;
+    };
+    let mut run = Run::new(Shift {
+        agent: 0,
+        session: String::new(),
+        outer: String::new(),
+        inner: None,
+        program: Some(program),
+        account: None,
+    });
+    run.chat = Some(chat);
+    run.root = Some(root);
+    run.confirmed = true;
+    app.running.lock().push(run);
+}
+
 pub(crate) fn confirmed(app: &App, crew: i64, outer: &str, process: &Process) {
     for run in &mut *app.running.lock() {
         if run.shift.agent == crew && run.shift.outer == outer && run.root.as_ref() == Some(process)

@@ -349,6 +349,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         | "chat.offer_choice" | "chat.took_offer" | "mac_engine.change" | "mac_model.add"
         | "mac_model.away" | "mac_model.back" | "mac_model.change" | "mac_model.open"
         | "tuning.usual" => (&[Part::Chats], Others::None),
+        "chat.branch" | "chat.chapter" => (&[Part::Chats, Part::Prefs], Others::None),
         "issue.reaction" => (&[Part::Inbox], Others::None),
         "own_field.save" | "own_field.trash" | "own_field.put_back" => {
             (&[Part::Fields, Part::Trash], Others::OfField)

@@ -4,7 +4,6 @@ import { isKeyFor } from '../../keys.ts'
 import { Button } from '../../parts/button.tsx'
 import { isComposing } from '../../parts/composing.ts'
 import { Found } from '../../parts/found.tsx'
-import { Words } from '../../parts/long-words.tsx'
 import { isShown } from '../../parts/stays-shown.ts'
 import { useSettled } from '../find/look.ts'
 import { MatchSteps, ViewSearch } from '../issues/view-search.tsx'
@@ -14,7 +13,7 @@ import { useFollowing } from './following.ts'
 import { Goes } from './keeps-focus.tsx'
 import type { ChatProps } from './props.ts'
 import { DayLine, questionText, Transcript } from './transcript.tsx'
-import { isBusy, workMode } from './words.ts'
+import { isBusy } from './words.ts'
 import './conversation.css'
 
 // Put-away chats keep their layout so that they can come back where they were.
@@ -36,7 +35,7 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
 }
 
 /** Shared by the page, a separate window and the project panel. */
-export function useChatTools({ page, found, does, off, saving, sendOff, projectName }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff' | 'projectName'>,
+export function useChatTools({ page, found, does, off, saving, sendOff }: Pick<ChatProps, 'page' | 'found' | 'does' | 'off' | 'saving' | 'sendOff'>,
   open: (what: 'goes_on' | 'tune') => void, free = false) {
   const { chat, said } = page
   const review = () => { does.onWork?.(null) }
@@ -63,7 +62,7 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
 
   const { box, away, toEnd, reveal } = useFollowing(said[0]?.id, said.at(-1)?.id, said.findLast(({ by }) => by === 'owner')?.id)
   const field = () => box.current?.parentElement?.querySelector<HTMLTextAreaElement>('.chat-write textarea')
-  const [typed, type] = useState<string | null>(found?.words ?? null)
+  const [typed, type] = useState<string | null>(found?.words || null)
   const [at, choose] = useState(0)
   // A workspace hit identifies a message even if it matched by meaning alone.
   const [arrival, setArrival] = useState(found)
@@ -71,7 +70,8 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
   if (arrival !== found) {
     setArrival(found)
     if (found) {
-      type(found.words)
+      // A link to a message alone has nothing to look for.
+      type(found.words || null)
       setTarget(found.id)
       choose(0)
     }
@@ -190,17 +190,6 @@ export function useChatTools({ page, found, does, off, saving, sendOff, projectN
           </Goes>
         )}
       </div>
-    ),
-    workFoot: chat.work && (
-      <Goes returnTo={field}>
-        <div className="work-foot">
-          <span className="work-project"><Words>{projectName ?? String(chat.work.project)}</Words></span>
-          <span className="work-folder" title={chat.work.path}><Words>{chat.work.folder}</Words></span>
-          {chat.work.branch && <span>Branch <bdi><Words>{chat.work.branch}</Words></bdi></span>}
-          {chat.work.own_copy && <span>Own copy</span>}
-          <Button look="quiet" size="small" onPress={review}>{workMode(chat.work.mode)}</Button>
-        </div>
-      </Goes>
     ),
     menu: <Transcript {...{ page, does, off, find }} />,
     search: typed !== null && (

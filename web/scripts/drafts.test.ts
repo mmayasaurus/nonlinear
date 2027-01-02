@@ -5,6 +5,7 @@ import { answerDraft } from '../src/parts/question.tsx'
 import { CODE_QUOTES_DRAFT } from '../src/parts/side-tabs/code-quote.ts'
 import { checkDrafts } from '../src/parts/verdict.tsx'
 import { aboutAgent, commentOn } from '../src/phone/screens/crew/drafts.ts'
+import { chapterDraft } from '../src/screens/chats/at-message.tsx'
 import { INSTRUCTIONS, NAME as CHAT_NAME, WORDS, lineDraft } from '../src/screens/chats/props.ts'
 import { agentDraft, WRITTEN } from '../src/screens/crew/agent-draft.ts'
 import { WORDS as RULE_WORDS } from '../src/screens/house-rules/composer.tsx'
@@ -40,7 +41,7 @@ const byItsPlace: Partial<Record<string, { abouts: string[]; fields: string[] }>
   'screens/docs/page-notes.tsx': { abouts: ['page-100'], fields: ['page note 2 3 4', 'page note 2 3 4 for'] },
   'screens/crew/own-models.tsx': { abouts: ['crew'], fields: ['model 4'] },
   'screens/chats/context.tsx': { abouts: ['owner', 'project-2', 'crew-4', 'chat-5'], fields: ['long chat tokens', 'long chat percent'] },
-  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop'), 'about', answerDraft(3)] },
+  'screens/chats/live.tsx': { abouts: ['chat-5'], fields: [WORDS, 'picks', CODE_QUOTES_DRAFT, CHAT_NAME, INSTRUCTIONS, lineDraft('stop'), 'about', answerDraft(3), chapterDraft(3)] },
   'screens/plan/assign.tsx': { abouts: ['project-2'], fields: ['kind', 'name', 'who', 'face', 'place', 'model', 'effort'].map((part) => `lead ${part}`) },
   'screens/plan/project.tsx': { abouts: ['project-2'], fields: ['lead notes', 'note 4 tick 0', 'note 4 title 0'] },
   'screens/project/plan.tsx': {
