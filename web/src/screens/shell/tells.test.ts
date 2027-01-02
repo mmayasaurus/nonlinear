@@ -67,7 +67,7 @@ const inTheCore: Partial<Record<string, string>> = {
   change_hooks: 'note_hooks',
   'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again', 'chat refresh': 'refresh_action',
-  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
+  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat branch': 'chat_branch', 'chat chapter': 'chat_chapter', 'chat usual': 'set_tuning_usual',
   'chat keep_conversations': 'keep_conversations', 'chat bring_in': 'bring_in', 'chat mac_llama': 'mac_llama',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
   edit_folder: 'write_docs_text',
@@ -102,7 +102,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^You can['’]t undo (?:creating|adding)\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'duplicate_page', 'learn', 'new_page', 'resolve', 'save_look',
+    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat branch', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'duplicate_page', 'learn', 'new_page', 'resolve', 'save_look',
   ])
 })
 

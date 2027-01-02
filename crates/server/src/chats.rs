@@ -89,6 +89,8 @@ struct Running {
     program: Box<dyn Talk>,
     account: Option<nonlinear_wire::WhichAccount>,
     spoke: bool,
+    /// Its program went on in a copy of the chat that this one began in, so it knows the words.
+    knows: bool,
     retire: bool,
     /// Elapsed milliseconds including sleep, also used to choose the quietest program.
     quiet_since: i64,
@@ -554,6 +556,23 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         ChatOp::LeaveOffer { id, seal } => {
             return Ok(json!(store.leave_offer(ctx, *id, seal)?));
         }
+        // Neither asks a program anything, so neither waits for an answer that is coming.
+        ChatOp::Branch { chat, said } => {
+            return Ok(json!(store.chat_branch(ctx, *chat, *said)?));
+        }
+        ChatOp::TurnFile { chat, said, path } => {
+            return Ok(json!(crate::code::of_turn(store, *chat, *said, path)?));
+        }
+        ChatOp::TurnFiles { chat, said, from } => {
+            return Ok(json!(store.turn_files(*chat, *said, *from)?));
+        }
+        ChatOp::SaidAt { said } => return Ok(json!(store.said_at(ctx, *said)?)),
+        ChatOp::Chapter {
+            chat,
+            said,
+            was,
+            name,
+        } => return Ok(json!(store.chat_chapter(ctx, *chat, *said, was, name)?)),
         ChatOp::New { .. } | ChatOp::Usual { .. } | ChatOp::Lead { .. } => 0,
         ChatOp::Refresh { chat, .. }
         | ChatOp::Say { chat, .. }
@@ -1602,10 +1621,16 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
             }
             None => folder(&app.store, chat)?,
         };
-        let start = |run: &ChatToRun| {
+        let start = |run: &ChatToRun, fork: Option<&str>| {
             if !current(run) {
                 return Err(TalkError::Failed);
             }
+            let copied = fork.map(|id| ChatToRun {
+                their_id: Some(id.to_owned()),
+                fork: true,
+                ..run.clone()
+            });
+            let run = copied.as_ref().unwrap_or(run);
             if let Some(work) = &work {
                 let provider = provider.ok_or(TalkError::NoProgram)?;
                 let account = account.as_ref().ok_or(TalkError::SignIn)?;
@@ -1629,20 +1654,34 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 }
             })
         };
-        let program = match start(&run) {
+        // Without an earlier conversation there is nothing to copy, and the chat begins with our words.
+        let fork = (work.is_none() && run.their_id.is_none() && run.context == Default::default())
+            .then(|| app.store.chat_branch_of(chat).ok().flatten())
+            .flatten();
+        let forked = fork.as_deref().and_then(|id| match start(&run, Some(id)) {
+            Err(TalkError::Forgotten) => None,
+            other => Some(other),
+        });
+        let knows = matches!(forked, Some(Ok(_)));
+        let program = match forked.unwrap_or_else(|| start(&run, None)) {
             Err(TalkError::Forgotten) if work.is_some() && current(&run) => {
                 if let Some(work) = &work {
                     work.forget_session();
                 }
-                start(&run).map_err(wait)?
+                start(&run, None).map_err(wait)?
             }
             Err(TalkError::Forgotten) if run.their_id.is_some() && current(&run) => {
                 app.store.chat_their_id(chat, None).map_err(|_| problem())?;
                 run.their_id = None;
-                start(&run).map_err(wait)?
+                start(&run, None).map_err(wait)?
             }
             other => other.map_err(wait)?,
         };
+        if work.is_some()
+            && let (Some(pid), ChatPlace::Account { program: of, .. }) = (program.pid(), run.place)
+        {
+            crate::running::chat_began(app, chat, of, pid);
+        }
         let context = run.context;
         Ok((
             run,
@@ -1652,6 +1691,7 @@ fn begin(app: &Arc<App>, chat: i64, request: Request) {
                 program,
                 account: account.as_ref().map(|a| a.which()),
                 spoke: false,
+                knows,
                 retire: false,
                 quiet_since: app.store.elapsed().1,
             }),
@@ -1790,6 +1830,7 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         earlier: 0,
         files: if go_on { 0 } else { owner.files.len() as u32 },
         file_text: 0,
+        changed: None,
     };
     let mut quotes = String::new();
     let mut words = if go_on {
@@ -1810,8 +1851,8 @@ fn send(app: &Arc<App>, chat: i64, request: Request, run: ChatToRun) -> Result<(
         .book()
         .running
         .get(&chat)
-        .ok_or_else(problem)?
-        .spoke;
+        .map(|run| run.spoke || run.knows)
+        .ok_or_else(problem)?;
     // One of the owner's own models is told everything each time, so no copy goes ahead.
     if run.their_id.is_none() && !spoke && matches!(run.place, ChatPlace::Account { .. }) {
         let prior = match request {
@@ -3616,6 +3657,7 @@ mod going_back {
                 program: Box::new(Gone(ending, wait)),
                 account: None,
                 spoke: true,
+                knows: false,
                 retire: false,
                 quiet_since: app.store.elapsed().1,
             },

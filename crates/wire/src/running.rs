@@ -90,6 +90,8 @@ pub enum Tells {
 pub enum RunningFor {
     Agent(i64),
     Issue(String),
+    /// The commands of a chat that works in a project.
+    Chat(i64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

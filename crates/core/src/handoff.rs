@@ -274,6 +274,7 @@ fn archive_later(tx: &Tx, chat: i64, note: i64, copy: i64) -> Result<(), CoreErr
         (copy, &name, tx.now),
     )?;
     crate::chat_search::name_row(c, copy, &name)?;
+    crate::chat_points::move_later(tx, chat, note, copy)?;
     c.execute(
         "UPDATE chat_said SET chat_id=?1,previous=NULL WHERE chat_id=?2 AND id>?3",
         (copy, chat, note),

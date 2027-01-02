@@ -445,15 +445,15 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `ChatNew` | New chat model picker with prices and purpose chooser | `begun` | `/chats`, pick.tsx, live.tsx | Missing prices and the company account switcher. Work in a project is disabled. |
 | `ChatNewWork` | Chat picker with prices and a local model chosen for project work | `not built` | pick.tsx | Disabled ("Comes later"); project and supervisor pickers missing |
 | `ChatNewCode` | A new conversation in a project | not built | chat.tsx | Change the folder, starting branch or copy above the first message. |
-| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | Message actions in a project chat | begun | `/chats`, said.tsx, write.tsx | Copy exists. The time, new chat, menu, file counts and work lines are missing. |
-| `ChatMessageMore` | Message menu | not built | said.tsx | The same choices appear on right-click. |
-| `ChatMessageOwn` | Actions for your message | not built | said.tsx | Hover or focus to see the time and actions. “Edit and send again” is in the menu. |
-| `ChatQuote` | Quote a selection | not built | said.tsx, write.tsx | The selected words appear in the draft with the cursor below. The menu quotes the whole message. |
-| `ChatForked` | New chat from here | not built | `/chats` | Both tabs stay open. The new chat links back to the last shared message. |
-| `ChatChapters` | Chapter lines and the list beside the chat | not built | `/chats` | Jump to a chapter, rename it or remove it. |
-| `ChatChanged`, `ChatChangedDark` | File changes in one reply | not built | `/chats` | Open one file or all files, or choose “Undo these changes…” |
-| `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | not built | write.tsx | A suggestion’s menu can hide it here or everywhere. |
-| `ChatAroundSet` | Preferences, Chats, Around the text field | begun | /preferences/chats | Context use, reminders and refresh are built. “When a conversation gets long” starts at “Remind me at 80% full”. Move or hide controls above and below the field, including “Context used.” Go ahead always shows. |
+| `ChatMessage`, `ChatMessageDark`, `ChatMessageSmall` | Message actions in a project chat | begun | at-message.tsx, turn-files.tsx, around-field.tsx | The time, Copy, New chat from here, the menu, file counts and running commands are there. The issue at the top and the work lines are missing. |
+| `ChatMessageMore` | Message menu | begun | at-message.tsx | A right-click opens the same menu. “Mark as chapter…” takes the place of “Start a chapter here”. Side question, Read aloud, Shared brain and Regenerate are missing. |
+| `ChatMessageOwn` | Actions for your message | begun | at-message.tsx | Hover or focus to see the time and actions. “Edit and send again” is missing. |
+| `ChatQuote` | Quote a selection | built | chat.tsx, issue/quote-button.tsx | The selected words appear in the draft with the cursor below. The menu quotes the whole message. |
+| `ChatForked` | New chat from here | built | at-message.tsx | The new chat opens in a tab and links back to the last shared message. The old one links to it. |
+| `ChatChapters` | Chapter lines and the list beside the chat | built | chapters.tsx | Jump to a chapter, rename it or remove it. |
+| `ChatChanged`, `ChatChangedDark` | File changes in one reply | begun | turn-files.tsx, parts/side-tabs/turn-tab.tsx | Open one file or all files. “Undo these changes…” waits for going back. |
+| `ChatAround`, `ChatAroundSmall` | Suggestions, commands and steps | begun | around-field.tsx, suggestions.ts | A suggestion’s menu can hide it here or everywhere. Steps are missing. |
+| `ChatAroundSet` | Preferences, Chats, Around the message box | begun | around-settings.tsx | Move or hide pieces above and below the field, and add suggestions. Pull request and Steps are missing. Go ahead always shows. Context use, reminders and refresh are built. |
 | `LongChatSet`, `LongChatSetSmall` | Preferences, Chats, When a conversation gets long | begun | /preferences/chats | The three choices, threshold, timing and preview are shared with Token use. Replaced by the first section of `SettingsChats`. |
 | `ChatFreshSoon` | Refreshes context after this answer | built | `/chats` | “Not now” skips this time. |
 | `ChatFresh`, `ChatFreshDark` | Context refreshed at 9:40 PM | built | `/chats` | Both parts stay in the chat. The handoff opens beside it. |

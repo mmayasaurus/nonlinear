@@ -26,7 +26,7 @@ export interface SidebarDefaults {
 
 const MAX_CLOSED = 20
 
-const VALID_KINDS: ReadonlySet<string> = new Set<SideTabKind>(['overview', 'changes', 'diff', 'file', 'tasks'])
+const VALID_KINDS: ReadonlySet<string> = new Set<SideTabKind>(['overview', 'changes', 'diff', 'file', 'tasks', 'chapters', 'turn'])
 
 export function clampSidebarWidth(width: number): number {
   if (!Number.isFinite(width)) return SIDEBAR_DEFAULT_WIDTH
@@ -52,7 +52,10 @@ function isValidTab(raw: unknown): raw is SideTab {
   if (typeof kind !== 'string' || !VALID_KINDS.has(kind)) return false
   switch (kind as SideTabKind) {
     case 'overview':
+    case 'chapters':
       return true
+    case 'turn':
+      return typeof obj['said'] === 'number' && typeof obj['path'] === 'string'
     case 'changes':
       return (obj['issue'] === undefined || typeof obj['issue'] === 'string') &&
         (obj['pinned'] === undefined || typeof obj['pinned'] === 'boolean')
@@ -140,6 +143,10 @@ function toTabInput(tab: SideTab): SideTabInput {
       return { kind: 'file', issue: tab.issue, fileId: tab.fileId, name: tab.name, version: tab.version }
     case 'tasks':
       return { kind: 'tasks', selected: tab.selected }
+    case 'chapters':
+      return { kind: 'chapters' }
+    case 'turn':
+      return { kind: 'turn', said: tab.said, path: tab.path }
   }
 }
 

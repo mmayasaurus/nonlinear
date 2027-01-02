@@ -607,6 +607,31 @@ fn show(
     }
 }
 
+/// One file of what an answer changed. The page names a path of the answer's own list, and nothing
+/// of the folder as it is now is read.
+pub(crate) fn of_turn(
+    store: &nonlinear_core::Store,
+    chat: i64,
+    said: i64,
+    path: &str,
+) -> Result<CodeFile, Refusal> {
+    let turn = store.turn_changed(chat, said)?;
+    if !turn.files.iter().any(|file| file.path == path) {
+        return Err(missing());
+    }
+    if hides(path, None) {
+        return Ok(empty(CodeKind::Hidden));
+    }
+    let most = PICTURE.max(BYTES as u64) + 1;
+    let before = store.state_bytes(turn.before, path, most)?;
+    let now = store.state_bytes(turn.after, path, most)?;
+    let secret = |side: &Option<Vec<u8>>| side.as_ref().is_some_and(|b| holds_passwords(path, b));
+    if secret(&before) || secret(&now) {
+        return Ok(empty(CodeKind::Hidden));
+    }
+    Ok(show(path, path, before, now, false))
+}
+
 mod notes;
 use notes::in_file;
 pub(crate) use notes::{find_all, lines_of};

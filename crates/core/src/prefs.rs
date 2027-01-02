@@ -26,6 +26,11 @@ impl Store {
                 "Open Memory and rules, then choose the setting again.".into(),
             ));
         }
+        if crate::chat_points::is_ours(key) {
+            return Err(CoreError::Invalid(
+                "Open the chat to change its chapters.".into(),
+            ));
+        }
         if key.starts_with(DRAFT) {
             return Err(CoreError::Invalid(
                 "A draft is kept with `set_draft`, which says what its window believes is \
@@ -423,8 +428,10 @@ fn draft_of(conn: &Connection, key: &str) -> Result<Subject, CoreError> {
         || (about == "tab-layout"
             && (without_copy_number(field) == "name" || field.starts_with("rename ")))
         || (about == "owner"
-            && (matches!(without_copy_number(field), "name" | "waits_for_me")
-                || field.starts_with("finding.")))
+            && (matches!(
+                without_copy_number(field),
+                "name" | "waits_for_me" | "chat suggestion"
+            ) || field.starts_with("finding.")))
     {
         return Ok(Absent);
     }
@@ -790,6 +797,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.chat-5.name",
                 "draft.chat-5.instructions",
                 "draft.chat-5.line stop",
+                "draft.chat-5.chapter 3",
             ],
         ),
         (
@@ -836,6 +844,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.welcome.prefix",
                 "draft.welcome.folder",
                 "draft.welcome.agent",
+                "draft.owner.chat suggestion",
                 "draft.template-99-new.Title",
                 "draft.rules-99.new",
                 "draft.rule-new.words",

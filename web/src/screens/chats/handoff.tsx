@@ -13,7 +13,7 @@ import type { ChatHandoff } from '../../wire/ChatHandoff.ts'
 import type { HandoffLine } from '../../wire/HandoffLine.ts'
 import { About } from '../said/about.tsx'
 import type { ChatProps } from './props.ts'
-import { isBusy } from './words.ts'
+import { isBusy, isGoneFrom } from './words.ts'
 import './handoff.css'
 
 export function StaysHere() {
@@ -82,6 +82,7 @@ export function useHandoff({ page, does, saving, writing, drop, off, box, reveal
       one.focus({ preventScroll: true })
       queueMicrotask(() => { follow(undefined) })
     } else if (!page.more || saving?.older?.refused) {
+      if (target !== undefined && isGoneFrom(page, target)) does.onMissing?.(target)
       queueMicrotask(() => { follow(undefined) })
     } else if (!saving?.older?.isSaving && !off) does.onOlder()
   })
@@ -93,7 +94,7 @@ export function useHandoff({ page, does, saving, writing, drop, off, box, reveal
     ? () => { press(latest, { go_back: { boundary } }, close) } : undefined
   const showing = !!selected && !!document
   return {
-    restore, open, off: why, now: () => { if (latest) press?.(latest, 'now') },
+    restore, open, goTo: follow, off: why, now: () => { if (latest) press?.(latest, 'now') },
     notice: <>
       {job && <Goes returnTo={returnTo}><div className="chat-refresh" role="status">
         {job.stage === 'review'

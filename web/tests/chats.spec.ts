@@ -872,7 +872,7 @@ test('the line below says where the words go, and never more than somebody knows
     ['money', 'Runs at Ollama. What you write goes there, and it counts toward your account there. Just talks. It can’t open files or run anything. Costs money by use.'],
   ] as const) {
     await open(page, `chats/${name}`)
-    if (name === 'second') await expect(foot.locator(':scope > div')).toHaveText([says, 'Codex · This week · 9% left'])
+    if (name === 'second') await expect(foot.locator(':scope > div').filter({ hasText: /\S/ })).toHaveText([says, 'Codex · This week · 9% left'])
     else await expect(foot).toHaveText(says)
   }
   // Only what the server says today.
@@ -1362,11 +1362,11 @@ test('Tab gets from what was said to all that can be done in a chat', async ({ p
   await open(page, 'chats/runs')
   await button(page, 'More about How a claim runs out').focus()
   const seen: string[] = []
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 13; i++) {
     await page.keyboard.press('Tab')
     seen.push(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? ''))
   }
-  expect(seen).toEqual(['What was said', 'Copy your message', 'Copy reply', 'Continue', 'Ask again', 'Copy error', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
+  expect(seen).toEqual(['What was said', 'Copy your message', 'New chat from your message', 'More about your message', 'Copy reply', 'New chat from this reply', 'More about this reply', 'Continue', 'Ask again', 'Copy error', 'Write to GPT-6.3-Astra', 'Model: GPT-6.3-Astra, Medium', 'Add a file'])
 })
 
 const screens: [string, string, ((page: Page) => Promise<void>)?][] = [

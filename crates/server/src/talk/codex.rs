@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::accounts::{command, ended, model, words};
 use super::pipe::{Event, Link, Process};
 use super::steps::{self, Outcome, Phase, Steps};
-use super::{Heard, Said, Talk, TalkError};
+use super::{Heard, Said, Talk, TalkError, now_ms};
 use crate::Places;
 use crate::chats::runner::{MemoryCheck, Work};
 use crate::programs::allowances;
@@ -635,6 +635,10 @@ impl Talk for Chat {
         self.active.stop.store(true, Ordering::SeqCst);
         self.active.interrupt(&self.server.link, &self.id)
     }
+    fn pid(&self) -> Option<u32> {
+        // Without work one program answers several chats.
+        self.work.as_ref().map(|_| self.server.pid())
+    }
     fn has_ended(&self) -> bool {
         self.server.ended()
     }
@@ -738,6 +742,9 @@ impl Workspace<'_> {
                 return Err(version());
             }
             self.items.propose(id, item.clone()).ok_or_else(version)?;
+            if item["type"] == "commandExecution" {
+                self.work.command_began(id, &item["command"], now_ms());
+            }
             doing
         } else {
             let (outcome, words) = match item["status"].as_str() {
@@ -752,6 +759,20 @@ impl Workspace<'_> {
             let earlier = self.items.finish(id, at, outcome).ok_or_else(version)?;
             if !same_step(earlier, item) {
                 return Err(TalkError::Says("Codex reported a different step from the one it proposed. Check your files before trying again.".into()));
+            }
+            self.work.command_ended(id, now_ms());
+            if item["type"] == "fileChange" && outcome != Outcome::Declined {
+                for change in item["changes"].as_array().into_iter().flatten() {
+                    for path in [
+                        &change["path"],
+                        &change["move_path"],
+                        &change["movePath"],
+                        &change["kind"]["move_path"],
+                        &change["kind"]["movePath"],
+                    ] {
+                        self.work.wrote(path);
+                    }
+                }
             }
             // A refusal was already shown when we sent the decision.
             let Some(words) = words else { return Ok(()) };
@@ -821,6 +842,8 @@ impl Workspace<'_> {
             }
             _ => return Err(version()),
         };
+        let command = (tool == "Command").then(|| item["command"].clone());
+        self.work.command_waits(item_id);
         let ended = || stop.load(Ordering::SeqCst) || self.link.closed();
         let restart = self
             .work
@@ -858,6 +881,9 @@ impl Workspace<'_> {
         }
         let yes = refusal.is_none();
         self.items.answer(item_id, yes).ok_or_else(version)?;
+        if let Some(command) = command.filter(|_| yes) {
+            self.work.command_began(item_id, &command, now_ms());
+        }
         self.link
             .send(json!({"id":id,"result":{"decision":if yes {"accept"} else {"decline"}}}))?;
         Ok(None)

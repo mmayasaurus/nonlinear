@@ -418,6 +418,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              the answer if it shouldn't come.",
         ),
     ),
+    ("chat_branch", Err(NEW)),
+    ("chat_chapter", Err(OF_A_CHAT)),
     ("chat_rename", Err(OF_A_CHAT)),
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),

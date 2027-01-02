@@ -93,10 +93,11 @@ pub use call::{
 pub use canvas::*;
 pub use canvas_shot::*;
 pub use chats::{
-    BY_ITSELF, ChatFile, ChatFind, ChatHandoff, ChatList, ChatNews, ChatOp, ChatPage, ChatPlace,
-    ChatPurpose, ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState, ChatStep, ChatWait, ChatWork,
-    Fill, FillPart, HandoffLine, ModelView, NewChat, NewChatFile, PermissionSettings, Refresh,
-    RefreshAction, RefreshStage, SaidBy, SaidState, Tuning, TurnTokens, TurnUse,
+    BY_ITSELF, ChatChapter, ChatFile, ChatFind, ChatFrom, ChatHandoff, ChatList, ChatNews, ChatOp,
+    ChatPage, ChatPlace, ChatPurpose, ChatRow, ChatSaid, ChatSent, ChatSetting, ChatState,
+    ChatStep, ChatWait, ChatWork, Fill, FillPart, HandoffLine, ModelView, NewChat, NewChatFile,
+    PermissionSettings, Refresh, RefreshAction, RefreshStage, SaidBy, SaidState, Tuning,
+    TurnChanged, TurnFile, TurnTokens, TurnUse, WorkFacts,
 };
 pub use code::{
     Against, CodeBuffer, CodeChange, CodeConflict, CodeDraft, CodeDrafts, CodeEdit, CodeFile,

@@ -1,7 +1,4 @@
-import { useAskOpinions } from '../opinions/asking.ts'
-import { Actions } from '../../parts/actions/actions.tsx'
-import { MenuItem } from '../../parts/actions/offer.tsx'
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { When, useClock } from '../../parts/ago.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
 import { Icon } from '../../icons/icon.tsx'
@@ -18,13 +15,13 @@ import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { plainSize } from '../files/kinds.ts'
 import { ReplyBill } from '../keys/chat-spend.tsx'
 import { ownerInCopy } from './words.ts'
+import { AtMessage, type MessageActs } from './at-message.tsx'
 import { Boundary } from './handoff.tsx'
+import { TurnFiles } from './turn-files.tsx'
 import { added } from './fill.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
-  chat?: number
-  project?: number | undefined
   onRestore?: (() => void) | undefined
   onHandoff?: (id: number) => void
   one: ChatSaid
@@ -39,16 +36,30 @@ interface SaidProps {
   isLast: boolean
   pictureOf?: ((file: ChatFile) => string | undefined) | undefined
   onOpenQuote?: OpenQuote | undefined
+  /** The chat it stands in, and what can be done with one of its messages. */
+  chat?: number
+  project?: number | undefined
+  /** Without it there is only the way to copy it, as in a project's conversation. */
+  acts?: MessageActs
+  noBranch?: string | undefined
+  noQuote?: string | undefined
+  onTurnFile?: ((said: number, path: string) => void) | undefined
+  chapter?: string | undefined
+  off?: string | undefined
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ chat, project, one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote, chat, project, acts, noBranch, noQuote, onTurnFile, chapter, off }: SaidProps) {
   const { by, words, state } = one
-  const ask = useAskOpinions()
-  const actions = chat !== undefined && ask && state !== 'coming' && <Actions name="this message" excludeFromTabOrder={false}>
-    <MenuItem icon="comment" onAction={() => { ask({ idea: words, project, source: { chat: { chat, said: one.id } } }) }}>Ask for opinions…</MenuItem>
-  </Actions>
   const here = { 'data-said': one.id, 'data-match': found || undefined }
+  // A right-click on marked words is for those words, and the Mac's own menu copies them.
+  const row = {
+    'data-actions': acts && true,
+    onContextMenu: (event: MouseEvent) => { if (window.getSelection()?.isCollapsed === false) event.stopPropagation() },
+  }
+  const beside = state !== 'coming' && (acts && chat !== undefined
+    ? <AtMessage {...{ one, chat, project, acts, noBranch, noQuote, chapter, off }} />
+    : words !== '' && <CopyOnly text={words} label={by === 'owner' ? outside ? 'Copy message' : 'Copy your message' : 'Copy reply'} />)
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
   const bill = state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />
   if (one.handoff && onHandoff) return <li {...here}><Boundary restore={onRestore} at={one.at} open={() => { onHandoff(one.id) }} />{bill}</li>
@@ -65,7 +76,7 @@ export const Said = memo(function Said({ chat, project, one, onHandoff, onRestor
   if (by === 'owner') {
     const parsed = outside ? { rest: clean(words), quotes: [] } : parseCodeQuotes(words)
     return (
-      <li {...here} data-actions={!!actions || undefined} className="said-owner">
+      <li {...here} {...row} className="said-owner">
         {outside ? <span><Words>{ownerInCopy(model)}</Words></span> : <span className="unseen">You:</span>}
         <div className={outside ? 'said-ground outside' : 'said-ground'}>
           {outside && <p className="outside-says">{OUTSIDE}</p>}
@@ -73,8 +84,8 @@ export const Said = memo(function Said({ chat, project, one, onHandoff, onRestor
           <MessageQuoteTags quotes={parsed.quotes} onOpen={onOpenQuote} />
           <AsWritten text={parsed.rest} found={found} />
         </div>
-        {words !== '' && <Copy text={words} label={outside ? 'Copy message' : 'Copy your message'} />}
-        <div className="said-meta">{actions}{time}</div>
+        {beside}
+        {time}
         {state === 'waits' && <p className="said-state">{waitsFor}</p>}
       </li>
     )
@@ -89,15 +100,15 @@ export const Said = memo(function Said({ chat, project, one, onHandoff, onRestor
   }
   const name = one.model ?? model
   return (
-    <li {...here} data-actions={!!actions || undefined} className="said-model" aria-busy={state === 'coming' || undefined}>
+    <li {...here} {...row} className="said-model" aria-busy={state === 'coming' || undefined}>
       <span className="unseen"><Words>{name}</Words>:</span>
       {outside ? <Markdown text={words} outside /> : <Answer text={words} isComing={state === 'coming'} />}
+      {one.turn_use?.changed && <TurnFiles changed={one.turn_use.changed} onOpen={onTurnFile && ((path) => { onTurnFile(one.id, path) })} onMore={acts && ((from) => acts.files(one, from))} />}
       <div className="said-meta">
-        {actions}
         <Duration one={one} ended={ended} />
         {time}
       </div>
-      {state !== 'coming' && words !== '' && <Copy text={words} label="Copy reply" />}
+      {beside}
       {one.turn_use && name !== one.turn_use.requested && <p className="said-state">Answered by <Words>{name}</Words> instead of <Words>{one.turn_use.requested}</Words>.</p>}
       {one.turn_use && (one.turn_use.earlier + one.turn_use.instructions + one.turn_use.project_text + one.turn_use.files > 0) && <p className="said-bill">{added(one.turn_use)}</p>}
       {bill}
@@ -209,18 +220,8 @@ function Along({ file: { name, size }, src }: { file: ChatFile; src: string | un
   )
 }
 
-/** Copies the words as written, including the signs for bold, code and tables. */
-function Copy({ text, label }: { text: string; label: string }) {
-  return (
-    <span className="said-copy">
-      <IconButton
-        icon="docs"
-        label={label}
-        size={26}
-        onPress={() => { copyText(text) }}
-      />
-    </span>
-  )
+function CopyOnly({ text, label }: { text: string; label: string }) {
+  return <span className="said-acts"><IconButton icon="docs" label={label} size={26} onPress={() => { copyText(text) }} /></span>
 }
 
 function Working({ at }: { at: number }) {

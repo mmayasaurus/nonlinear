@@ -8,11 +8,13 @@ import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { OUTSIDE } from '../../parts/markdown.tsx'
 import { toast } from '../../parts/toast.tsx'
+import { messageHref } from './at-message.tsx'
 import type { ChatDrawing } from '../../wire/ChatDrawing.ts'
 import { goesAlong } from '../canvas/along.ts'
 import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { ChatContext } from './context.tsx'
+import { useLiveAround } from './live-around.tsx'
 import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { same } from '../../store/shown.ts'
 import type { Store } from '../../store/store.ts'
@@ -48,6 +50,7 @@ import { useIsBuilt, useScreenKeys } from '../shell/around.ts'
 import { useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
+import { pageHref } from '../find/leads.ts'
 import { limitOf } from '../usage/from-server.ts'
 import { Chat } from './chat.tsx'
 import { saveMarkdown } from './transcript.tsx'
@@ -666,10 +669,11 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const undoing = useUndoing()
   const newIssues = useNewIssues()
   const paneActive = usePaneActive()
-  const sidebar = useLiveChatSidebar(chat, paneActive && !children && (standing?.isActiveSurface ?? true))
   const { projects } = useBasics()
   const { page, isGone, problem, addOlder } = useLiveChatPage(chat, fallback, models)
 
+  const sidebar = useLiveChatSidebar(chat, paneActive && !children && (standing?.isActiveSurface ?? true), page?.chat.work !== undefined)
+  const around = useLiveAround(chat, sidebar.runningCount ?? 0)
   const draftAbout = `chat-${String(chat)}`
   const rawDrafts = useDrafts(draftAbout)
   const writing: ChatWriting = useMemo(
@@ -744,6 +748,9 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const renameSend = useSend()
   const trashSend = useSend(undoing.sent)
   const usualSend = useSend()
+  const branchSend = useSend()
+  const chapterSend = useSend()
+  const pageSend = useSend()
   const [start, setStart] = useState<number>()
   const [copying, setCopying] = useState<ChatSaid[]>()
   const startCopy = useSend()
@@ -811,6 +818,9 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     usual: usualSend,
     model: modelQueued.sending,
     work_pane: workPane,
+    branch: branchSend,
+    chapter: chapterSend,
+    page: pageSend,
   }
 
   const writePicks = (next: readonly ReadyFile[]) => {
@@ -953,10 +963,42 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     onSignIn,
     onStartModel: setStart,
     onContinue: () => { setCopying([...page.said]) },
+    ...(page.chat.lead_project == null && { onBranch: (said: number) => {
+      branchSend.send({ window: { chats: { branch: { chat, said } } } }, (id) => {
+        if (typeof id !== 'number' || store.whichData() !== data) return
+        // In a window of its own the new chat takes its place, and the line above it leads back.
+        go.to(!onCopy ? addressOf('/chat/:chat', { chat: id }) : `${addressOf('/chats')}?chat=${String(id)}`)
+      })
+    } }),
+    onChapter: (said, was, name, then) => {
+      chapterSend.send({ window: { chats: { chapter: { chat, said, was, name } } } }, () => {
+        then()
+        if (name === '') toast({ text: `Removed the chapter “${was}”.`, action: { name: 'Undo', icon: 'undo', onPress: () => {
+          if (store.whichData() === data) store.call({ window: { chats: { chapter: { chat, said, was: '', name: was } } } })
+            .catch((why: unknown) => { toast({ text: 'Couldn’t restore the chapter.', note: why instanceof Error ? why.message : String(why), wrong: true }) })
+        } } })
+      })
+    },
+    onMoreFiles: (said, from) => store.call({ window: { chats: { turn_files: { chat, said, from } } } }),
+    onMissing: (said) => {
+      const gone = { text: 'This message is no longer in this chat.', wrong: true }
+      store.call({ window: { chats: { said_at: { said } } } }).then((at) => {
+        if (store.whichData() !== data || at?.chat === chat) return
+        toast(at ? { text: 'This message is now in another chat.', action: { name: 'Open it there', onPress: () => { go.to(messageHref(at.chat, said)) } } } : gone)
+      }, (why: unknown) => { toast({ ...gone, note: why instanceof Error ? why.message : String(why) }) })
+    },
+    onMakePage: ({ name, text }) => {
+      // A chat is the owner's alone, so the page begins that way too.
+      pageSend.send({ new_page: { name, text, project: page.chat.work?.project ?? null, parent: null, private: true } }, (id) => {
+        if (typeof id !== 'number') return
+        toast({ text: `Created “${name}”. Only you can see this page.`, icon: 'check', action: { name: 'Open page', onPress: () => { go.to(pageHref({ id, project: page.chat.work?.project ?? null })) } } })
+      })
+    },
   }
 
   const props: ChatProps = {
     found,
+    around,
     contextSettings: <ChatContext row={page.chat} fill={page.fill} />,
     projectName: projects.find(({ id }) => id === page.chat.work?.project)?.name,
     isLoading, modelProblem, textOnly: 'account' in page.chat.place, sidebar, page, models, accounts, companyKeys, keyPrices,

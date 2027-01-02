@@ -6,6 +6,7 @@ import type { ChatNews } from '../../wire/ChatNews.ts'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { ChatPlace } from '../../wire/ChatPlace.ts'
 import type { ChatRow } from '../../wire/ChatRow.ts'
+import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import type { ChatSetting } from '../../wire/ChatSetting.ts'
 import type { KnownLimits } from '../../wire/KnownLimits.ts'
 import type { KeyRow } from '../../wire/KeyRow.ts'
@@ -13,6 +14,7 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import { programs } from '../crew/words.ts'
 import { keyLabelOf } from '../keys/chat-keys.ts'
+import { plainWords } from './heard.ts'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
 
 /** An AI account, and what its program said last about its plan. `null`: nothing yet. */
@@ -370,7 +372,23 @@ export function issueFrom({ chat, said }: ChatPage): { title: string; descriptio
   return { title: chat.name, description: parts.filter(Boolean).join('\n\n') }
 }
 
+/** What an issue or a page begins with that is made from one message: who wrote it stands below
+    the words, with the way back to it. */
+export function madeFrom({ chat }: ChatPage, one: ChatSaid, href: string): { title: string; text: string } {
+  const words = one.words.trim()
+  const first = plainWords(words).split('\n').find((line) => line.trim() !== '')?.trim() ?? ''
+  const title = first.length > 80 ? `${first.slice(0, first.lastIndexOf(' ', 79) > 0 ? first.lastIndexOf(' ', 79) : 79)}…` : first
+  const who = one.by === 'owner' ? ('brought' in chat.place ? 'From' : 'You wrote this in') : `${one.model ?? chat.model} wrote this in`
+  return { title, text: `${words}\n\n${who} [a chat](${href}).` }
+}
+
 /** A mode can end with a full sentence about saving memories. */
 export function workMode(mode: string) {
   return mode.endsWith('.') ? mode : `${mode}…`
+}
+
+/** Whether a message isn't in this chat, once everything that could hold it is loaded. */
+export function isGoneFrom({ said, more }: Pick<ChatPage, 'said' | 'more'>, id: number) {
+  const first = said[0]?.id
+  return !said.some((one) => one.id === id) && !(more && (first === undefined || first > id))
 }

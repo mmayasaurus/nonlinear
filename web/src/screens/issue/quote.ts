@@ -151,10 +151,10 @@ function elementOf(node: Node | null): Element | null {
   return node instanceof Element ? node : node.parentElement
 }
 
-function quotableBox(node: Node | null, root: Element): Element | null {
+function quotableBox(node: Node | null, root: Element, quotable: string): Element | null {
   const el = elementOf(node)
   if (!el || el.closest(WRITING_NODE) !== null) return null
-  const box = el.closest(QUOTABLE)
+  const box = el.closest(quotable)
   return box && root.contains(box) ? box : null
 }
 
@@ -300,16 +300,17 @@ export function quoteRange(range: Range): string {
 export function readQuotableSelection(
   root: Element | null,
   field: HTMLTextAreaElement | null,
+  quotable = QUOTABLE,
 ): { text: string; rect: Box } | null {
   if (!root || !field || field.readOnly || field.disabled || !field.isConnected) return null
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null
   const range = selection.getRangeAt(0)
-  const startBox = quotableBox(range.startContainer, root)
+  const startBox = quotableBox(range.startContainer, root, quotable)
   if (!startBox) return null
 
   let effectiveRange = range
-  const endBox = quotableBox(range.endContainer, root)
+  const endBox = quotableBox(range.endContainer, root, quotable)
   if (endBox !== startBox) {
     // WebKit triple-clicking the last paragraph of a block can put endContainer at offset 0 of
     // the next element without selecting any text outside `startBox`.
