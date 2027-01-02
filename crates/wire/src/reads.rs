@@ -89,6 +89,8 @@ pub struct InSettings {
     /// How many issues each status of the team has, finished ones too. One that has none isn't
     /// named. What is in the trash never counts here.
     pub statuses: Vec<HowMany>,
+    /// Added statuses that no issue has ever used, including issues since removed.
+    pub unused_statuses: Vec<i64>,
     /// The same of each label that the team can use. One for every team is counted on all of
     /// them.
     pub labels: Vec<HowMany>,

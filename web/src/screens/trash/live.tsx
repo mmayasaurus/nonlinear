@@ -17,6 +17,7 @@ import { Trash, TrashEmpty, TrashNotHere } from './trash.tsx'
 /** What a call puts back. Nothing if it does something else. */
 function putBackBy({ op, before }: Unsaved): readonly TrashId[] | undefined {
   if (before !== undefined || typeof op !== 'object' || !('owner' in op) || typeof op.owner !== 'object') return undefined
+  if ('restore_shown' in op.owner) return op.owner.restore_shown
   return 'put_back' in op.owner ? op.owner.put_back : undefined
 }
 const wasRefused = (one: Unsaved) => one.needsYou && putBackBy(one) !== undefined
@@ -81,11 +82,13 @@ export function TrashScreen() {
     const isIt = (one: TrashId) => items.some((item) => isSame(one, item))
     if (store.unsaved().some((one) => isOnItsWay(one) && putBackBy(one)?.some(isIt)) || isBack.has((batch) => batch.some((one) => keys.has(keyOf(one))))) return
     for (const one of refused) if (putBackBy(one)?.some(isIt)) one.drop()
-    const put_back = items.map(({ kind, id }) => ({ kind, id }))
+    const owner = items.some((item) => item.restore_with && isIt(item.restore_with))
+      ? { restore_shown: items.map(({ kind, id, event }) => ({ kind, id, event })) }
+      : { put_back: items.map(({ kind, id }) => ({ kind, id })) }
     const issues = items.flatMap((item) => item.kind === 'issue' ? item.id : item.on ?? [])
     const what = items.length === 1 ? calledInTrash(first) : counted(items.length, 'item')
     // A no is in the store, and said from there.
-    undoing.sent(store.send({ owner: { put_back } }, (back) => {
+    undoing.sent(store.send({ owner }, (back) => {
       const events = back?.events ?? []
       isBack.note(items, events[0])
       undoing.changed(`Restored ${what}.`, events, [...new Set(issues)], withoutAccount(back?.needs_account ?? []))

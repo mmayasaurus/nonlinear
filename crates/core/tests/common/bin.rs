@@ -117,7 +117,7 @@ pub fn seen(b: &Bench, one: TrashId) -> ToTrash {
             };
             match shown.kind {
                 TrashKind::Issue => shown.held_by = Some(had),
-                TrashKind::Crew => {
+                TrashKind::Crew | TrashKind::Project | TrashKind::Team => {
                     shown.had.insert(held.id, had);
                 }
                 _ => {}
@@ -209,8 +209,20 @@ pub fn reads_on(b: &Bench) -> Connection {
     reader
 }
 
+/// Reopen the same database without going back to the start of the test clock.
+pub fn restart(b: Bench) -> Bench {
+    let Bench { store, clock, dir } = b;
+    drop(store);
+    let store = open_at(dir.path(), clock.clone());
+    Bench { store, clock, dir }
+}
+
 pub fn open(dir: &Path) -> Store {
-    let store = Store::open(Home::open(dir).unwrap(), Arc::new(TestClock::new())).unwrap();
+    open_at(dir, Arc::new(TestClock::new()))
+}
+
+fn open_at(dir: &Path, clock: Arc<TestClock>) -> Store {
+    let store = Store::open(Home::open(dir).unwrap(), clock).unwrap();
     store.start_worked().unwrap();
     store
 }

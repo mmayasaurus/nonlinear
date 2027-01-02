@@ -2,6 +2,7 @@
 import type { AiProgram } from "./AiProgram.ts";
 import type { Holds } from "./Holds.ts";
 import type { SharedProject } from "./SharedProject.ts";
+import type { TrashId } from "./TrashId.ts";
 import type { TrashKind } from "./TrashKind.ts";
 
 /**
@@ -28,6 +29,10 @@ shared_projects: Array<SharedProject>,
  * The ID of the issue that a comment or a file is on.
  */
 on: string | null, 
+/**
+ * The issue or page that must come back with this comment or subpage.
+ */
+restore_with?: TrashId, 
 /**
  * Who wrote a comment or a fact.
  */

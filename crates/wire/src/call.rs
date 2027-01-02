@@ -1019,6 +1019,8 @@ pub enum OwnerOp {
     /// Puts all of these back where they were, or none. A crew member that comes back gets a
     /// new key. Answers `CameBack`.
     PutBack(Vec<TrashId>),
+    /// Restores the items shown in Trash, provided they have not gone there again.
+    RestoreShown(Vec<ShownInTrash>),
     /// Removes exactly these from the trash for good, or none if one of them went there again
     /// since it was shown. Answers `Emptied`.
     EmptyTrash(EmptyTrash),
@@ -1261,6 +1263,9 @@ pub struct Reply {
     // get the usual IDs in ok.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filed: Option<Vec<crate::Filed>>,
+    /// The history event for a window change whose answer is an item ID or has no value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub undo_event: Option<i64>,
     // An early warning beside next, without changing the list older programs read.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nearly: bool,

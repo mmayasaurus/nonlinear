@@ -138,7 +138,7 @@ export function savingOf(one: Sent, unsaved: readonly Unsaved[]): Saving | undef
   if (stage.is === 'refused') return { state: 'refused', says: stage.says, sent }
   const now = inStore(unsaved, one)
   if (!now || now.state === 'changed' || now.state === 'said') return undefined
-  if (now.state === 'refused') return { state: 'refused', says: now.says, sent }
+  if (now.state === 'refused') return { state: 'refused', says: now.says, sent, ...(now.linkInTrash && { linkInTrash: now.linkInTrash }) }
   return now.state === 'only_here' ? { state: 'only_here', says: now.says, sent } : { state: 'saving', sent }
 }
 

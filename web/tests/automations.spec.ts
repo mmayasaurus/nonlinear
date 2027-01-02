@@ -69,6 +69,12 @@ test('the form of a schedule shows what is saved, and its words stay in sight af
   const page = await openWindow({ path: '/team/TST/settings/automations' })
   await page.getByRole('button', { name: /^Edit automation Weekly check/ }).click()
   await expect(page.getByRole('button', { name: /^At: 8:00/ })).toBeVisible()
+  const first = (await saved()).next_at
+  await page.getByRole('button', { name: 'Skip next issue' }).click()
+  await expect.poll(async () => (await saved()).next_at).not.toBe(first)
+  await page.locator('main').focus()
+  await page.keyboard.press('Meta+z')
+  await expect.poll(async () => (await saved()).next_at).toBe(first)
   // Nothing was changed here, so another window's change is no clash.
   const from = await saved()
   await nonlinear.call({ owner: { save_automation: { from, to: { ...from, when: { clock: { ...clock, at: '09:30' } } }, before: null } } })

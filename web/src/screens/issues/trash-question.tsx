@@ -31,12 +31,8 @@ interface TrashQuestionProps {
   side?: 'top end'
 }
 
-/** The question before issues go to the trash, wherever it is asked: from the bar over several,
-    and after the command menu. It says whose claims end. If somebody takes one of the issues
-    meanwhile, that is another question, and a press that comes just then would end a claim that
-    nobody read about. So it goes, and says so. */
-export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...where }: TrashQuestionProps) {
-  const now = JSON.stringify(rows.map(({ id, claim }) => [id, hadOf(claim)]))
+/** A claim that changed while the question was open needs another look. */
+export function useChangedClaims(now: string, isOpen: boolean, onClose: () => void) {
   /** What it was about when it opened. */
   const [asked, setAsked] = useState<string>()
   if (isOpen !== (asked !== undefined)) setAsked(isOpen ? now : undefined)
@@ -48,7 +44,16 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
   useEffect(() => {
     if (isOther) goes()
   }, [isOther])
+  return isOther
+}
 
+/** The question before issues go to the trash, wherever it is asked: from the bar over several,
+    and after the command menu. It says whose claims end. If somebody takes one of the issues
+    meanwhile, that is another question, and a press that comes just then would end a claim that
+    nobody read about. So it goes, and says so. */
+export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...where }: TrashQuestionProps) {
+  const now = JSON.stringify(rows.map(({ id, claim }) => [id, hadOf(claim)]))
+  const changed = useChangedClaims(now, isOpen, onClose)
   const [first, ...others] = rows
   const isOne = others.length === 0
   const them = isOne ? 'it' : 'them'
@@ -75,6 +80,7 @@ export function TrashQuestion({ rows, known, onYes, onClose, off, isOpen, ...whe
             look="primary"
             off={off}
             onPress={() => {
+              if (changed) return
               onClose()
               onYes()
             }}

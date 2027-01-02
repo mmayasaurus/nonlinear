@@ -501,7 +501,7 @@ test('the history has an Undo only for what can be taken back, says why not for 
   await expect(line('agent-a claimed it')).toContainText('Can’t be undone')
   await expect(line('agent-a added a label')).toContainText('Taken back')
   await expect(page.getByText('You can’t undo claims, answers, final checks, or proof because an agent has continued the work.')).toBeVisible()
-  await expect(page.getByText('You can’t undo creation. Move the new item to Trash instead.')).toBeVisible()
+  await expect(page.getByText('If there’s no Undo for a new item, you can move it to Trash.')).toBeVisible()
 
   // The second line that can be taken back, by the keyboard. Taking it back writes a line of
   // its own on top, so the line is looked up by its number.

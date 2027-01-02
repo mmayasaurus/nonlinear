@@ -294,6 +294,7 @@ const RULES: &[Rule] = &[
         TEAMS,
     ),
     rule(Kind::Team, Field::Repos, "team.repos", TEAMS),
+    rule(Kind::Status, Field::Type, "status.type", TEAMS),
     rule(Kind::Status, Field::Name, "status.rename", TEAMS),
     rule(Kind::Status, Field::Hidden, "status.hidden", TEAMS),
     rule(Kind::Status, Field::Position, "status.position", TEAMS),

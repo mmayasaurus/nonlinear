@@ -633,6 +633,38 @@ fn an_upgrade_never_goes_by_somebody_elses_log() {
     assert_eq!(tables(&database), (newest() + 1, 1));
 }
 
+// Write the rows as the first version did. Today's status picker also checks Trash,
+// which an early database doesn't have for statuses.
+fn earlier_issue(old: &Store, title: &str) -> String {
+    old.write(&owner_ctx(), "create_issue", &title, |tx| {
+        let (team, number): (i64, i64) = tx.conn.query_row(
+            "UPDATE teams SET next_number=next_number+1 WHERE prefix='TST'
+             RETURNING id, next_number-1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let name = format!("TST-{number}");
+        let description = "Kept through an upgrade.";
+        tx.conn.execute(
+            "INSERT INTO issues(team_id, number, title, description, status_id, status_since,
+                                board_order, created_by, created_at, updated_at)
+             SELECT ?1, ?2, ?3, ?4, id, ?5, 0, 'owner', ?5, ?5 FROM statuses
+             WHERE team_id=?1 AND kind='todo' ORDER BY position LIMIT 1",
+            rusqlite::params![team, number, title, description, tx.now],
+        )?;
+        let id = tx.conn.last_insert_rowid();
+        crate::search::add_issue(tx.conn, id, title, description, &[])?;
+        tx.event(
+            "issue.create",
+            Some(id),
+            serde_json::Value::Null,
+            serde_json::json!({ "issue": name, "title": title }),
+        )?;
+        Ok(name)
+    })
+    .unwrap()
+}
+
 /// A backup that an earlier version made is put back, and upgraded at its first start. What
 /// puts it back asks the backup's own database which files it needs, before anything upgrades
 /// it, so that question has to do without the tables that came later.
@@ -647,30 +679,7 @@ fn a_backup_of_each_earlier_version_is_put_back() {
         let old = open(&dir, &MIGRATIONS[..before]);
         old.start_worked().unwrap();
         old.add_team(&owner_ctx(), "TST", "Test").unwrap();
-        let new = NewIssue {
-            fields: Vec::new(),
-            team: Some("TST".into()),
-            title: "From before".into(),
-            description: String::new(),
-            kind: None,
-            area: None,
-            priority: 0,
-            project: None,
-            milestone: None,
-            parent: None,
-            labels: Vec::new(),
-            done_means: Vec::new(),
-            touches: Vec::new(),
-            outside: false,
-            status: None,
-            owners: vec![],
-            cycle: None,
-            estimate: None,
-            starts_on: None,
-            due_on: None,
-            files: vec![],
-        };
-        let issue = old.create_issue(&owner_ctx(), new, true).unwrap();
+        let issue = earlier_issue(&old, "From before");
         let (sha, _) = old.save_blob(&owner_ctx(), &b"kept"[..]).unwrap();
         // The rows as that version wrote them. Attaching it with this code would ask the
         // tables that came later.
@@ -731,7 +740,23 @@ fn a_team_from_the_first_version_can_be_copied_after_an_upgrade() {
     let old = open(&dir, &MIGRATIONS[..1]);
     old.start_worked().unwrap();
     old.add_team(&owner_ctx(), "TST", "Test").unwrap();
-    old.add_status(&owner_ctx(), "TST", "Soon", "todo").unwrap();
+    let status = old
+        .write(&owner_ctx(), "add_status", &("TST", "Soon", "todo"), |tx| {
+            tx.conn.execute(
+                "INSERT INTO statuses(team_id, name, kind, position)
+             SELECT team_id, 'Soon', 'todo', max(position)+1 FROM statuses GROUP BY team_id",
+                [],
+            )?;
+            let id = tx.conn.last_insert_rowid();
+            tx.event(
+                "status.add",
+                None,
+                serde_json::Value::Null,
+                serde_json::json!({ "status": id, "team": 1, "name": "Soon", "kind": "todo" }),
+            )?;
+            Ok(id)
+        })
+        .unwrap();
     old.fold_in_the_log().unwrap();
     drop(old);
 
@@ -743,6 +768,8 @@ fn a_team_from_the_first_version_can_be_copied_after_an_upgrade() {
     let teams = new.basics(crate::CopyKind::Test).unwrap().teams;
     assert_eq!(teams[1].id, made.team);
     assert!(teams[1].statuses.iter().any(|s| s.name == "Soon"));
+    new.trash(&owner_ctx(), TrashKind::Status, &status.to_string())
+        .unwrap();
 }
 
 /// A database of each earlier version, with work in it, becomes the newest one. Nothing of the
@@ -778,10 +805,8 @@ fn an_upgrade_from_each_earlier_version_keeps_what_was_there() {
             due_on: None,
             files: vec![],
         };
-        let stays = old
-            .create_issue(&owner_ctx(), issue("Stays"), true)
-            .unwrap();
-        let goes = old.create_issue(&owner_ctx(), issue("Goes"), true).unwrap();
+        let stays = earlier_issue(&old, "Stays");
+        let goes = earlier_issue(&old, "Goes");
         // Before Rooms, an owner comment had no delivery record.
         let link = old
             .write(&owner_ctx(), "comment", &stays, |tx| {
