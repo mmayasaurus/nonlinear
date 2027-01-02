@@ -117,6 +117,8 @@ export function usePageSuggesting(page: number, view: PageView | undefined): Pag
       saveShown: () => { /* The same. */ },
       reset: () => {
         store.write(about, key, null)
+        // Or the reason would stand in the next suggestion on this page.
+        store.write(about, `why-${key}`, null)
         startFrom(undefined)
       },
     },
