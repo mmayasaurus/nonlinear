@@ -562,7 +562,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | guide/6 | Write an article for every screen, and notice when one gets old | guide/2, 1b/18b |
 | guide/7 | The guide on the phone | 2/10, guide/2 |
 | guide/8b | Agents look Nonlinear up in the guide instead of guessing | guide/2 |
-| guide/9 | | finding/5 to 7 |
+| guide/9 | | guide/8b, finding/5 to 7 |
 | guide/9b | A chat points at what would help right now, if you want | guide/8b, 13/1b |
 | guide/10 | Prove that the guide helps somebody who is new | guide/2 to 9 |
 | watching/1a | Bring the plan for helpers and background work up to date, and draw what is missing | nothing |
