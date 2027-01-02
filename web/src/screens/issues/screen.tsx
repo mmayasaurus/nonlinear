@@ -20,10 +20,10 @@ import { copyLater } from '../copying.ts'
 import { useWorkBeside } from '../crew/live-crew.tsx'
 import { searchFor } from '../find/leads.ts'
 import { LiveMap } from '../map/live.tsx'
-import { useNewAt, useNewIssues } from '../new/live.tsx'
+import { useNewAt, useNewBelongsTo, useNewHere } from '../new/live.tsx'
 import { Screen } from '../panes/panes.tsx'
 import { PauseAbove } from '../crew/live-pause.tsx'
-import { ProjectPlace, useNewIssueIn } from '../project/place.tsx'
+import { ProjectPlace } from '../project/place.tsx'
 import { useIsBuilt, useKept, useScreenKeys } from '../shell/around.ts'
 import { useSaidEdit } from '../shell/noted.ts'
 import { useGo } from '../shell/router.tsx'
@@ -43,20 +43,20 @@ import { useKeptView, useViewPref, viewFrom } from './kept-view.ts'
 import { LiveFlagWhy } from './live-why.tsx'
 import { LiveLook } from './look-inside.tsx'
 import { search } from './search.ts'
-import { usualView } from './view.ts'
+import { usualView, type View } from './view.ts'
 import { isOfTeam } from './of-team.ts'
 
 // "All issues" of a team, and the issues of a project, with what the store has.
 
 export function TeamIssues({ team }: ScreenProps) {
-  const go = useGo()
+  const onNew = useNewHere()
   const off = useNotNow()
   const isBuilt = useIsBuilt()
   const canAdd = isBuilt('/new')
   const hasHistory = isBuilt('/history')
   const hasTrash = isBuilt('/trash')
   if (!team) return null
-  const right = canAdd && <Button look="primary" icon="plus" off={off} onPress={() => { go.to('/new') }}>New issue</Button>
+  const right = canAdd && <Button look="primary" icon="plus" off={off} onPress={onNew}>New issue</Button>
   const menu = (hasHistory || hasTrash) && <>
     {hasHistory && <MenuItem icon="away" href="/history">History</MenuItem>}
     {hasTrash && <MenuItem icon="trash" href="/trash">Trash</MenuItem>}
@@ -77,6 +77,9 @@ export function ProjectIssues({ project, team }: ScreenProps) {
   )
 }
 
+/** A cycle has an end. Those finished long ago belong to it as the others do. */
+const usualCycle: View = { ...usualView, finished: 'all' }
+
 interface PlaceProps {
   /** What its view is kept under. */
   place: string
@@ -90,15 +93,6 @@ interface PlaceProps {
   saved?: SavedView
 }
 
-function useNewHere(project?: ProjectView, team?: TeamView) {
-  const onNew = useNewIssueIn(project)
-  const drafts = useNewIssues()
-  return () => {
-    if (!project && team) drafts.opens(null, { team: team.prefix, project: null })
-    onNew()
-  }
-}
-
 export function SavedIssues({ words }: ScreenProps) {
   const { answer, problem } = useSavedViews()
   const { teams, projects, labels } = useBasics()
@@ -107,7 +101,7 @@ export function SavedIssues({ words }: ScreenProps) {
   const saved = answer?.find(({ id }) => String(id) === words['view'])
   const project = projects.find(({ id }) => id === saved?.project)
   const team = teams.find((one) => one.id === saved?.team)
-  const onNew = useNewHere(project, team)
+  const onNew = useNewHere()
   const trash = isBuilt('/trash') && <Button href="/trash">Open Trash</Button>
   if (!saved) return <Screen title="Saved view"><p>{problem ?? (answer ? 'This saved view is unavailable. If it’s in Trash, restore it and try again.' : 'Opening view…')}</p>{answer && !problem && trash}</Screen>
   if ((saved.team !== null && !team) || (saved.project !== null && !project)) {
@@ -129,9 +123,14 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
   const off = useNotNow()
   const go = useGo()
   const isBuilt = useIsBuilt()
-  const onNew = useNewHere(project, saved ? team : undefined)
+  const onNew = useNewHere()
+  // A cycle says it itself.
+  useNewBelongsTo(renderIssues ? undefined : project ? { team: project.team, project: project.id } : team && { team: team.prefix })
   const undoing = useUndoing()
-  const [chosenView, onView] = useKeptView(place, renderIssues ? { ...usualView, finished: 'all' } : usualView, saved?.view)
+  /** What the page begins with, and goes back to with "Reset display". */
+  const ofSaved = useMemo(() => saved && viewFrom(saved.view), [saved])
+  const usual = ofSaved ?? (renderIssues ? usualCycle : usualView)
+  const [chosenView, onView] = useKeptView(place, usual, saved?.view)
   const view = renderIssues && !['list', 'board'].includes(chosenView.layout) ? { ...chosenView, layout: 'list' as const } : chosenView
   const { fields } = useFields(team?.prefix)
   const snoozing = useSnoozing()
@@ -191,11 +190,6 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
         setSaving(true)
         return true
       }
-      // As the button beside it does: the new issue belongs to this project.
-      if (does === 'new' && (project || saved) && isBuilt('/new')) {
-        onNew()
-        return true
-      }
       const next = issueViews.find(({ key }) => key === does)
       if (!next || (renderIssues && !['list', 'board'].includes(next.id))) return false
       changeView(next.id)
@@ -224,7 +218,7 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
     snoozing,
     ...work, label, kept, rows, known, today, view, onView, open, onOpenColumns, onEdit, ...actions, off, ways, searchHere,
     saveView: byFilters && viewActions,
-    usual: usualView,
+    usual,
     showsProject: project === undefined,
     looks: LiveLook,
     why: (row, kind) => <LiveFlagWhy row={row} kind={kind} today={today} />,
@@ -258,7 +252,7 @@ export function Place({ place, label, kept, team, project, cycle, saved, include
     switch (view.layout) {
       case 'table': return team && !project && !saved
         ? <TeamTable key={team.prefix} {...props} team={team} choice={choice} place={place} />
-        : <LiveTable {...props} choice={choice} place={place} />
+        : <LiveTable {...props} choice={choice} place={place} usualTable={saved && tableFrom(saved.table)} />
       case 'calendar': return <LiveCalendar {...props} place={place} projects={here} onNewDay={adding.onNewDay} />
       case 'timeline': return <LiveTimeline {...props} place={place} projects={here} />
       case 'map': return <LiveMap {...props} all={all} place={place} />

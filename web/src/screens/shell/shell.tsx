@@ -33,6 +33,7 @@ import { FavoriteStar } from '../yours/favorites-list.tsx'
 import { WindowTabs } from '../tabs/tabs.tsx'
 import { splitAddress, useLately } from '../command/lately.ts'
 import { isOfTeam } from '../issues/of-team.ts'
+import { newIssuesOf } from '../new/filing.ts'
 import { searchFor } from '../find/leads.ts'
 import { Panel } from '../guide/panel.tsx'
 import { LeadPanel, useLeadPanel } from '../plan/panel.tsx'
@@ -55,6 +56,7 @@ import { useOwnKeys } from './own-keys.ts'
 import { moveOn, nameOfFocus, placeOf, staysHere } from './places.ts'
 import { ChoicesBelow, InTab, useEntryNow, find, isAt, keepInEntry, readEntry, Router, useAddress, useGo, useTabs } from './router.tsx'
 import { addressOf, agentPage, entryOf, homeOf, listOf, isAlways, isBuilt, lookUp, nameOf, reachOf, teamOf, type Built, type Known, type Leads, type Line } from './screen.ts'
+import { useAIs } from '../chats/context.tsx'
 import { afterNavigation, bringSetting, buildSettingsGroups, isSettingsScreen, onShiftFrom, readReturnPlace, settingsTarget, type ReturnPlace, type SettingHit, type SettingTarget } from './settings-find.ts'
 import { SettingsSide } from './settings-side.tsx'
 import { ICONS, NARROWEST, ShiftGroup, Sidebar, type SideFold, useSmallWindow, WIDEST } from './sidebar.tsx'
@@ -494,7 +496,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   }
   const to = (address: string) => {
     if (isSettingUp) toast({ text: 'Finish setting up Nonlinear first.', icon: 'blocked' })
-    else go.to(address)
+    // The Mac's menu asks for it as the key does.
+    else if (address !== '/new' || isOver || !press('new')) go.to(address)
   }
   useOwnKeys({ ...go, to, tabs, newTab, closeTab, isSettingUp })
   useListKeys(main)
@@ -541,7 +544,9 @@ function Window({ lines, copy: madeUp }: ShellProps) {
     const line = offered.find(({ key }) => key === (does === 'new-template' ? 'new' : does))
     const leads = line && entryOf(line, team)
     if (leads === undefined) return false
-    go.to(does === 'new-template' ? `${leads}?template=choose` : leads)
+    // Whoever is writing one already goes on with it.
+    const to = line?.key === 'new' && !isOver ? newIssuesOf(store).opensHere() : leads
+    go.to(does === 'new-template' ? `${to}${to.includes('?') ? '&' : '?'}template=choose` : to)
     return true
   }
   const sideToggle = { button: sideButton, action: sideAction, hidden, onPress: toggleSidebar }
@@ -661,7 +666,8 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   shiftFold={shiftFold}
                   offered={offered}
                   team={team}
-                  current={shownPath}
+                  current={shownPath === '/preferences/permissions' && new URLSearchParams(below.choices).get('group') === 'ai'
+                    ? shownPath + '?group=ai' : shownPath}
                   onBack={leaveSettings}
                   onChoose={chooseSetting}
                   width={chosen ?? usual}
@@ -674,6 +680,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   teams={basics.teams}
                   team={team}
                   onTeam={onTeam}
+                  onNew={() => { press('new') }}
                   projects={teamProjects}
                   own={own}
                   projectFold={projectFold}
@@ -996,7 +1003,11 @@ function LiveOnShift({ compact, offered, team, shiftFold, isSmall, returnTo }: P
 function LiveSettingsSide({ offered, team, shiftFold, current, onBack, onChoose, width, isUsual, onWidth }: LiveSettingsSideProps) {
   const agents = useOnShift(offered, team)
   const stopped = useStopped()
-  const groups = useMemo(() => buildSettingsGroups(offered), [offered])
+  const { showByAI } = useAIs()
+  const groups = useMemo(() => buildSettingsGroups(offered).map((group) => ({
+    ...group, pages: group.pages.flatMap((page) => page.id === 'permissions' && showByAI
+      ? [page, { id: 'by-ai', name: 'By AI', href: page.href + '?group=ai' }] : [page]),
+  })), [offered, showByAI])
   const waitingLine = offered.find(({ address }) => address === '/waiting')
   const waitingHref = waitingLine && entryOf(waitingLine, team)
   return (

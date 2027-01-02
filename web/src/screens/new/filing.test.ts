@@ -1045,6 +1045,55 @@ test('"New issue" belongs to nothing after a sub-issue in which nobody wrote', a
   expect(its.draft(its.now().open)).toMatchObject(blank)
 })
 
+test('"New issue" belongs to the page that shows, and to none once that has gone', async () => {
+  const { its } = await open(one())
+  const now = () => its.draft(its.now().open)
+  const last = { team: 'TST', project: null }
+  // The form asks once more when it opens.
+  const press = (title?: string) => {
+    const address = its.opensHere(title)
+    its.opens(null, undefined, Number(new URL(address, 'http://x').searchParams.get('cycle') ?? ''))
+    return address
+  }
+  const gone = its.showsPage({ team: 'WEB' })
+  expect(press()).toBe('/new')
+  expect(now()).toMatchObject({ team: 'WEB', project: null })
+  // Nobody wrote, and nobody is on that page any more.
+  gone()
+  press()
+  expect(now()).toMatchObject(last)
+  const leaves = [its.showsPage({ team: 'WEB' }), its.showsPage({ team: 'TST', project: 7 })]
+  press()
+  expect(now()).toMatchObject({ team: 'TST', project: 7 })
+  leaves[1]?.()
+  press('Dye the wool')
+  expect(now()).toMatchObject({ team: 'WEB', title: 'Dye the wool' })
+  const written = its.now().open
+  // What was written for this team is what somebody goes on with, in any project of it.
+  press()
+  expect(its.now().open).toBe(written)
+  leaves[0]?.()
+  // Elsewhere it stays open, as every draft in which somebody wrote.
+  press()
+  expect(its.now().open).toBe(written)
+  const end = its.showsPage({ team: 'TST', cycle: 5 })
+  expect(press()).toBe('/new?cycle=5')
+  expect(now()).toMatchObject({ team: 'TST', cycle: 5, title: '' })
+  expect(press('Card the fleece')).toBe('/new?cycle=5')
+  expect(now()).toMatchObject({ team: 'TST', cycle: 5, title: 'Card the fleece' })
+  expect(its.draft(written).title).toBe('Dye the wool')
+  // Here, too, they go on with what they wrote for this cycle. Another one begins anew.
+  const ofCycle = its.now().open
+  expect(press()).toBe('/new?cycle=5')
+  expect(its.now().open).toBe(ofCycle)
+  end()
+  const next = its.showsPage({ team: 'TST', cycle: 6 })
+  expect(press()).toBe('/new?cycle=6')
+  expect(now()).toMatchObject({ team: 'TST', cycle: 6, title: '' })
+  expect(its.draft(ofCycle).title).toBe('Card the fleece')
+  next()
+})
+
 test('"New issue" belongs to nothing after sub-issues that were filed with "Create another"', async () => {
   const { its, close, server } = await withParent()
   its.shows(close)
