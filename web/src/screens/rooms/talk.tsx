@@ -1,4 +1,5 @@
 import { useAskOpinions } from '../opinions/asking.ts'
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { PageLinks } from '../docs/page-links.tsx'
 import { memo, useDeferredValue, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
@@ -105,15 +106,16 @@ const AllThatWasSaid = memo(function AllThatWasSaid(props: TalkProps & { toField
   if (!first && props.markedAll && divider) setDivider(null)
   const [jump, setJump] = useState<{ key: string }>()
   const [outOfSight, setOutOfSight] = useState(false)
+  const active = usePaneActive()
   const reported = useRef<{ key: string; at: number } | null>(null)
   const { box, isAtEnd, lookUp, lookDown, leave, toggled } = useAtEnd({
     hasNewest: !hasLater,
     last: newest && saidKey(newest.id),
-    watch: shown,
+    watch: active ? shown : undefined,
     wrote,
     onVisible: (at) => {
       setOutOfSight(!!first && !isShownIn(at, first))
-      if (off !== undefined || (!first && (hasLater || page?.unread === null))) return
+      if (!active || off !== undefined || (!first && (hasLater || page?.unread === null))) return
       const seen = seenUpTo(lines, shown, reported.current, (key, folded) => isShownIn(at, key, folded), inOrder)
       if (!seen) return
       reported.current = { key: saidKey(seen.id), at: seen.at }

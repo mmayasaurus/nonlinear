@@ -75,7 +75,7 @@ export function cycleTabs({ nowHref, nextHref, finishedHref }: CycleHrefs, now: 
 export type CycleChooser = Pick<CycleNowProps, 'chooseButton' | 'onChoose' | 'off'>
 
 function ChooseIssues({ chooseButton, onChoose, off }: CycleChooser) {
-  return <WhileHere><Button ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>
+  return <WhileHere><Button compactIcon="list" ref={chooseButton} off={off} onPress={onChoose}>Choose issues…</Button></WhileHere>
 }
 
 /** What the running cycle, the next one and the finished ones have around them. */
@@ -95,7 +95,7 @@ export function CycleFrame({ tabs, page, children, chooser, add, showChooser = t
             </>
           }
         >
-          {selected?.href && <Actions excludeFromTabOrder={false} name={selected.name} href={selected.href}><CycleLines add={add} choose={chooser?.onChoose} off={chooser?.off} /></Actions>}
+          {selected?.href && <Actions page excludeFromTabOrder={false} name={selected.name} href={selected.href}><CycleLines add={add} choose={chooser?.onChoose} off={chooser?.off} /></Actions>}
           {showChooser && chooser && <ChooseIssues {...chooser} />}
         </PageHead>
         {children}

@@ -15,11 +15,9 @@
     line-height: 1.5;
     --ko: var(--card);
 
-    /* React Aria holds it to the room below its beginning. Beside a card it can move up when the
-       rest of it comes, as in pop.css. */
-    &:is([data-side='left'], [data-side='right']) {
-      max-height: min(700px, calc(100vh - 24px)) !important;
-    }
+    /* React Aria positions the preview in the row’s resize observer. Only the
+       frame that measures the row may resize this shallower, portalled box. */
+    max-height: var(--look-limit, 700px) !important;
   }
 
   .look-words {

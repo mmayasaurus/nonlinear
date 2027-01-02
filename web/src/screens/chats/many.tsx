@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
+import { createPortal } from 'react-dom'
+import { ChatStrip } from '../../parts/panes/active.ts'
+import { use, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { isKeyFor } from '../../keys.ts'
 import { Button, IconButton } from '../../parts/button.tsx'
 import type { Sending } from '../../parts/drafts.ts'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
-import { Title } from '../../parts/title.tsx'
 import { Menu, MenuItem, MenuRule, MenuSection, SubMenu } from '../../parts/menu.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { toast } from '../../parts/toast.tsx'
@@ -13,15 +14,18 @@ import type { ChatState } from '../../wire/ChatState.ts'
 import type { ModelView } from '../../wire/ModelView.ts'
 import type { Tuning } from '../../wire/Tuning.ts'
 import type { Command, CommandGroup } from '../command/commands.tsx'
-import { useCarry, type Carried, type Lands } from './carry.ts'
+import { useCarry, type Lands } from '../../parts/panes/carry.ts'
+import { usePanes } from '../tabs/panes.tsx'
+import { chatHref } from './chat.tsx'
 import { Chats, type ChatsProps } from './chats.tsx'
 import { useKeptPage, type KeptPage } from './keeping.ts'
 import {
-  asTab, bringUp, closeTab, dockAgain, fillPage, floatAt, intoWindow, leaves, placeForNew, putAt, putAway, setLine, standsNow, staying, viewOf, whereItStands, type Change,
-} from './layout.ts'
-import { Places, useRoom } from './places.tsx'
+  asTab, bringUp, closeTab, dockAgain, fillPage, floatAt, intoWindow, leaves, placeForNew, putAt, putAway, setLine, standsNow, staying, viewOf, type Change,
+} from '../../parts/panes/layout.ts'
+import './places.css'
+import { HeldTab, LandsHere, Places, useRoom } from '../../parts/panes/places.tsx'
 import type { ChatProps } from './props.ts'
-import { Tabs, type TabHere, type TabSays } from './tabs.tsx'
+import { Tabs, saysOf, type TabHere } from './tabs.tsx'
 import { backSays, canFill, fillOrBack, onChat, thingsFor, type Around } from './things.ts'
 import { hasKeyboard, useLeadsTo } from './leads-to.ts'
 import { holdTyping } from './typing-on.ts'
@@ -71,7 +75,7 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
   const [used, setUsed] = useState<readonly number[]>([])
   /** The one that was moved last, to say where it stands now. */
   const [moved, setMoved] = useState<{ chat: number; isClosed: boolean } | null>(null)
-  const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading } = useLeadsTo()
+  const { leadTo, leadFromTop, leadIfLost, leadToPage, isLeading, newChat } = useLeadsTo(root)
   /** The chat that has the focus, and whether somebody writes there. */
   const inside = useRef<{ chat: number; writes: boolean } | null>(null)
   /** The name of the chat in the hand, kept in case it goes to the trash before it is let go. */
@@ -114,12 +118,22 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
       if (lands.target.side === 'instead' && written !== undefined && lands.target.of.includes(written)) leadTo(chat)
     }
   }
+  const panes = usePanes()
+  const outside = (x: number, y: number) => {
+    const group = places.box?.getBoundingClientRect()
+    if (!group || (x >= group.left && x <= group.right && y >= group.top && y <= group.bottom)) return
+    return panes?.outside(x, y)
+  }
   const { carried, begin } = useCarry({
     view: still,
     room,
     places: () => places.box,
     tabs,
     onDrop: drop,
+    onOutside: (chat, x, y) => {
+      const lands = outside(x, y)
+      if (lands?.at === 'place' && lands.target.fits) panes?.openAt(chatHref(chat), lands.target)
+    },
     onGone: (chat) => {
       const name = rows.has(chat) ? nameOf(chat) : heldName.current?.chat === chat ? heldName.current.name : 'A chat'
       toast({ text: `“${name}” isn’t here any more, so nothing was moved.`, wrong: true })
@@ -137,6 +151,7 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
   // One that floats goes along with the pointer, and is kept once it is let go.
   const lifted = carried?.isFloat && carried.lands?.at === 'float' ? carried.lands.box : undefined
   const liftedChat = carried?.chat
+  const heldChat = carried && rows.get(carried.chat)
   const view = useMemo(
     () => (lifted && liftedChat !== undefined ? viewOf(floatAt(liftedChat, lifted)(page), known, least, staying(still, [liftedChat])) : still),
     // The box is a new one each time, with the same numbers.
@@ -192,11 +207,15 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
   useEffect(() => () => { held.current?.() }, [])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (now === null || !isKeyFor('fill-page', event.nativeEvent) || !event.currentTarget.contains(event.target as Node)) return
-    // The line to write in would take it for a new line.
+    if (now === null || !isKeyFor('fill-page', event.nativeEvent)) return
+    const target = event.target as Node
+    if (!event.currentTarget.contains(target) && !tabs.current?.contains(target)) return
+    const by = fillOrBack(view, now)
+    // A lone chat can still expand its window pane. Otherwise swallow
+    // the shortcut even when it already fills the page, or it adds a line.
+    if (!by && (panes?.multiple || panes?.fills != null)) return
     event.preventDefault()
     event.stopPropagation()
-    const by = fillOrBack(view, now)
     if (by) act(now, by)
   }
   const onHead = (chat: number) => (event: PointerEvent<HTMLElement>) => {
@@ -206,6 +225,7 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
   }
 
   const stands = (chat: number) => {
+    if (strip !== undefined && !view.rects.has(chat)) return null
     const isFloat = view.page.floats.some((one) => one.chat === chat)
     const isFilled = view.page.fills === chat
     const showPane = isFloat || isFilled || (canFill(view, chat) && (view.rects.get(chat)?.width ?? 0) >= 400)
@@ -245,7 +265,7 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
               }}
             />
           ),
-          putAway: <IconButton icon="close" label="Put away, it stays in the tabs" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
+          putAway: <IconButton icon="close" label="Hide pane, keep tab" size={28} onPress={() => { goesAway(chat, putAway(chat), false) }} />,
           moves: things.stands.map(asItem),
         })}
         {/* "Arrange" makes it bigger and smaller by the keyboard. */}
@@ -258,26 +278,26 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
     )
   }
 
-  const newChat = () =>
-    root.current?.querySelector<HTMLElement>('.chats-head .button-primary') ?? root.current?.closest<HTMLElement>('main')
-
+  const strip = use(ChatStrip)
+  const openTabs = (
+    <Tabs
+      ref={tabs}
+      returnTo={newChat}
+      tabs={view.page.tabs.flatMap(tabHere)}
+      now={now}
+      carried={carried?.chat}
+      onPress={press}
+      onClose={(chat) => { goesAway(chat, closeTab(chat), true) }}
+      onHold={(chat, event) => { startCarry(chat, event, 'tab') }}
+    />
+  )
   return (
     <div ref={root} className="many-chats" onKeyDownCapture={onKeyDown} data-carrying={carried ? '' : undefined}>
       <Chats
         {...chats}
         open={open}
         onNext={next}
-        tabs={
-          <Tabs
-            ref={tabs}
-            tabs={view.page.tabs.flatMap(tabHere)}
-            now={now}
-            carried={carried?.chat}
-            onPress={press}
-            onClose={(chat) => { goesAway(chat, closeTab(chat), true) }}
-            onHold={(chat, event) => { startCarry(chat, event, 'tab') }}
-          />
-        }
+        tabs={strip === undefined ? openTabs : strip && createPortal(openTabs, strip)}
         arrange={now !== null && <Arrange chat={now} around={around} returnTo={newChat} isOwn={isLeading} />}
         isOwn={isLeading}
         onOpen={({ id }, isTab) => {
@@ -303,15 +323,20 @@ export function ManyChats({ kept, pending, onNew, onOwnWindow, opening, children
                 onLine={(line, share) => { change(setLine(line, share)) }}
                 onFloat={(chat, box) => { act(chat, floatAt(chat, box)) }}
                 doneHere={moved}
+                leadTo={leadTo}
+                keepHidden={strip === undefined}
               >
                 {stands}
               </Places>
             )}
-            {carried && !carried.isFloat && <LandsHere lands={carried.lands} nameOf={nameOf} />}
+            {carried && !carried.isFloat && <LandsHere floats lands={carried.lands} nameOf={nameOf} />}
           </div>
         </div>
       </Chats>
-      {carried && !carried.isFloat && <Held carried={carried} row={rows.get(carried.chat)} />}
+      {carried && !carried.lands && panes?.box && createPortal(
+        <LandsHere lands={outside(carried.x, carried.y)} nameOf={panes.nameOf} />, panes.box,
+      )}
+      {carried && !carried.isFloat && heldChat && <HeldTab carried={carried} icon={<Icon {...placeIcon(heldChat.place)} size={16} />} inRow>{chatName(heldChat)}</HeldTab>}
       <p className="unseen" role="status">
         {moved && (moved.isClosed ? `${nameOf(moved.chat)} is closed. It is still in All chats.` : `${nameOf(moved.chat)}: ${standsNow(view, moved.chat, least, nameOf)}.`)}
       </p>
@@ -369,44 +394,6 @@ function Arrange({ chat, around, returnTo, isOwn }: { chat: number; around: Arou
       <MenuSection label="Its tab, and the next chat">{others.map(asItem)}</MenuSection>
     </Menu>
   )
-}
-
-/** Where the chat would land, in words. */
-function LandsHere({ lands, nameOf }: { lands: Lands | undefined; nameOf: (chat: number) => string }) {
-  if (!lands || lands.at === 'tabs') return null
-  const isPlace = lands.at === 'place'
-  const words = !isPlace ? 'Floats here' : lands.target.fits ? whereItStands(lands.target, nameOf) : 'No room here'
-  const { left, top, width, height } = lands.box
-  return (
-    <div className="chats-lands" data-off={(isPlace && !lands.target.fits) || undefined} style={{ left, top, width, height }}>
-      <div>
-        <strong><Title>{words}</Title></strong>
-        {isPlace && lands.target.fits && <span><Keys press={['⇧']} /> to let it float</span>}
-      </div>
-    </div>
-  )
-}
-
-/** As wide as `.chats-held` can get, in pixels. */
-const WIDEST = 420
-function Held({ carried, row }: { carried: Carried; row: Parameters<typeof chatName>[0] & Parameters<typeof placeIconOf>[0] | undefined }) {
-  if (!row) return null
-  return (
-    // Where there is no room at the right of the pointer, it goes to its left.
-    <div className="chats-held" aria-hidden="true" data-at-left={carried.x + 8 + WIDEST > window.innerWidth || undefined} style={{ left: carried.x, top: carried.y + 6 }}>
-      {placeIconOf(row)}
-      <Title lines={1}>{chatName(row)}</Title>
-      {carried.lands?.at === 'tabs' && <span>Only in the tabs</span>}
-    </div>
-  )
-}
-const placeIconOf = ({ place }: { place: Parameters<typeof placeIcon>[0] }) => <Icon {...placeIcon(place)} size={16} />
-
-function saysOf(state: ChatState, isAsking: boolean, isNew: boolean): TabSays | undefined {
-  if (isAsking) return 'asks'
-  if (typeof state === 'object') return 'waits'
-  if (state !== 'quiet') return state
-  return isNew ? 'new' : undefined
 }
 
 /** Those that ended an answer while they weren't in sight, here or in a window of their own, until

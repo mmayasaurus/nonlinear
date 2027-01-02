@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, priorities, PriorityMark, priorityName, StatusMark } from '../../icons/marks.tsx'
@@ -93,7 +94,7 @@ interface Asking {
 }
 
 /** The line of the page that has this event. */
-const pastLine = (event: number) => document.querySelector<HTMLElement>(`.past-line[data-key="${String(event)}"]`)
+const pastLine = (event: number) => activeScreen().querySelector<HTMLElement>(`.past-line[data-key="${String(event)}"]`)
 
 /** The comparison in Activity asks the same question as the history of one issue. */
 export function useHistoryUndo({ lines, data = 0, issueOf, togetherOf, onUndo, off }: Pick<HistoryProps, 'lines' | 'data' | 'issueOf' | 'togetherOf' | 'onUndo' | 'off'>) {
@@ -146,7 +147,7 @@ export function useHistoryUndo({ lines, data = 0, issueOf, togetherOf, onUndo, o
       isOpen={asking.isOpen}
       line={asking.line}
       goes={asking.goes}
-      returnTo={() => pastLine(asking.line.event) ?? document.querySelector<HTMLButtonElement>(`[data-history-texts="${String(asking.line.event)}"]`)}
+      returnTo={() => pastLine(asking.line.event) ?? activeScreen().querySelector<HTMLButtonElement>(`[data-history-texts="${String(asking.line.event)}"]`)}
       issues={issues}
       isWhole={asking.isWhole}
       isOfOne={togetherOf === undefined && issueOf === undefined}
@@ -282,7 +283,7 @@ function More({ last, onMore, isLoading }: { last: number | undefined; onMore: (
   // The last line that was there when it was pressed.
   const before = useRef(last)
   const box = useGoesAway<HTMLDivElement>(() => {
-    const all = [...document.querySelectorAll<HTMLElement>('.past-line')]
+    const all = [...activeScreen().querySelectorAll<HTMLElement>('.past-line')]
     const from = all.findIndex((one) => one.dataset['key'] === String(before.current))
     return all[from + 1] ?? all.at(-1)
   })

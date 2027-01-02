@@ -15,15 +15,16 @@ interface ScreenProps {
   sub?: ReactNode
   /** At the right: the buttons for the whole screen. */
   right?: ReactNode
+  menu?: ReactNode
   children: ReactNode
 }
 
 /** A screen with its head. It fills whatever is around it. */
-export function Screen({ title, sub, right, children }: ScreenProps) {
+export function Screen({ title, sub, right, menu, children }: ScreenProps) {
   return (
     <div className="screen">
       <div className="screen-inside">
-        <PageHead title={title}>
+        <PageHead title={title} menu={menu}>
           {sub && <p className="screen-sub">{sub}</p>}
           {right}
         </PageHead>

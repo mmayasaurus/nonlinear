@@ -1,4 +1,5 @@
 import { useAskOpinions } from '../opinions/asking.ts'
+import { usePaneActive } from '../../parts/panes/active.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import { isKeyFor } from '../../keys.ts'
@@ -271,7 +272,9 @@ export function Article(props: ArticleProps) {
   // A read-only selection needn't have keyboard focus. Only take N if
   // both ends are in this text and nobody is typing elsewhere.
   const readOnly = !isAsText && (!writes || isMarked || isReviewed)
+  const active = usePaneActive()
   const readNote = useEffectEvent((event: KeyboardEvent) => {
+    if (!active) return
     if (event.defaultPrevented || isComposing(event) || !isKeyFor('read-note', event)) return
     if (document.querySelector('.veil:not([data-exiting]), .pop:not([data-exiting]), .picture-editor, [role=dialog]:not(.note-thread), [role=alertdialog]')) return
     if ([event.target, document.activeElement].some((target) => target instanceof Element && target.closest(WRITING))) return
@@ -624,8 +627,6 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
   return (
     <span ref={around} className="docs-page-more">
       <Menu label={`More about this ${what}`} width={220} button={<IconButton data-action-button ref={button} onFocus={onFocus} icon="more" label={`More about this ${what}`} iconSize={18} />}>
-        {!note && <Destinations href={pageHref(page)} />}
-        {!note && <MenuRule />}
         <MenuItem
           icon={isAsText ? 'file' : 'text'}
           onAction={() => {
@@ -674,6 +675,8 @@ function More({ page, inside, places, onDuplicate, onInside, onPrivateInside, on
         >
           {`Move to ${trash}…`}
         </MenuItem>
+        {!note && <MenuRule />}
+        {!note && <Destinations href={pageHref(page)} />}
       </Menu>
       <Ask
         title={`Move this ${what} to ${trash}?`}

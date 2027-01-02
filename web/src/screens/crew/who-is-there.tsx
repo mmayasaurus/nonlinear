@@ -1,3 +1,5 @@
+import { MenuItem } from '../../parts/actions/offer.tsx'
+import { usePaneSize } from '../../parts/panes/active.ts'
 import { useRef, type ReactNode, type RefObject } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import type { IconName } from '../../icons/icons.ts'
@@ -76,13 +78,21 @@ export function WhoIsThere(props: PageProps) {
   const paid = accounts.filter(({ signed_in, own_key }) => signed_in === 'paid_key' && !own_key).map(({ label }) => label)
   const isPaid = ({ account }: CrewView) => account !== null && paid.includes(account)
   const crew = members.map(runningAs)
+  const pane = usePaneSize()
+  const compact = pane && pane.width < 560
   return (
     <CrewScreen
       page="crew"
       title="Crew"
+      menu={compact && !stopped && props.onPause && (
+        <>
+          <MenuItem off={off} onAction={() => { props.onPause?.() }}>Pause new work…</MenuItem>
+          {props.onStop && <MenuItem off={off} onAction={props.onStop}>Stop everything</MenuItem>}
+        </>
+      )}
       action={
         <>
-          {!stopped && props.onPause && (
+          {!compact && !stopped && props.onPause && (
             <Goes to={list} className="account-does">
               <Button icon="pause" off={off} onPress={() => { props.onPause?.() }}>Pause new work…</Button>
               {props.onStop && <Button icon={<StopMark />} off={off} onPress={props.onStop}>Stop everything…</Button>}

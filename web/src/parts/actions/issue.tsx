@@ -14,7 +14,7 @@ import type { IssueMenuProps } from '../../screens/issue/menu.tsx'
 import { addressOf } from '../../screens/shell/screen.ts'
 import { Keys } from '../keys.tsx'
 import { MenuItem, MenuRule, MenuSection, SubMenu } from '../menu.tsx'
-import { Destinations } from './actions.tsx'
+import { WithDestinations } from './actions.tsx'
 
 export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, off, onSaveTemplate, onMoveTeam, onCopyMarkdown, onCopyBrief, onCopyBranch, asksTrash, onTrash, row, save }: IssueMenuProps & { save: () => void }) {
   const ask = useAskOpinions()
@@ -37,9 +37,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     {onCopyBrief && <MenuItem icon="docs" onAction={onCopyBrief}>Copy brief</MenuItem>}
     {onCopyBranch && <MenuItem icon="pr" onAction={onCopyBranch}>Copy branch name</MenuItem>}
   </>
-  return <>
-    {!several && <Destinations href={row?.href ?? addressOf('/issue/:issue', { issue: id })} />}
-    {!several && <MenuRule />}
+  return <WithDestinations page={!row} href={several ? undefined : row?.href ?? addressOf('/issue/:issue', { issue: id })}>
     {row && <MenuSection title={several ? `${String(ids.length)} selected` : id}>
       {changes(true)}
       <SubMenu icon="write" label="Change">
@@ -75,7 +73,7 @@ export function IssueLines({ id, history, isFlagged, onFlag, onSnooze, onWake, o
     {onTrash && <MenuItem icon="trash" off={off} onAction={onTrash}>
       {several || asksTrash ? 'Move to Trash…' : 'Move to Trash'}
     </MenuItem>}
-  </>
+  </WithDestinations>
 }
 
 /** Start a draft. Claims, work already done and attachments stay with the original. */

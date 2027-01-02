@@ -186,7 +186,7 @@ export function LiveCommandMenu({ isOpen, onClose, press, reach, offered, lately
   const baseIts = rows.length === 0 ? [] : [
     about && 'selected' in about
       ? onSeveral(rows, withSeveral, off, { canMove: basics.teams.length > 1 })
-      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, hasEstimate: scaleOf(basics, rows[0]?.team) !== undefined, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
+      : onIssue(rows[0] as IssueRow, crew, withOne(rows[0] as IssueRow), off, { tabs, inList: about?.inList === true, href: about?.href, pin: rows[0] && pin?.(addressOf('/issue/:issue', { issue: rows[0].id })), hasHistory: isBuilt('/issue/:issue/history'), canMove: basics.teams.length > 1, hasEstimate: scaleOf(basics, rows[0]?.team) !== undefined, canLook: about !== undefined && 'issue' in about && about.inList === true && lookNow() !== undefined }),
   ]
   const quoteCommand: Command | undefined =
     quote && offToWrite(off) === undefined

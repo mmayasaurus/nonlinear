@@ -69,7 +69,7 @@ export function WorktreesPage({ answer, problem, check, children }: {
     <CrewScreen
       page="worktrees"
       isLoading={!answer && !problem}
-      action={<Button again onPress={check}>Check again</Button>}
+      action={<Button compactIcon="redo" again onPress={check}>Check again</Button>}
     >
       <Scroller className="worktrees" label="Worktrees" place="worktrees">
         {problem ? <Empty icon="folder" title="Couldn’t check worktrees">{problem}</Empty>

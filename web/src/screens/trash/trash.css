@@ -200,4 +200,15 @@
       margin-top: 11px;
     }
   }
+
+  @container screen (width < 600px) {
+    .thrown-head p {
+      order: 1;
+      flex-basis: 100%;
+    }
+    .thrown-line {
+      padding-inline: 10px;
+      gap: 6px;
+    }
+  }
 }

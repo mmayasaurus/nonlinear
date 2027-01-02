@@ -634,7 +634,9 @@ test.describe('the wheel, and an agent in the same list', () => {
         one.addEventListener('click', () => { pressed.push(one.textContent) })
         list.insertBefore(one, before)
       }
-      if (!keeps) list.style.setProperty('overflow-anchor', 'none')
+      // As every list of the app stands in a pane. Outside of one WebKit keeps no line in its place.
+      if (keeps) list.style.setProperty('container', 'pane / size')
+      else list.style.setProperty('overflow-anchor', 'none')
       for (let i = 1; i <= 50; i++) add(`line ${String(i)}`)
       Object.assign(window, { lines: { pressed, add: (name: string) => { add(name, list.firstElementChild) } } })
     }, { inside, keeps })

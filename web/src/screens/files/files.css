@@ -89,7 +89,7 @@
     }
 
     .files-going & {
-      @media (width < 1100px) {
+      @container pane (width < 1100px) {
         width: 90px;
       }
     }
@@ -687,6 +687,20 @@
     .file-beside {
       flex-basis: 212px;
       padding: 16px 6px;
+    }
+  }
+
+  @container file-page (width < 620px) {
+    .file-both {
+      flex-direction: column;
+    }
+    .file-shown {
+      min-height: 0;
+    }
+    .file-beside {
+      flex: 0 0 35%;
+      border-left: 0;
+      border-top: 1px solid var(--line);
     }
   }
 }

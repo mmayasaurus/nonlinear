@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { useRef, useState } from 'react'
 import type { Drafting } from '../../parts/drafts.ts'
 import { useThrowAway } from '../../parts/thrown-away.ts'
@@ -89,7 +90,7 @@ export function TableFile({ name, open: { table, changes, onChanges, onSave, isS
         onSave(cells, sent)
       }}
       // It gives the focus to the cell that had it last.
-      toField={() => document.querySelector<HTMLElement>('.folder-open .grid')}
+      toField={() => activeScreen().querySelector<HTMLElement>('.folder-open .grid')}
       off={off}
       foot="Unedited rows stay exactly as they were, character for character."
       footRight="Cells contain text only. They never calculate values."

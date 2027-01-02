@@ -6,12 +6,13 @@ import type { Anchor, ReturnTo } from '../../parts/hanging.ts'
 import { useSendingTold } from '../panes/sending.tsx'
 import { NameAsk } from '../templates/templates.tsx'
 import { IconButton } from '../../parts/button.tsx'
-import { Menu } from '../../parts/menu.tsx'
+import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { AllOff } from '../../parts/off.tsx'
 import type { IssuePageProps } from './props.ts'
 
 export type IssueMenuProps = Pick<IssuePageProps, 'off' | 'onSaveTemplate' | 'onMoveTeam'> & {
   id: string
+  projectLink?: { href: string; name: string } | undefined
   onCopyBrief?: IssuePageProps['onCopyBrief']
   onCopyMarkdown?: (() => void) | undefined
   onCopyBranch?: (() => void) | undefined
@@ -54,6 +55,7 @@ export function IssueMenu(props: IssueMenuProps) {
   return (
     <AllOff value={undefined}>
       <Menu label={several ? `${String(ids.length)} issues selected` : id} width={262} {...trigger}>
+        {props.projectLink && <MenuItem href={props.projectLink.href}>{props.projectLink.name}</MenuItem>}
         <IssueLines {...props} save={() => { setOpen(true) }} />
       </Menu>
       {onSaveTemplate && <NameAsk anchor={more} returnTo={() => more.current} title="Save as a template" act="Save template"

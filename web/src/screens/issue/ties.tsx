@@ -1,3 +1,4 @@
+import { activeScreen } from '../../parts/panes/active.ts'
 import { use, useRef, useState } from 'react'
 import { FromOutside, StatusMark } from '../../icons/marks.tsx'
 import { whileAway } from '../../parts/away.ts'
@@ -79,7 +80,7 @@ function Parent({ parent, statuses, to, writing, onUntie }: Pick<TiesProps, 'sta
   /** Whether it was taken away from here. Then the keys go on at once. */
   const { did, isMine } = useOwnDoing(writing)
   // It goes with its menu. The title below it is the nearest thing that stays.
-  const title = () => document.querySelector<HTMLElement>('.issue-title-words, .issue-title input')
+  const title = () => activeScreen().querySelector<HTMLElement>('.issue-title-words, .issue-title input')
   const box = useGoesAway<HTMLDivElement>(title, () => isMine(keyOf(parent)))
   return (
     <div ref={box} className="issue-parent">
