@@ -15,7 +15,7 @@ import { Goes } from './keeps-focus.tsx'
 import type { ChatProps } from './props.ts'
 import { DayLine, questionText, Transcript } from './transcript.tsx'
 import { ChatPermission } from '../preferences/permissions.tsx'
-import { isBusy } from './words.ts'
+import { isBusy, isGoneFrom } from './words.ts'
 import './conversation.css'
 
 // Put-away chats keep their layout so that they can come back where they were.
@@ -34,12 +34,6 @@ function placeOf(message: HTMLElement, words: string): DOMRect | undefined {
     if (place.height > 0) return place
   }
   return undefined
-}
-
-/** Whether a message isn't in this chat, once everything that could hold it is loaded. */
-export function isGoneFrom({ said, more }: Pick<ChatProps['page'], 'said' | 'more'>, id: number) {
-  const first = said[0]?.id
-  return !said.some((one) => one.id === id) && !(more && (first === undefined || first > id))
 }
 
 /** Shared by the page, a separate window and the project panel. */

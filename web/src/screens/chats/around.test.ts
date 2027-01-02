@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest'
 import type { ChatPage } from '../../wire/ChatPage.ts'
 import type { TurnFile } from '../../wire/TurnFile.ts'
 import { changedFiles, holds, moved, readAround, suggestWords } from './around.ts'
-import { isGoneFrom } from './conversation.tsx'
+import { isGoneFrom } from './words.ts'
 import { suggestionsFor } from './suggestions.ts'
 
 const page = (more: Partial<ChatPage>): ChatPage => ({

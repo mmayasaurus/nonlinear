@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefO
 import { Tooltip, TooltipTrigger } from 'react-aria-components/Tooltip'
 import { Dialog } from '../../parts/dialog.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
-import { isGoneFrom } from './conversation.tsx'
 import { Goes } from './keeps-focus.tsx'
 import { When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
@@ -14,7 +13,7 @@ import type { ChatHandoff } from '../../wire/ChatHandoff.ts'
 import type { HandoffLine } from '../../wire/HandoffLine.ts'
 import { About } from '../said/about.tsx'
 import type { ChatProps } from './props.ts'
-import { isBusy } from './words.ts'
+import { isBusy, isGoneFrom } from './words.ts'
 import './handoff.css'
 
 export function StaysHere() {

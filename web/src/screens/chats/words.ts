@@ -386,3 +386,9 @@ export function madeFrom({ chat }: ChatPage, one: ChatSaid, href: string): { tit
 export function workMode(mode: string) {
   return mode.endsWith('.') ? mode : `${mode}…`
 }
+
+/** Whether a message isn't in this chat, once everything that could hold it is loaded. */
+export function isGoneFrom({ said, more }: Pick<ChatPage, 'said' | 'more'>, id: number) {
+  const first = said[0]?.id
+  return !said.some((one) => one.id === id) && !(more && (first === undefined || first > id))
+}
