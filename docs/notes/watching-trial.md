@@ -17,7 +17,7 @@
 
 ## Why not the others
 
-- **Tauri's `add_child`. Seen:** its entrance and four names of it are in every page. `webkit.messageHandlers.ipc.postMessage(undefined)`, which any website can say, ends the whole app. That is a mistake in `objc2-web-kit` (`WKScriptMessage.rs`, line 25), not in the trial.
+- **Tauri's `add_child`. Seen:** its entrance and four names of it are in every page. A message that any website can send ends the whole app. That is a mistake in a library underneath, not in the trial. Its makers should hear of it before it stands here in full.
 - **wry's `build_as_child`. Seen:** no entrance, but full screen is on, also in frames. **Read:** it opens the Mac's own window for a file field, answers no dialog, and knows no password for a proxy. We would replace all of its answers and keep only the frame.
 - **Chrome beside the app** isn't needed, because presses work.
 
