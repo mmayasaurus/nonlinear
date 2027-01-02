@@ -8,7 +8,7 @@ use nonlinear_wire::NextFor;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::json;
 
-use crate::claims::{NEEDS_CHECK, holder, start, status_kind};
+use crate::claims::{NEEDS_CHECK, can_be_given, holder, start, status_kind};
 use crate::issues::{Found, issue_name, touch};
 use crate::proof::may_take_check;
 use crate::undo::Event;
@@ -122,7 +122,7 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         .ok_or_else(|| CoreError::Invalid("Open the issue and try again.".into()))?;
     let name = issue_name(tx.conn, issue)?;
     // Nothing of an issue changes while it or its team is in Trash.
-    crate::issues::find_issue(tx.conn, &name)?;
+    let found = crate::issues::find_issue(tx.conn, &name)?;
     let now = of(tx.conn, issue)?.map(|(crew, _)| crew);
     if now != event.after["crew"].as_i64() || holder(tx.conn, issue)?.is_some() {
         return Err(CoreError::Invalid(format!(
@@ -132,6 +132,8 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
     let before = event.before["crew"].as_i64();
     if let Some(crew) = before {
         crate::people::person(tx.conn, &json!(crew))?.can_be_chosen()?;
+        // It may be closed by now, or in another team.
+        can_be_given(tx, crew, &found)?;
     }
     keep(tx, issue, before)?;
     Ok(match of(tx.conn, issue)? {

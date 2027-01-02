@@ -190,9 +190,12 @@ function counted(issue: InTriage, alike: readonly IssueRow[], crew: readonly { n
 }
 
 export function TriageSettings({ team, counts }: { team: TeamView; counts: Answered<InSettings> }) {
-  const all = useBasics().crew
+  const { crew: all, retired } = useBasics()
   const crew = crewOf(all, team.prefix)
-  const save = useSaveRule()
+  const saveRule = useSaveRule()
+  // The reviewers and the required fields are parts of one rule. A choice here goes on from the
+  // one before it, also while that is still on its way.
+  const last = useRef<TriageRule>(undefined)
   const edit = useNotedEdit()
   const off = useNotNow()
   const rule = counts.answer?.triage
@@ -205,20 +208,29 @@ export function TriageSettings({ team, counts }: { team: TeamView; counts: Answe
     </Section>
   }
   const numbers = [...(rule.sorted_by === null ? [] : [rule.sorted_by]), ...(rule.also ?? [])]
-  const sorting = numbers.map((id) => ({ id, name: all.find((one) => one.id === id)?.name ?? `Retired agent ${String(id)}` }))
+  const sorting = numbers.map((id) => ({ id, name: [...all, ...retired].find((one) => one.id === id)?.name ?? `Retired agent ${String(id)}` }))
   const unavailable = sorting.filter(({ id }) => !crew.some((one) => one.id === id)).map(({ name }) => name)
   const value: TeamTriage = { on: !status.hidden, agents_wait: rule.agents_wait, sorters: sorting.map(({ name }) => name) }
-  const asRule = (choice: TeamTriage): TriageRule => {
+  const save = (change: (from: TriageRule) => TriageRule) => {
+    const from = last.current ?? rule
+    const to = change(from)
+    last.current = to
+    const answer = saveRule(team.prefix, from, to)
+    const isOver = () => { if (last.current === to) last.current = undefined }
+    answer.then(isOver, isOver)
+    return answer
+  }
+  const asRule = (choice: TeamTriage, { needs }: TriageRule): TriageRule => {
     const [first, ...also] = choice.sorters.flatMap((name) => [...sorting, ...crew].find((one) => one.name === name)?.id ?? [])
-    return { needs: rule.needs, agents_wait: choice.agents_wait, sorted_by: first ?? null, ...(also.length > 0 && { also }) }
+    return { needs, agents_wait: choice.agents_wait, sorted_by: first ?? null, ...(also.length > 0 && { also }) }
   }
   return <TriageLine {...{ value, crew, off, unavailable }} onChange={(to, from) => {
     if (to.on !== from.on) {
       const changed = to.on ? [status] : statuses.filter((one) => !one.hidden)
       return edit(changed.map(({ id }) => ({ what: { status: id }, changes: [{ field: 'hidden', from: !from.on, to: !to.on }] })))
     }
-    return save(team.prefix, asRule(from), asRule(to))
+    return save((before) => asRule(to, before))
   }}>
-    <RequiredFields value={rule} off={off} onChange={(to, from) => save(team.prefix, from, to)} />
+    <RequiredFields value={rule} off={off} onChange={({ needs }) => save((before) => ({ ...before, needs }))} />
   </TriageLine>
 }

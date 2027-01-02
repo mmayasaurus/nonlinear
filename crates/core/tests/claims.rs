@@ -2865,7 +2865,26 @@ fn an_issue_waits_for_the_agent_that_isnt_there_and_nobody_else_gets_it() {
         b.store
             .end_claim(&owner_ctx(), &id, to, b.shown(&id).as_ref())
     };
-    give(Some(a.id)).unwrap();
+    let asked = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    b.store.end_claim(&asked, &id, Some(a.id), None).unwrap();
+    // This goes back, and ⌘Z hears by which event. Of a claim that began it hears nothing.
+    let reserved = b.store.history(Some(&id), None, 1).unwrap()[0].event;
+    let event = |ctx: &Ctx| b.store.owner_event(ctx.request_id.unwrap()).unwrap();
+    assert_eq!(event(&asked), Some(reserved));
+    let begins = Ctx {
+        request_id: Some(Uuid::new_v4()),
+        ..owner_ctx()
+    };
+    let other = b.issue("For whoever is here");
+    b.store
+        .end_claim(&begins, &other, Some(z.id), None)
+        .unwrap();
+    assert_eq!(event(&begins), None);
+    b.store.unclaim(&z.ctx(), &other, None).unwrap();
+    b.store.set_status(&owner_ctx(), &other, "done").unwrap();
     let kept = view(&b, &id).next_for.unwrap();
     assert_eq!((kept.crew.as_str(), kept.since), ("agent-a", b.store.now()));
     let offered = |to: &Agent| -> Vec<String> {
@@ -2880,6 +2899,10 @@ fn an_issue_waits_for_the_agent_that_isnt_there_and_nobody_else_gets_it() {
     give(None).unwrap();
     let freed = b.store.history(Some(&id), None, 1).unwrap()[0].event;
     assert_eq!(offered(&z).len(), 2);
+    // Not while it is closed: nobody could take it.
+    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+    invalid(b.store.undo(&owner_ctx(), freed, None));
+    b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
     b.store.undo(&owner_ctx(), freed, None).unwrap();
     assert_eq!(offered(&z).len(), 1);
 

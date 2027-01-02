@@ -6852,6 +6852,7 @@ const mergeRules = { who: 'owner', how: 'merge', no_checks: false, wait_hours: 2
 const repoSettings = { public_title: false, trust_push: false, remove_branch: false, quiet_hours: null, disposable: [], lock_files: [] }
 const withExpectations: [string, Op][] = [
   ['merge_rules', { owner: { merge_rules: { team: 'TST', from: mergeRules, rules: { ...mergeRules, wait_hours: 12 } } } }],
+  ['triage_rule', { owner: { triage_rule: { team: 'TST', from: { needs: [], agents_wait: false, sorted_by: null }, to: { needs: [], agents_wait: false, sorted_by: 1 } } } }],
   ['work_repo', { owner: { work_repo: { repo: 'a/b', was: { ...repoSettings, name: 'a/b', folders: [], trusted: [], suggestions: [] }, ...repoSettings, quiet_hours: 12 } } }],
   ['work_folder', { owner: { work_folder: { repo: 'a/b', folder: '/test', add: true } } }],
   ['may_merge', { owner: { may_merge: { target: 'test', pull: 1, commit: 'a'.repeat(40), default_branch: 'main', yes: true } } }],

@@ -403,13 +403,7 @@ impl Store {
             if let Some(claim) = &claim {
                 was_shown(tx.conn, claim, had)?;
             }
-            let needs_check = status_kind(tx.conn, issue.id)? == NEEDS_CHECK;
-            let name = may_be_given(tx, crew, &issue)?;
-            if needs_check {
-                crate::proof::may_be_given_check(tx.conn, tx.now, crew, &name, &issue)?;
-            } else {
-                can_be_worked_on(tx, &issue)?;
-            }
+            let needs_check = can_be_given(tx, crew, &issue)?;
             let Some(session) = on_shift(tx, crew)? else {
                 if let Some(claim) = claim {
                     end(tx, &claim, Ending::Owner, None)?;
@@ -2395,7 +2389,20 @@ fn can_be_worked_on(tx: &Tx, issue: &Found) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The name of a crew member that can have this issue, on shift or not.
+/// Refuses to give a crew member this issue if it can't have it as it is now, on shift or not.
+/// Says whether it would be for a check.
+pub(crate) fn can_be_given(tx: &Tx, crew: i64, issue: &Found) -> Result<bool, CoreError> {
+    let needs_check = status_kind(tx.conn, issue.id)? == NEEDS_CHECK;
+    let name = may_be_given(tx, crew, issue)?;
+    if needs_check {
+        crate::proof::may_be_given_check(tx.conn, tx.now, crew, &name, issue)?;
+    } else {
+        can_be_worked_on(tx, issue)?;
+    }
+    Ok(needs_check)
+}
+
+/// The name of a crew member that works in the team of this issue.
 fn may_be_given(tx: &Tx, crew: i64, issue: &Found) -> Result<String, CoreError> {
     let name: String = tx
         .conn

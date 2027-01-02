@@ -448,6 +448,9 @@ const SINCE: &str = "
     SELECT DISTINCT kind, issue_id,
         CASE kind
             WHEN 'crew.rename' THEN after ->> 'crew'
+            WHEN 'crew.teams' THEN after ->> 'crew'
+            WHEN 'crew.retire' THEN after ->> 'crew'
+            WHEN 'crew.bring_back' THEN after ->> 'crew'
             WHEN 'board.renumber' THEN after ->> 'status'
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'

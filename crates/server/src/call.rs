@@ -605,6 +605,7 @@ impl Arrived {
                         | OwnerOp::DuplicatePage { .. }
                         | OwnerOp::SettleNote { .. }
                         | OwnerOp::SkipAutomation { .. }
+                        | OwnerOp::EndClaim { .. }
                 ))
         )
         .then_some(self.request_id)

@@ -458,7 +458,8 @@ export function Calendar(props: CalendarProps) {
 
   const [open, setOpen] = useState<{ what: Changing; on: string | null } | null>(null)
   const single = open?.on == null ? undefined : shown.find(({ id }) => id === open.on)
-  if (open && open.on !== null && !single) setOpen(null)
+  // Its row is gone, or all that were chosen. The menu doesn't come back with them.
+  if (open && (open.on === null ? picked.length === 0 : !single)) setOpen(null)
   const leaving = leavingHere(props, own.noteTrashed)
   const menu = useRowMenu({ ...props, ...leaving, shown, picked, line, returnTo, isDragging })
   const looks = {

@@ -378,6 +378,8 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const hadBy = (whose: string | null) => (whose === null ? null : had?.crew === whose ? had : { crew: whose, since: 0 })
   const endClaim = (whose: string | null, to: string | null) => {
     const next = everybody.find(({ name }) => name === to)?.id ?? null
+    // Without a number the claim would end, and nobody would get the issue.
+    if (to !== null && next === null) return
     send('claim', null, { owner: { end_claim: { id, move_to: next, had: hadBy(whose) } } })
   }
   const check = (pass: boolean, text: string, then: () => void) => {

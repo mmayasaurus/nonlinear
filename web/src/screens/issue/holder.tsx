@@ -48,6 +48,13 @@ export function crewNowOf(crew: readonly CrewView[], members: readonly CrewMembe
     })
 }
 
+/** Retired, renamed or in other teams since the question was asked. */
+const isGone = (to: string | null, crew: readonly CrewNow[]) => to !== null && !crew.some(({ name }) => name === to)
+
+/** Neither whoever has the issue, nor whoever it waits for already. That one can get it once it is on shift. */
+const canGet = (claim: IssueRow['claim'], next: IssueRow['next_for']) => ({ name, onShift }: CrewNow) =>
+  name !== claim?.crew && (onShift || name !== next?.crew)
+
 export type GiveTo = (issue: string, to: string, from: { crew: string; since: number } | null) => unknown
 
 export function GiveIssue({ row, crew, statuses, onGive, off, label, proposed }: {
@@ -64,14 +71,14 @@ export function GiveIssue({ row, crew, statuses, onGive, off, label, proposed }:
   const [closed, setClosed] = useState(0)
   const [isPending, setPending] = useState(false)
   const anchor = useRef<HTMLSpanElement>(null)
-  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since)) {
+  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since || isGone(asks.to, crew))) {
     setAsks(null)
     setClosed(closed + 1)
   }
   useLayoutEffect(() => {
     if (closed > 0) restKeys()
   }, [closed])
-  const others = crew.filter(({ name }) => name !== claim?.crew)
+  const others = crew.filter(canGet(claim, row.next_for))
   if (others.length === 0) return label ? <Button off="No other agent can work on this team.">{label}</Button> : null
   const returnTo = () => label ? anchor.current?.querySelector('button') ?? null
     : anchor.current?.closest('.opened-acts')?.querySelector<HTMLElement>('a') ?? null
@@ -170,7 +177,7 @@ export function finishedBy({ comments }: IssueView) {
 
 /** Who has it, and what you can do about that. */
 export function Holder({ issue, people, statuses, writing, findsAgain, onEndClaim, onLetAnybody, onGive, start }: HolderProps) {
-  const { claim, id, status_kind: kind } = issue
+  const { claim, next_for: next, id, status_kind: kind } = issue
   /** The question that is open: about whose claim, and who is to get the issue instead. */
   const [asks, setAsks] = useState<{ crew: string; since: number; to: string | null } | null>(null)
   const [closed, setClosed] = useState(0)
@@ -182,7 +189,8 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   }
   // It was asked about one claim. If somebody else has the issue by now, or nobody, the
   // question goes, and it never comes again by itself: a press would end another one's claim.
-  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since)) {
+  // So it does if whoever was to get the issue isn't there any more: nobody would have it then.
+  if (asks && (asks.crew !== claim?.crew || asks.since !== claim.since || isGone(asks.to, people.crew))) {
     setAsks(null)
     setClosed(closed + 1)
   }
@@ -195,7 +203,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   const holder = useRef<HTMLElement>(null)
   /** Whether it was ended or given from here. Then nobody is surprised that the buttons change. */
   const { did, isMine } = useOwnDoing(writing)
-  const which = claim ? `${claim.crew} ${String(claim.since)}` : ''
+  const which = claim ? `${claim.crew} ${String(claim.since)}` : next ? `next ${next.crew} ${String(next.since)}` : ''
   /** The end of the claim is on its way, or whoever gets the issue. Until the server has
       answered, there is no second one. */
   const isGoing = isOnItsWay(writing, 'claim')
@@ -203,7 +211,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
     setAsks(null)
   }
   const isOver = ['done', 'canceled', 'duplicate'].includes(kind)
-  const others = people.crew.filter(({ name }) => name !== claim?.crew)
+  const others = people.crew.filter(canGet(claim, next))
   /** Only the review is left, and an agent may do it. */
   const isReview = kind === 'needs_check' && !issue.owner_accepts
   const give = !isOver && (kind !== 'needs_check' || isReview) && others.length > 0 && (
@@ -297,23 +305,50 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
     )
   }
 
-  const { next_for: next } = issue
+  /** What it starts with, before it is assigned: on an issue that is reserved too. */
+  const before = preview && (
+    <Dialog
+      isOpen title={`Assign ${id} to ${preview.to}?`} onClose={() => { setPreview(undefined) }} returnTo={() => holder.current}
+      actions={<>
+        <Button onPress={() => { setPreview(undefined) }}>Cancel</Button>
+        <Button look="primary" isPending={isGoing} onPress={() => {
+          setPreview(undefined)
+          did('claim', which)
+          onGive(preview.to, null)
+        }}>{`Assign to ${preview.to}`}</Button>
+      </>}
+    >
+      <div className="git-start">
+        <p>Only {preview.to} can work on this claim. When the agent runs <code>non start {id}</code>, it can use this branch and worktree.</p>
+        <strong>Branch</strong>
+        <FolderPath>{preview.place.branch}</FolderPath>
+        <strong>Worktree</strong>
+        <FolderPath>{preview.place.folder}</FolderPath>
+        {!preview.place.private && <p>This repository is public. Anyone can read the branch name when it’s pushed to GitHub.</p>}
+      </div>
+    </Dialog>
+  )
   // In Triage, and where only you can review it, no agent gets it.
   if (next && kind !== 'triage' && (kind !== 'needs_check' || isReview)) {
-    return alone(
-      <Face of={next.crew} people={people} size={44} />,
-      `Reserved for ${next.crew}`,
-      <>Waiting since <When at={next.since} form="near" /></>,
-      `${next.crew} gets this issue when it signs on, or sees it first when it asks for work. No other agent can claim it.`,
+    return (
       <>
-        {onLetAnybody && (
-          <Button size="snug" isPending={isGoing} onPress={() => {
-            did('claim', which)
-            onLetAnybody()
-          }}>Allow any agent to claim</Button>
+        {card(
+          <Face of={next.crew} people={people} size={44} />,
+          `Reserved for ${next.crew}`,
+          <>Waiting since <When at={next.since} form="near" /></>,
+          `${next.crew} gets this issue when it signs on, or sees it first when it asks for work. No other agent can claim it.`,
+          <>
+            {onLetAnybody && (
+              <Button size="snug" isPending={isGoing} onPress={() => {
+                did('claim', which)
+                onLetAnybody()
+              }}>Allow any agent to claim</Button>
+            )}
+            {give}
+          </>,
         )}
-        {give}
-      </>,
+        {before}
+      </>
     )
   }
   const last = finishedBy(issue)
@@ -343,28 +378,7 @@ export function Holder({ issue, people, statuses, writing, findsAgain, onEndClai
   return (
     <>
       {card(empty, 'Unclaimed', 'An agent can claim it', findsAgain ?? 'Agents see this issue when they ask for work. Only one can claim it.', give || undefined, why)}
-      {preview && (
-        <Dialog
-          isOpen title={`Assign ${id} to ${preview.to}?`} onClose={() => { setPreview(undefined) }} returnTo={() => holder.current}
-          actions={<>
-            <Button onPress={() => { setPreview(undefined) }}>Cancel</Button>
-            <Button look="primary" isPending={isGoing} onPress={() => {
-              setPreview(undefined)
-              did('claim', which)
-              onGive(preview.to, null)
-            }}>{`Assign to ${preview.to}`}</Button>
-          </>}
-        >
-          <div className="git-start">
-            <p>Only {preview.to} can work on this claim. When the agent runs <code>non start {id}</code>, it can use this branch and worktree.</p>
-            <strong>Branch</strong>
-            <FolderPath>{preview.place.branch}</FolderPath>
-            <strong>Worktree</strong>
-            <FolderPath>{preview.place.folder}</FolderPath>
-            {!preview.place.private && <p>This repository is public. Anyone can read the branch name when it’s pushed to GitHub.</p>}
-          </div>
-        </Dialog>
-      )}
+      {before}
     </>
   )
 }

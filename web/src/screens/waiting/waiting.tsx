@@ -374,6 +374,7 @@ interface AskingProps extends Pick<WaitingProps, 'crew' | 'about' | 'off' | 'use
   hideWho?: boolean
   returnTo?: ReturnTo
   onTaken?: Ways['onTaken']
+  /** It is over already, and open for another answer. Then this is called in place of `onTaken`. */
   onChanged?: () => void
 }
 
@@ -392,7 +393,7 @@ export function ChangeAnswer({ isAgain, setAgain, ...props }: AskingProps & { is
           {isAgain ? 'Cancel' : begun ? 'Resume draft' : ask.withdrawn_by === undefined ? 'Change answer' : 'Answer anyway'}
         </Button>
       </div>
-      {isAgain && <Asking {...props} hideWho was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={close} onTaken={close} />}
+      {isAgain && <Asking {...props} hideWho was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={close} />}
     </>
   )
 }
@@ -426,8 +427,8 @@ export function Asking({ ask, was = null, hideWho = false, returnTo, onTaken, on
       onAnswer={(answer, then) =>
         sending.send({ owner: { answer: { ask: ask.id, answer } } }, () => {
           then()
-          if (was === null) onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
-          else onChanged?.()
+          if (onChanged) onChanged()
+          else onTaken?.(`ask-${String(ask.id)}`, ANSWERED)
         })
       }
     />
@@ -763,7 +764,7 @@ function Over(props: WaitingProps & { ask: AskView } & Ways) {
         </div>
       )}
       {/* Giving the same answer succeeds without changing the timestamp or remounting the question. */}
-      {isAgain && <Asking {...props} was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={() => {
+      {isAgain && <Asking {...props} returnTo={props.ownLine} was={ask.withdrawn_by === undefined ? ask.answer : null} onChanged={() => {
         setAgain((current) => current === askKey(ask) ? null : current)
       }} />}
     </Opened>

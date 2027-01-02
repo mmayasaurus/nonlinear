@@ -432,6 +432,24 @@ fn changes_name_each_issue_once() {
         seed(&b, "status.rename", &trash);
     });
     assert_eq!(gone.0, [two]);
+
+    // What is reserved for an agent is so only in the teams where it works, and while it is here.
+    let (c, later) = (b.agent("agent-c", "one"), b.issue("For later"));
+    b.store.sign_off(&c.ctx()).unwrap();
+    let reserve = b.store.end_claim(&owner_ctx(), &later, Some(c.id), None);
+    reserve.unwrap();
+    let teams = Edit {
+        what: What::Crew(c.id),
+        changes: vec![Change {
+            field: Field::Teams,
+            from: json!([]),
+            to: json!(["TST"]),
+        }],
+    };
+    let moved = after(&b, || drop(b.store.edit(&owner_ctx(), &[teams]).unwrap()));
+    assert_eq!(moved, (vec![later.clone()], vec![Part::Crew]));
+    let retired = after(&b, || trash(&b, TrashKind::Crew, c.id));
+    assert!(retired.0.contains(&later));
 }
 
 #[test]

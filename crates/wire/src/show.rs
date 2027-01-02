@@ -972,6 +972,12 @@ impl Show {
             "proof" => "Proof",
             _ => "Comment",
         };
+        // `non comment --edit` and `non react --comment` ask for the number.
+        let what = match (self.pasted, what) {
+            (true, _) => what.to_owned(),
+            (false, "Comment") => format!("Comment {}", comment.id),
+            (false, _) => format!("{what} (comment {})", comment.id),
+        };
         let mut label = match &comment.check_mark {
             Some(mark) => format!("{what} {by}, {mark}"),
             None => format!("{what} {by}"),

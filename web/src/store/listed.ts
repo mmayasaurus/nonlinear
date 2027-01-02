@@ -59,7 +59,7 @@ export interface Held {
   call: Call
   name: string
   /** Does it and says so. */
-  answer: (ok?: JsonValue) => void
+  answer: (ok?: JsonValue, undoEvent?: number) => void
   refuse: (status: number, message: string, detail?: JsonValue) => void
   /** Does it, if `done`, and the answer gets lost. */
   lose: (how?: { done: boolean }) => void
@@ -207,10 +207,10 @@ export class Listed implements Carrier {
         return
       }
       const name = callName(call.op)
-      const answer = (ok?: JsonValue) => {
+      const answer = (ok?: JsonValue, undoEvent?: number) => {
         try {
           const done = ok === undefined ? this.#do(call) : this.#remember(call, ok)
-          resolve({ ok: done, notice: null, life: this.life, newest: this.#eventAt() })
+          resolve({ ok: done, notice: null, life: this.life, newest: this.#eventAt(), ...(undoEvent !== undefined && { undo_event: undoEvent }) })
         } catch (why) {
           reject(why instanceof Error ? why : new Error('odd'))
         }
@@ -226,7 +226,7 @@ export class Listed implements Carrier {
       const held: Held = {
         call,
         name,
-        answer: (ok) => { done(() => { answer(ok) })() },
+        answer: (ok, undoEvent) => { done(() => { answer(ok, undoEvent) })() },
         refuse: (status, message, detail = null) => {
           done(() => { reject(new Refused(status, { message, detail, life: this.life })) })()
         },

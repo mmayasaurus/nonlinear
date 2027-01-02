@@ -274,7 +274,7 @@ export function choiceOf(op: Op): string | undefined {
     has no earlier version to check. Even the absence of an update draft is checked. */
 export function savedForm(op: Op): {
   part: 'projects' | 'teams' | 'rules'
-  read: 'project_plan' | 'roadmap' | 'cycles' | 'automations' | 'house_rules' | 'git_work'
+  read: 'project_plan' | 'roadmap' | 'cycles' | 'automations' | 'house_rules' | 'git_work' | 'in_settings'
   thing: string
   checks: boolean
 } | undefined {
@@ -285,6 +285,7 @@ export function savedForm(op: Op): {
   const { owner } = op
   if ('discard_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.discard_update.project)}`, checks: true }
   if ('publish_update' in owner) return { part: 'projects', read: 'project_plan', thing: `update ${String(owner.publish_update.project)}`, checks: true }
+  if ('triage_rule' in owner) return { part: 'teams', read: 'in_settings', thing: 'triage ' + owner.triage_rule.team, checks: true }
   if ('merge_rules' in owner) return { part: 'teams', read: 'git_work', thing: 'merging ' + owner.merge_rules.team, checks: true }
   if ('work_repo' in owner) return { part: 'teams', read: 'git_work', thing: 'repository ' + owner.work_repo.repo.toLowerCase(), checks: true }
   if ('cycle_dates' in owner) return { part: 'teams', read: 'cycles', thing: `cycle ${String(owner.cycle_dates.cycle)}`, checks: true }

@@ -219,7 +219,8 @@ function Lines({
     },
   })
   const single = open?.on === undefined || open.on === null ? undefined : rows.find(({ id }) => id === open.on)
-  if (open && open.on !== null && !single) setOpen(null)
+  // Its row is gone, or all that were chosen. The menu doesn't come back with them.
+  if (open && (open.on === null ? picked.length === 0 : !single)) setOpen(null)
   const { onAction, ...listWithoutAction } = list
 
   return (
@@ -268,15 +269,15 @@ function Lines({
           onGone={() => {
             focusBack()
           }}
-          open={open?.on === null && open.what !== 'snooze' ? open.what : null}
+          open={open?.on === null ? open.what : null}
           onOpen={(what) => {
             setOpen(what && { what, on: null })
           }}
         />
       </div>
       {menu.menu}
-      {open?.what === 'snooze' && asleep && (single || picked.length > 0) && (
-        <SnoozeRow rows={single ? [single] : picked} anchor={line} {...{ off, returnTo }} snoozing={asleep} onClose={() => { setOpen(null) }} />
+      {open?.what === 'snooze' && asleep && single && (
+        <SnoozeRow rows={[single]} anchor={line} {...{ off, returnTo }} snoozing={asleep} onClose={() => { setOpen(null) }} />
       )}
       {open && open.what !== 'snooze' && single && (
         <ChangeMenu

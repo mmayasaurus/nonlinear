@@ -548,7 +548,9 @@ async fn a_report_only_wakes_the_account_that_reported_it() {
     let b = Bench::new();
     let bin = b.dir.path().join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
-    stand_in(&bin.join("claude"), "exit 1");
+    let runs = b.dir.path().join("runs");
+    let note = format!("echo run >> '{}'\nexit 1", runs.display());
+    stand_in(&bin.join("claude"), &note);
     stand_in(&bin.join("agy"), "exit 1");
     let settings = crate::Settings {
         places: Some(crate::Places::under(b.dir.path())),
@@ -576,14 +578,14 @@ async fn a_report_only_wakes_the_account_that_reported_it() {
     ask_again(&app);
     wait(AiProgram::Claude).await;
     // By itself Nonlinear waits ten minutes now. A press doesn't.
-    let tried = || app.counting.tried().clone();
-    let before = tried();
+    let ran = || std::fs::read_to_string(&runs).unwrap().lines().count();
+    let before = ran();
     ask_again(&app);
     tokio::time::sleep(Duration::from_millis(200)).await;
-    assert_eq!(tried(), before);
+    assert_eq!(ran(), before);
     refresh(&app).unwrap();
     timeout(Duration::from_secs(20), async {
-        while tried().iter().any(|one| before.contains(one)) {
+        while ran() == before {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })

@@ -11,8 +11,8 @@ import { scaleOf } from '../estimates/scale.ts'
 import { ChangeMenu, rowChanges } from './change-menu.tsx'
 import { useAsked } from './claim-question.tsx'
 import { toFlagged } from './edits.ts'
-import { toSnooze, type Snoozing } from '../yours/snoozed-row.tsx'
-import type { Changing, RowKey } from './rows.ts'
+import { SnoozeRow, toSnooze, type Snoozing } from '../yours/snoozed-row.tsx'
+import type { RowKey } from './rows.ts'
 import { claimsOf, TrashQuestion } from './trash-question.tsx'
 import type { Known } from './view.ts'
 import { Face, issues, listed, whoName } from './words.tsx'
@@ -33,7 +33,7 @@ interface SeveralProps {
   /** Where the focus goes after something that opened here, if the bar is gone by then. */
   returnTo: ReturnTo
   /** Which menu a key has opened. */
-  open: Changing | null
+  open: RowKey | null
   onOpen: (what: RowKey | null) => void
   off?: string | undefined
 }
@@ -57,6 +57,7 @@ function Bar({ rows, known, onTrash, onMove, onCopy, snoozing, onNone, onGone, r
       if (current?.contains(document.activeElement)) leave()
     }
   }, [])
+  const closeIt = () => { onOpen(null) }
   const [isAsking, setIsAsking] = useState(false)
   const trash = useRef<HTMLSpanElement>(null)
   const ids = rows.map(({ id }) => id)
@@ -181,17 +182,16 @@ function Bar({ rows, known, onTrash, onMove, onCopy, snoozing, onNone, onGone, r
           </Button>
         </div>
       </Toolbar>
+      {open === 'snooze' && snoozing && <SnoozeRow {...{ rows, snoozing, off, returnTo }} anchor={bar} onClose={closeIt} />}
       {/* The button can't open it now. A key does, and each line says why nothing can be
           changed, as on a single row. */}
-      {open && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on' || open === 'estimate') && (
+      {open && open !== 'snooze' && (off !== undefined || open === 'milestone' || open === 'starts_on' || open === 'due_on' || open === 'estimate') && (
         <ChangeMenu
           what={open}
           {...{ rows, known, off, returnTo }}
           anchor={bar}
           isOpen
-          onOpenChange={() => {
-            onOpen(null)
-          }}
+          onOpenChange={closeIt}
         />
       )}
       {onTrash && (

@@ -234,13 +234,13 @@ Named in TST-4, TST-9 and 3 more
 
 ## Comments
 These are the newest 3 of 4. All of them: non comments TST-1
-Comment by "agent-b", 5:30 PM:
+Comment 8 by "agent-b", 5:30 PM:
 {BY}
 > Older
-How it was resolved by "agent-b", 5:30 PM:
+How it was resolved (comment 8) by "agent-b", 5:30 PM:
 {BY}
 > Like so
-Proof by "agent-b", 5:30 PM:
+Proof (comment 8) by "agent-b", 5:30 PM:
 {BY}
 > It works
 With file number 3, version 1, and version 2 is newer. It is called:
