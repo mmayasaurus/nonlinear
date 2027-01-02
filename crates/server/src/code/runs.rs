@@ -172,6 +172,9 @@ struct Now {
     screen: Screen,
     /// What the owner was last shown before sending it, by its name.
     shown: Option<CodeRunLast>,
+    /// What went out last. If its answer got lost, the same call comes again and finds it here,
+    /// whatever was shown since.
+    sent: Option<CodeRunLast>,
 }
 
 impl Run {
@@ -400,7 +403,15 @@ pub(crate) fn send(
             run.issue
         )));
     }
-    let seen = run.now().shown.clone().filter(|seen| seen.shown == shown);
+    let seen = {
+        let mut now = run.now();
+        let both = [now.shown.clone(), now.sent.clone()];
+        let seen = (both.into_iter().flatten()).find(|seen| seen.shown == shown);
+        if seen.is_some() {
+            now.sent.clone_from(&seen);
+        }
+        seen
+    };
     let CodeRunLast { words, file, .. } = seen.ok_or_else(|| {
         Refusal::invalid(
             "A newer preview replaced this one. Choose Cancel, then reopen the preview and check the output before sending.",
@@ -686,6 +697,7 @@ fn start(
             left_unknown: false,
             screen: Screen::default(),
             shown: None,
+            sent: None,
         }),
     });
     let at_work = AtWork {

@@ -130,7 +130,7 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
         {text?.cut && <p className="code-message">Only the newest output is kept.</p>}
         <pre className="run-output" ref={output} role="region" aria-label="Output from the command" tabIndex={0}
           onScroll={({ currentTarget: box }) => { follows.current = box.scrollHeight - box.scrollTop - box.clientHeight < 24 }}>
-          {text?.words || (isRunning ? 'No output yet.' : 'No output.')}
+          {text?.words ? text.words : isRunning ? 'No output yet.' : 'No output.'}
         </pre>
       </> : (
         <Empty icon={kind === 'test' ? 'proof' : 'play'} title={kind === 'test' ? 'No tests run yet' : 'The app isn’t running'}

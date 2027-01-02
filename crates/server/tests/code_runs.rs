@@ -383,7 +383,14 @@ async fn output_stays_in_memory_until_what_was_shown_is_sent() {
             .call(&code.window, json!({"window": {"code_run_send": of}}))
     };
     send(json!(Uuid::nil())).await.refused(400);
-    send(shown["shown"].clone()).await.ok();
+    // The answer gets lost, and another window looks at it before the same call comes again.
+    let number = Uuid::new_v4();
+    let of =
+        json!({"id": code.id, "run": last["id"], "shown": shown["shown"], "say": "Look at this."});
+    let of = json!({"window": {"code_run_send": of}});
+    let first = code.s.repeat(&code.window, number, of.clone()).await.ok();
+    code.of("code_run_last").await;
+    assert_eq!(code.s.repeat(&code.window, number, of).await.ok(), first);
     // The words of the program are in the file alone, and agents hear that it is from outside.
     let of_issue = json!({"view": {"id": code.id}});
     let issue = code.s.call(&code.agent, of_issue).await.ok();

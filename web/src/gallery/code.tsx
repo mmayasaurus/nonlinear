@@ -101,7 +101,7 @@ function Runs() {
   const runs: CodeRuns = {
     offered: true, why_not: null,
     run: { command: 'npm run dev', found: [], last: ran('run', 'failed', { port_taken: true }) },
-    test: { command: last && last.command, found: last ? [] : [{ command: 'npm run test', from: 'package.json' }], last },
+    test: { command: last?.command ?? null, found: last ? [] : [{ command: 'npm run test', from: 'package.json' }], last },
     elsewhere: [ran('run', 'running', { id: 'other', issue: 'TST-9' })],
   }
   return <>
