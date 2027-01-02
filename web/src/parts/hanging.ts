@@ -336,7 +336,11 @@ let latest: { one: Element | null; pop: Element | null } = { one: null, pop: nul
     went there: a press that is still being handled can take it away again, and then it has to come
     back. */
 let isHanding = false
+/** What the pointer is down on. It can go before the pointer comes up again. */
+let pressed: Element | null = null
 if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', ({ target }) => { pressed = target instanceof Element ? target : null }, true)
+  for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => { pressed = null }, true)
   window.addEventListener('focusin', ({ target }) => {
     if (isHanding) return
     const one = target instanceof Element ? target : null
@@ -379,17 +383,20 @@ function useHasGoneOn(isOpen: boolean): () => boolean {
   if (isOpen !== its.isOpen) setIts({ isOpen, since: isOpen ? sinceItClosed() : its.since })
   const { since } = its
   const hadSelection = useRef(false)
+  const wasPressed = useRef<Element | null>(null)
   useLayoutEffect(() => {
     if (!isOpen) return
     since.opens()
     return () => {
       hadSelection.current = document.getSelection()?.isCollapsed === false
+      wasPressed.current = pressed
       since.closes()
     }
   }, [isOpen, since])
   // Selecting text after a menu closes need not move focus. Giving it back a frame
-  // later can clear those words just as somebody right-clicks them.
-  return () => since.hasGoneOn() || (!hadSelection.current && document.getSelection()?.isCollapsed === false)
+  // later can clear those words just as somebody right-clicks them. If what was pressed has gone
+  // in the middle of the press, WebKit selects whatever lies there, and nobody meant that.
+  return () => since.hasGoneOn() || (!hadSelection.current && wasPressed.current?.isConnected !== false && document.getSelection()?.isCollapsed === false)
 }
 
 /** For whatever takes the focus when it opens: gives what React Aria asks where the focus goes
