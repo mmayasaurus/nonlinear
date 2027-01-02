@@ -2,6 +2,8 @@
 //! somebody stopped it and said why, or the one who was asked is gone. The reason stands in the body
 //! of the frame, so an undo takes the end back like any other change. What comes late is never
 //! lost: it still fills the frame, as long as nobody else was asked for it.
+use std::collections::BTreeSet;
+
 use nonlinear_wire::{
     Area, AskInstead, CanvasMark, CanvasThing, Drawn, On, PinnedTo, Spot, WaitEnded,
 };
@@ -113,26 +115,89 @@ fn say_so(
     save.finish(say, None, None)
 }
 
+/// The step of a note with which the owner asked for screens. Both were written in one step, so at the
+/// same time, and only for that is there an index. The joins stay in this order because of it.
+macro_rules! asked_with {
+    ($what:literal, $which:literal) => {
+        concat!(
+            "SELECT ",
+            $what,
+            " FROM notes n
+             CROSS JOIN events e ON e.at=n.at AND e.kind='note.add' AND e.after ->> 'note'=n.id
+             CROSS JOIN events mine ON mine.at=e.at AND mine.step=e.step AND mine.kind='canvas.change'
+                 AND mine.op IN ('ask_screens','ask_instead')
+             WHERE ",
+            $which
+        )
+    };
+}
+
+/// The frames that were asked for together with this note. Nothing for any other note.
+pub(super) fn asked_for(conn: &Connection, note: i64) -> Result<Vec<u32>, CoreError> {
+    let things: Option<String> = conn
+        .prepare_cached(asked_with!("mine.after -> '$.things'", "n.id=?1"))?
+        .query_row([note], |r| r.get(0))
+        .optional()?;
+    Ok(match things {
+        Some(things) => serde_json::from_str(&things)?,
+        None => Vec::new(),
+    })
+}
+
 /// The note with which the owner asked for this frame: the last one. Its number and its words. The
-/// number is the one of the request: whoever stops, reminds or asks somebody else names it.
+/// number is the one of the request: whoever stops, reminds or asks somebody else names it. The step
+/// that asked says which frame it was for, wherever the note is by now. In the trash it is still the
+/// last one, only without its words, or the one before would count again.
 pub(super) fn request(
     conn: &Connection,
     canvas: i64,
     thing: u32,
-) -> Result<Option<(i64, String)>, CoreError> {
-    Ok(conn
+) -> Result<Option<(i64, Option<String>)>, CoreError> {
+    let last: Option<(i64, i64, i64, String)> = conn
+        .prepare_cached(asked_with!(
+            "mine.at,mine.step,mine.after ->> 'change',mine.after -> '$.things'",
+            "n.pin_kind='canvas' AND n.pin_ref=?1 AND EXISTS(
+                 SELECT 1 FROM json_each(mine.after,'$.things') WHERE value=?2)
+             ORDER BY n.id DESC LIMIT 1"
+        ))?
+        .query_row((canvas, thing), |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()?;
+    let Some((at, step, change, things)) = last else {
+        return Ok(None);
+    };
+    let mut notes: Vec<(i64, Option<String>)> = conn
         .prepare_cached(
-            "SELECT id,body FROM notes n WHERE pin_kind='canvas' AND pin_ref=?1 AND trashed_at IS NULL
-             AND author='owner' AND for_who LIKE 'crew:%' AND EXISTS(
-                 SELECT 1 FROM json_each(n.pin,'$.canvas.spot.on') WHERE value ->> 'thing'=?2)
-             -- Both were written in one step, so at the same time. Only for that is there an index.
-             AND EXISTS(SELECT 1 FROM events e JOIN events mine ON mine.at=e.at AND mine.step=e.step
-                 WHERE e.at=n.at AND e.kind='note.add' AND e.after ->> 'note'=n.id
-                 AND mine.op IN ('ask_screens','ask_instead') AND mine.kind='canvas.change')
-             ORDER BY id DESC LIMIT 1",
+            "SELECT n.id,iif(n.trashed_at IS NULL,n.body,NULL) FROM events e
+             CROSS JOIN notes n ON n.id=e.after ->> 'note'
+             WHERE e.at=?1 AND e.step=?2 AND e.kind='note.add' ORDER BY n.id",
         )?
-        .query_row((canvas, thing), |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()?)
+        .query_map([at, step], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    if notes.len() < 2 {
+        return Ok(notes.pop());
+    }
+    // Several agents were asked at once. Each has one note, in the order of `ask_screens`, and each frame
+    // says whom it was for at that change.
+    let things: Vec<u32> = serde_json::from_str(&things)?;
+    let (mut agents, mut own) = (BTreeSet::new(), None);
+    for n in things {
+        let Some(item) = super::thing(conn, canvas, &format!("#{n}"))? else {
+            continue;
+        };
+        let then = super::undo::thing_at(conn, canvas, item, change)?;
+        if let Some(who) = waits_for(&then) {
+            if n == thing {
+                own = Some(who.to_owned());
+            }
+            agents.insert(who.to_owned());
+        }
+    }
+    let place = own.and_then(|own| agents.iter().position(|who| *who == own));
+    Ok(place
+        .filter(|place| *place < notes.len())
+        .map(|place| notes.swap_remove(place)))
 }
 
 /// A window or an agent that still goes by an older request changes nothing.
@@ -143,11 +208,13 @@ fn is_current(
     asked: i64,
 ) -> Result<(), CoreError> {
     match request(conn, canvas, item.n)? {
-        Some((now, _)) if now != asked => Err(CoreError::Invalid(format!(
-            "There is a newer request for {} (#{}) by now, in note {now}. Look at the canvas and try \
-             again.",
-            item.name, item.n
-        ))),
+        Some((now, text)) if now != asked => {
+            let place = text.map_or_else(String::new, |_| format!(", in note {now}"));
+            Err(CoreError::Invalid(format!(
+                "There is a newer request for {} (#{}) by now{place}. Look at the canvas and try again.",
+                item.name, item.n
+            )))
+        }
         _ => Ok(()),
     }
 }
@@ -192,7 +259,7 @@ impl Store {
             let about = json!({"ended": {"who": who, "by": by, "why": why}});
             let done = say_so(tx, &place, &item, about, &say)?;
             // Whoever asked hears why it won’t come, and whoever was asked that they needn’t go on.
-            if let Some((note, _)) = request(tx.conn, canvas, item.n)? {
+            if let Some((note, Some(_))) = request(tx.conn, canvas, item.n)? {
                 crate::notes::reply_with(tx, &place, note, &format!("{say}: {why}"))?;
             }
             Ok(done)
@@ -214,12 +281,12 @@ impl Store {
                     item.name
                 )));
             }
-            let (first, text) = request(tx.conn, ask.canvas, item.n)?.ok_or_else(|| {
-                invalid(
-                    "The original request is no longer available. Request a new version instead.",
-                )
-            })?;
             is_current(tx.conn, ask.canvas, &item, ask.request)?;
+            let Some((first, Some(text))) = request(tx.conn, ask.canvas, item.n)? else {
+                return Err(invalid(
+                    "The original request is no longer available. Request a new version instead.",
+                ));
+            };
             let before = waits_for(&item).map(str::to_owned);
             let Some(who) = &ask.who else {
                 if before.is_none() {

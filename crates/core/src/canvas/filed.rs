@@ -1,7 +1,7 @@
 //! What an issue was made of: the design on a canvas with the version that it had then, and the way
 //! back to it. The version isn't written down a second time. It is the one of the pick that counted when
 //! the issue was made.
-use nonlinear_wire::{CanvasPick, CanvasPiece, Change, Edit, Field, What};
+use nonlinear_wire::{CanvasPick, CanvasPiece, Change, Edit, Field, PickedAs, What};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -44,14 +44,14 @@ pub(crate) fn link(
     change_link(tx, canvas, "add", &issue.name, there)
 }
 
-/// What the owner picked is what is filed, in the version that the pick keeps, whatever the canvas
-/// shows by now. The window says which one it showed. A drawing has no version, and neither has a pick
-/// from before versions were kept.
+/// What the owner picked is what is filed, as the pick keeps it, whatever the canvas shows by now. The
+/// window says what it showed, because its files are of that. A pick from before this was kept says
+/// nothing.
 pub(crate) fn is_still(
     tx: &Tx,
     canvas: i64,
     design: u32,
-    version: Option<u32>,
+    seen: Option<&PickedAs>,
 ) -> Result<(), CoreError> {
     let picked = get(tx.conn, tx.ctx.actor, canvas)?.row.picked;
     let Some(pick) = picked.filter(|pick| pick.thing == design) else {
@@ -61,11 +61,21 @@ pub(crate) fn is_still(
                 .into(),
         ));
     };
-    let now = pick.kept.and_then(|kept| kept.version);
-    if now == version {
+    let now = pick.kept.as_ref();
+    let is_same = match (seen, now) {
+        (Some(seen), Some(now)) => seen.is_same(now),
+        (None, None) => true,
+        _ => false,
+    };
+    if is_same {
         return Ok(());
     }
-    Err(CoreError::Invalid(match (version, now) {
+    let version = |kept: Option<&PickedAs>| kept.and_then(|kept| kept.version);
+    Err(CoreError::Invalid(match (version(seen), version(now)) {
+        (Some(version), Some(now)) if version == now => format!(
+            "You picked version {version} again with a different size, mode or look. Close this window, \
+             review the design and try again."
+        ),
         (Some(version), Some(now)) => format!(
             "Your pick changed from version {version} to version {now}. Close this window, review the \
              design and try again."
@@ -73,7 +83,14 @@ pub(crate) fn is_still(
         (None, Some(now)) => format!(
             "You picked version {now} of this design. Close this window, review the design and try again."
         ),
-        _ => "This pick doesn’t say which version it was. Pick this version and try again.".into(),
+        (Some(_), None) => {
+            "This pick doesn’t say which version it was. Pick this version and try again.".into()
+        }
+        (None, None) => {
+            "You picked this design again while this was open. Close this window, review the design \
+             and try again."
+                .into()
+        }
     }))
 }
 
@@ -345,15 +362,17 @@ fn change_link(
 }
 
 /// The designs on this canvas that the issue is about: what it was made of first. A canvas that belongs
-/// to the issue has no link to it, so what names the issue counts too.
+/// to the issue has no link to it, so what names the issue counts too. The last event says whether the
+/// issue still is made of it. Once that was undone, a link that stayed is a link like any other.
 pub(crate) fn designs(
     conn: &Connection,
     canvas: i64,
     issue: i64,
 ) -> Result<Vec<Design>, CoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT thing,(SELECT max(id) FROM events WHERE issue_id=?2 AND kind IN ('canvas.issue','canvas.filed')
-             AND after ->> 'canvas'=?1 AND after ->> 'thing'=l.thing AND after ->> 'there' IS NOT 0) AS made
+        "SELECT thing,(SELECT iif(after ->> 'there' IS NOT 0,id,NULL) FROM events
+             WHERE issue_id=?2 AND kind IN ('canvas.issue','canvas.filed')
+             AND after ->> 'canvas'=?1 AND after ->> 'thing'=l.thing ORDER BY id DESC LIMIT 1) AS made
          FROM (SELECT thing FROM canvas_links WHERE canvas_id=?1 AND to_kind='issue' AND to_ref=?2 AND thing>0
              UNION SELECT n FROM canvas_things WHERE canvas_id=?1 AND made_issue=?2) l
          ORDER BY made IS NULL,thing",
@@ -452,13 +471,41 @@ pub(crate) fn open_notes(
     Ok(usize::try_from(count).unwrap_or_default())
 }
 
-pub(crate) fn is_on(tx: &Tx, note: i64, canvas: i64) -> Result<(), CoreError> {
-    if of_note(tx.conn, tx.ctx.actor, note)?.is_some_and(|(on, _)| on == canvas) {
-        return Ok(());
-    }
-    Err(CoreError::Invalid(format!(
-        "Note {note} isn’t on this canvas. Close this and try again."
-    )))
+/// Whether a note can still say what "done" means: open, and on this design or on all of the canvas. The
+/// owner chose it while it was, and that can have changed since. Where it is on the design doesn't
+/// matter, and nobody can change its words. `design`: nothing if it goes along with another note.
+pub(crate) fn still_counts(
+    tx: &Tx,
+    note: i64,
+    canvas: i64,
+    design: Option<u32>,
+) -> Result<(), CoreError> {
+    let found: Option<(bool, bool, bool)> = tx
+        .conn
+        .prepare_cached(
+            "SELECT trashed_at IS NOT NULL,state='settled',
+                 ?3 IS NULL OR NOT EXISTS(SELECT 1 FROM json_each(n.pin,'$.canvas.spot.on'))
+                 OR EXISTS(SELECT 1 FROM json_each(n.pin,'$.canvas.spot.on') WHERE value ->> 'thing'=?3)
+             FROM notes n WHERE id=?1 AND pin_kind='canvas' AND pin_ref=?2 AND emptied_at IS NULL",
+        )?
+        .query_row(params![note, canvas, design], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()?;
+    let why = match found {
+        Some((false, false, true)) => return Ok(()),
+        None => format!("Note {note} isn’t on this canvas. Close this and try again."),
+        Some((true, ..)) => {
+            format!("Note {note} is in Trash. Put it back or leave it out, then try again.")
+        }
+        Some((_, true, _)) => {
+            format!("Note {note} was resolved. Reopen it or leave it out, then try again.")
+        }
+        Some(_) => format!(
+            "Note {note} is on another design now. Move it back or leave it out, then try again."
+        ),
+    };
+    Err(CoreError::Invalid(why))
 }
 
 /// Which canvas a note is on, and what it is about first.
@@ -625,27 +672,30 @@ impl Store {
                 ));
             }
             let since = crate::store::newest_event(tx.conn)?;
-            let (canvas, on, about) = match *what {
+            let (canvas, on, design, about) = match what {
                 CanvasPiece::Note(note) => {
+                    let note = *note;
                     let Some((canvas, on)) = of_note(tx.conn, ctx.actor, note)? else {
                         return Err(super::missing());
                     };
-                    (canvas, on, json!({"canvas": canvas, "note": note}))
+                    (canvas, on, None, json!({"canvas": canvas, "note": note}))
                 }
                 CanvasPiece::Design {
                     canvas,
                     thing: n,
-                    version,
+                    kept,
                 } => {
-                    is_still(tx, canvas, n, version)?;
-                    (canvas, Some(n), json!({"canvas": canvas, "thing": n}))
+                    let (canvas, n) = (*canvas, *n);
+                    is_still(tx, canvas, n, kept.as_ref())?;
+                    let about = json!({"canvas": canvas, "thing": n});
+                    (canvas, Some(n), Some(n), about)
                 }
             };
             let outside = get(tx.conn, ctx.actor, canvas)?.row.outside;
             let found = crate::issues::find_issue(tx.conn, issue)?;
             let mut all = vec![about];
             for note in notes {
-                is_on(tx, *note, canvas)?;
+                still_counts(tx, *note, canvas, design)?;
                 all.push(json!({"canvas": canvas, "note": note, "along": true}));
             }
             for about in all {

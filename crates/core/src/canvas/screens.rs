@@ -233,17 +233,12 @@ pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, Cor
 /// Its number, with its width and height.
 pub(crate) type Empty = (u32, (u32, u32));
 
-/// The screens under a note that are still empty, and for which this note is the request. Once they
-/// were given to somebody else, they are in the note of that one.
-pub(crate) fn to_fill(
-    conn: &Connection,
-    canvas: i64,
-    note: i64,
-    spot: &Spot,
-) -> Result<Vec<Empty>, CoreError> {
+/// The screens that are still empty, and for which this note is the request, wherever it is by now. Once
+/// they were given to somebody else, they are in the note of that one.
+pub(crate) fn to_fill(conn: &Connection, canvas: i64, note: i64) -> Result<Vec<Empty>, CoreError> {
     let mut empty = Vec::new();
-    for on in &spot.on {
-        if let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?
+    for n in super::waits::asked_for(conn, note)? {
+        if let Some(item) = thing(conn, canvas, &format!("#{n}"))?
             && !item.gone
             && waits_for(&item).is_some()
             && super::waits::request(conn, canvas, item.n)?.is_some_and(|(asked, _)| asked == note)
@@ -1068,6 +1063,7 @@ impl Store {
                 None => ask.text.trim().to_owned(),
             };
             let mut notes = Vec::new();
+            // One note for each agent, in this order: `waits::request` goes by it.
             for (author, on) in asked {
                 let (left, top) = areas
                     .iter()

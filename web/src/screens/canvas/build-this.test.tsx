@@ -3,6 +3,9 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
+import type { CanvasRow } from '../../wire/CanvasRow.ts'
+import type { IssueDesign } from '../../wire/IssueDesign.ts'
+import { CanvasesOfIssue } from './all.tsx'
 import { BuildThis, linesFor } from './build-this.tsx'
 import { CHANGED, IntoIssues, type Wanted } from './into-issues.tsx'
 import { sinceSaid } from './picked.ts'
@@ -42,7 +45,7 @@ test('a window sends the design that it shows, and nothing once another one is p
   press(/^Add to existing issue TST-4/)
   await vi.waitFor(() => { expect(sent).toHaveBeenCalledTimes(1) })
   // The notes that were ticked go along with the words that were made of them.
-  expect(sent.mock.lastCall?.[0]).toMatchObject({ design: { thing: 1, version: 1 }, build: { notes: [{ note: 1, line: 'Save both together.' }] } })
+  expect(sent.mock.lastCall?.[0]).toMatchObject({ design: { thing: 1, kept: shown(1, 1).kept }, build: { notes: [{ note: 1, line: 'Save both together.' }] } })
   // The screen has a newer version by now. That is said, and the pick still goes out.
   const since = sinceSaid({ picked: shown(1, 1), picked_now: { changed: true, gone: false, version: 2 } })
   expect(since).toBe('Changed since you picked it. The canvas now shows version 2. The issue gets version 1.')
@@ -58,7 +61,41 @@ test('a window sends the design that it shows, and nothing once another one is p
   renderToStaticMarkup(<IntoIssues {...rest} notes={[]} now={shown(1, 1)} since={undefined} check={() => undefined} pickedIssue={null} issueHref={String} getPicture={vi.fn()} onDraw={vi.fn()} onMake={sent} onAdd={sent} />)
   press(/^Create 1 issue/)
   await vi.waitFor(() => { expect(sent).toHaveBeenCalledTimes(2) })
-  expect(sent.mock.lastCall?.[0]).toMatchObject({ note: null, design: { thing: 1, version: 1 } })
+  expect(sent.mock.lastCall?.[0]).toMatchObject({ note: null, design: { thing: 1, kept: shown(1, 1).kept } })
+})
+
+test('an issue that was found for another title can’t be taken', () => {
+  for (const isFor of [true, false]) {
+    actions.length = 0
+    const choices = { ...rest.choices, useAlike: () => ({ found: [{ id: 'TST-4', title: 'Settings' }], isFor }) }
+    renderToStaticMarkup(<BuildThis {...rest} choices={choices} design={shown(1, 1)} now={shown(1, 1)} since={undefined} changes={[]} check={undefined} onDraw={vi.fn()} keep={vi.fn()} onMake={vi.fn()} onAdd={vi.fn()} onSeparate={vi.fn()} />)
+    renderToStaticMarkup(<IntoIssues {...rest} choices={choices} notes={[]} now={shown(1, 1)} since={undefined} check={() => undefined} pickedIssue={null} issueHref={String} getPicture={vi.fn()} onDraw={vi.fn()} onMake={vi.fn()} onAdd={vi.fn()} />)
+    const why = isFor ? undefined : 'Checking for similar issues…'
+    expect(actions.filter(({ children }) => children === 'Add to existing issue').map(({ off }) => off)).toEqual([why, why])
+  }
+})
+
+test('the canvas of an issue says what the issue was made of, also once nothing is picked', () => {
+  const canvas: CanvasRow = { id: 7, of: { issue: 'TST-1' }, title: 'Settings', change: 9, at: 1, who: [], things: 2, picked: null, picked_issue: null, project: null, links: [] }
+  const show = (of: Partial<CanvasRow>) => {
+    actions.length = 0
+    return renderToStaticMarkup(
+      <CanvasesOfIssue issue="TST-1" canvases={[{ ...canvas, ...of }]} built={[{ sha: 'a', name: 'built.png', line: 'It works.' }]} openNotes={new Map()} href={String} people={{ owner: 'You', crew: [] }}
+        useThings={() => []} getPicture={vi.fn()} getScreen={vi.fn()} look={null} onAdd={vi.fn()} off={undefined} />,
+    ).replace(/<[^>]+>/g, '')
+  }
+  const compares = () => actions.some(({ children }) => children === 'Compare')
+  const linked: IssueDesign = { thing: 1, name: 'B', version: null, now: 3, gone: false, notes: 0 }
+  const design: IssueDesign = { ...linked, version: 2, kept: { change: 4, version: 2, size: [390, 844], dark: false } }
+  expect(show({ designs: [design] })).toContain('Based on B, version 2.The canvas now shows version 3.')
+  expect(compares()).toBe(true)
+  // Both are said: what it was made of, and what is picked by now.
+  const both = show({ designs: [design], picked: shown(4, 1) })
+  expect(both).toContain('Based on B, version 2.')
+  expect(both).toContain('You picked B.')
+  // One that is only linked made nothing.
+  expect(show({ designs: [linked] })).not.toContain('Based on')
+  expect(compares()).toBe(false)
 })
 
 test('a line that an agent wrote says so', () => {

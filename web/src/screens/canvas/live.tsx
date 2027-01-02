@@ -240,7 +240,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
     const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell)
       // What the window showed, not what is picked by now. The server refuses it if that isn’t the same.
-      : design ? say({ owner: { pick_to_issue: { canvas: id, thing: design.thing, ...(design.version !== null && { version: design.version }), notes: [...(build?.notes ?? [])], issue: made, anyway } } }, tell)
+      : design ? say({ owner: { pick_to_issue: { canvas: id, thing: design.thing, ...(design.kept && { kept: design.kept }), notes: [...(build?.notes ?? [])], issue: made, anyway } } }, tell)
       : Promise.reject(new Error(NONE_PICKED))
     undoing.sent(answer)
     return answer.catch((why: unknown) => {
@@ -250,7 +250,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
   }
   const onAddToIssue = ({ note, design, description, build }: Wanted, there: string) => {
     if (!note && !design) return Promise.reject(new Error(NONE_PICKED))
-    const what = note ? { note: note.id } : { design: { canvas: id, thing: design?.thing ?? 0, version: design?.version ?? null } }
+    const what = note ? { note: note.id } : { design: { canvas: id, thing: design?.thing ?? 0, kept: design?.kept ?? null } }
     const answer = say({ owner: { add_to_issue: { what, issue: there, words: description, notes: build?.notes.map((one) => one.note) ?? [] } } }, (events) => {
       if (events) undoing.changed(`Added to ${there}.`, events, [there])
     })

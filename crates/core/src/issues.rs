@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use nonlinear_wire::pasted::TITLE_LIMIT;
-use nonlinear_wire::{Hidden, IssueTemplate, NoteLine, hidden_in, name_key, plain};
+use nonlinear_wire::{Hidden, IssueTemplate, NoteLine, PickedAs, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -44,11 +44,11 @@ pub(crate) struct Found {
 #[derive(serde::Serialize)]
 enum MadeOf {
     Note(i64),
-    /// The version that the owner saw, and the notes that became lines of "done means".
+    /// What the owner saw of the pick, and the notes that became lines of "done means".
     Build {
         canvas: i64,
         thing: u32,
-        version: Option<u32>,
+        kept: Option<PickedAs>,
         notes: Vec<i64>,
     },
     Pull(i64, String),
@@ -69,13 +69,13 @@ fn made_of(tx: &Tx, from: &MadeOf, issue: &Found) -> Result<(), CoreError> {
         MadeOf::Build {
             canvas,
             thing,
-            version,
+            kept,
             notes,
         } => {
-            filed::is_still(tx, *canvas, *thing, *version)?;
+            filed::is_still(tx, *canvas, *thing, kept.as_ref())?;
             becomes(tx, *canvas, *thing, issue.id)?;
             for note in notes {
-                filed::is_on(tx, *note, *canvas)?;
+                filed::still_counts(tx, *note, *canvas, Some(*thing))?;
                 crate::notes::becomes(tx, *note, issue.id)?;
             }
             said_by_agents(tx, notes, issue)?;
@@ -170,12 +170,12 @@ impl Store {
         )
     }
 
-    /// And for the design that was picked on one, by its number there. `version` is the one that the owner
-    /// looked at. Each of these notes adds its line to "done means". All of it or nothing.
+    /// And for the design that was picked on one, by its number there. `kept` is what the owner looked
+    /// at. Each of these notes adds its line to "done means". All of it or nothing.
     pub fn build_pick(
         &self,
         ctx: &Ctx,
-        (canvas, thing, version): (i64, u32, Option<u32>),
+        (canvas, thing, kept): (i64, u32, Option<PickedAs>),
         notes: &[NoteLine],
         mut new: NewIssue,
         anyway: bool,
@@ -191,7 +191,7 @@ impl Store {
             Some(MadeOf::Build {
                 canvas,
                 thing,
-                version,
+                kept,
                 notes: notes.iter().map(|one| one.note).collect(),
             }),
         )

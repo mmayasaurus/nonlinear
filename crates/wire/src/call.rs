@@ -781,15 +781,15 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
-    /// The same for the design that was picked on a canvas. It is refused if another one is picked by
-    /// now, or if `version` isn’t the one that the canvas shows. Only a drawing has none. Each of the
+    /// The same for the design that was picked on a canvas. `kept` is what the owner looked at. It is
+    /// refused if something else is picked by now, be it only another size, mode or look. Each of the
     /// `notes` adds its line to "done means", and belongs to the issue from then on.
     PickToIssue {
         canvas: i64,
         thing: u32,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
-        version: Option<u32>,
+        kept: Option<crate::PickedAs>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<crate::NoteLine>>"))]
         notes: Vec<crate::NoteLine>,

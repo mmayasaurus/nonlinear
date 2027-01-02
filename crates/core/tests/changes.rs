@@ -1202,11 +1202,11 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         .unwrap();
     says(
         &|| {
-            let (canvas, thing, version) = (1, 1, None);
+            let (canvas, thing, kept) = (1, 1, None);
             let piece = nonlinear_wire::CanvasPiece::Design {
                 canvas,
                 thing,
-                version,
+                kept,
             };
             let put = b.store.add_to_issue(&owner(), &piece, two, "", &[]);
             put.unwrap();

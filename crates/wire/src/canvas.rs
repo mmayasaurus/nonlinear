@@ -74,8 +74,8 @@ pub enum CanvasPiece {
     Design {
         canvas: i64,
         thing: u32,
-        /// The version that the owner saw. `null` for a drawing.
-        version: Option<u32>,
+        /// What the owner saw of the pick. `null` only if the pick doesn't say it.
+        kept: Option<PickedAs>,
     },
 }
 
@@ -249,7 +249,7 @@ impl CanvasRow {
 }
 
 /// With its HTML, this is all that its picture is made of.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct PickedAs {
@@ -269,6 +269,16 @@ pub struct PickedAs {
 }
 
 impl PickedAs {
+    /// Whether both are the same pick. A version stays as it is whenever somebody looked at it. What was
+    /// drawn has only the change.
+    pub fn is_same(&self, other: &PickedAs) -> bool {
+        let mut other = other.clone();
+        if self.version.is_some() {
+            other.change = self.change;
+        }
+        *self == other
+    }
+
     /// `is_now`: it is what is picked on that canvas today. Only then its styles stand there.
     pub fn said(&self, canvas: i64, is_now: bool) -> String {
         let (w, h) = self.size;

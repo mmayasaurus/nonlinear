@@ -131,7 +131,7 @@ export function BuildThis({ canvas, design, now, since, notes, changes, notesPro
     onClose()
   }
   const wanted = (files: readonly NewFile[]): Wanted => ({
-    note: null, design: { thing: design.thing, version: then }, picture: null, title: title.trim(), description: text.trim(), anyway: (isFor && alike.length > 0) || isRefused, project, owner: who === FREE ? null : who, status: null,
+    note: null, design: { thing: design.thing, kept: design.kept ?? null }, picture: null, title: title.trim(), description: text.trim(), anyway: (isFor && alike.length > 0) || isRefused, project, owner: who === FREE ? null : who, status: null,
     build: { files, notes: chosen.map(({ note, line }) => ({ note: note.id, line })), doneMeans: looksPicked ? [first] : [] },
   })
   /** There are no files and no lines to tick on an issue that is there already, so the lines go along as words. */
@@ -211,7 +211,7 @@ export function BuildThis({ canvas, design, now, since, notes, changes, notesPro
           {!notes && notesProblem === undefined && <p role="status">Loading notes…</p>}
         </fieldset>
         <p><Button look="text" onPress={onSeparate}>Turn into issues…</Button></p>
-        <AddThere alike={alike} off={isChanged ? CHANGED : off} onAdd={add} />
+        <AddThere {...{ alike, isFor }} off={isChanged ? CHANGED : off} onAdd={add} />
         <Problem>{problem}</Problem>
       </div>
     </Dialog>

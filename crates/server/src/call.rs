@@ -2245,7 +2245,7 @@ impl Asked<'_> {
             OwnerOp::PickToIssue {
                 canvas,
                 thing,
-                version,
+                kept,
                 notes,
                 issue,
                 anyway,
@@ -2255,7 +2255,7 @@ impl Asked<'_> {
                         store.outside_chats(ctx, &file.sha, true)?;
                     }
                 }
-                let design = (canvas, thing, version);
+                let design = (canvas, thing, kept);
                 value(store.build_pick(ctx, design, &notes, issue, anyway))
             }
             OwnerOp::GiveNote { note, who } => value(store.give_note(ctx, note, &who)),

@@ -649,7 +649,7 @@ impl About<'_> {
             }
             if designs.len() > DESIGNS_NAMED {
                 lines.push(format!(
-                    "Also linked to this issue on canvas {id}: {}.",
+                    "Not named here: {} on canvas {id} that this issue was made of or is linked to.",
                     nonlinear_wire::counted(designs.len() - DESIGNS_NAMED, "more design")
                 ));
             }

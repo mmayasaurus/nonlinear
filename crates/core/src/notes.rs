@@ -845,7 +845,7 @@ impl Store {
                             Some(html) => canvas::designer(conn, html)?.map(|by| shown(conn, by)).transpose()?,
                             None => None,
                         };
-                        (found, canvas::to_fill(conn, *canvas, id, spot)?, part_by, versions)
+                        (found, canvas::to_fill(conn, *canvas, id)?, part_by, versions)
                     }
                     PinnedTo::Lines(spot) => {
                         if let Place::Code(issue) = &place {

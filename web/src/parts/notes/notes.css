@@ -176,6 +176,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
+    padding: 0 14px 10px 52px;
   }
   .note-answer {
     flex: none;

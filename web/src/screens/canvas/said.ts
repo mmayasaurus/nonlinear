@@ -13,9 +13,9 @@ const drew: Record<string, string> = {
   rectangle: 'Drew a box', ellipse: 'Drew a circle', diamond: 'Drew a diamond', text: 'Added text', line: 'Drew a line', arrow: 'Drew an arrow', frame: 'Added a screen', freedraw: 'Drew by hand', image: 'Added a picture',
 }
 
-/** With this note somebody asked for screens: both came in one change, which can’t be undone for that reason. */
-export const askedFor = ({ at, pin: { canvas: { spot } } }: CanvasNote, changes: readonly CanvasChange[]) =>
-  spot.on.length > 0 && changes.some(({ n, stays, at: then, things }) => stays && n === spot.change && then === at && spot.on.every(({ thing }) => things.includes(thing)))
+/** With this note somebody asked for screens: both came in one step, which can’t be undone for that reason. The note
+    can have been moved since, so its place doesn’t count. */
+export const askedFor = ({ at }: CanvasNote, changes: readonly CanvasChange[]) => changes.some(({ stays, at: then }) => stays && then === at)
 
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {})
 /** The order they lie in. What an agent wrote has no place of its own there, so it lies on top of

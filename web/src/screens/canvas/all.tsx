@@ -15,6 +15,7 @@ import { Picker } from '../../parts/picker.tsx'
 import { Segments } from '../../parts/segments.tsx'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
+import type { IssueDesign } from '../../wire/IssueDesign.ts'
 import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
@@ -111,7 +112,7 @@ function Preview({ canvas, only = null, kept, ...fills }: Pick<CardProps, 'canva
   }, [])
   return (
     <span className="canvas-preview" ref={place}>
-      {canvas.things === 0 ? <span>Nothing drawn yet</span> : isSeen && <Seen {...{ only, kept }} id={canvas.id} change={canvas.change} picked={canvas.picked?.thing} {...fills} look={kept ? kept.look ?? null : typeof fills.look === 'function' ? fills.look(canvas) : fills.look} />}
+      {canvas.things === 0 && !kept ? <span>Nothing drawn yet</span> : isSeen && <Seen {...{ only, kept }} id={canvas.id} change={canvas.change} picked={canvas.picked?.thing} {...fills} look={kept ? kept.look ?? null : typeof fills.look === 'function' ? fills.look(canvas) : fills.look} />}
     </span>
   )
 }
@@ -220,30 +221,40 @@ export function AllCanvases({ canvases, problem, openNotes, href, onAdd, off, ti
 /** One line of the page of an issue: which design it is, with a sign before it. */
 const Line = ({ sign, children }: { sign: ReactNode; children: ReactNode }) => <p className="canvas-best-line"><span>{sign}</span><span>{children}</span></p>
 
-/** One with its picture and its state. `only`: just this thing on it was linked. */
-function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...of }: CardProps & { only: number | null; linkedFrom: string | undefined; built: readonly Built[] }) {
+/** What an issue was made of says how it looked then. What is only linked doesn’t. */
+const isFiled = ({ kept }: IssueDesign) => kept !== undefined
+
+/** One with its picture and its state. `only`: just this thing on it was linked. `designs`: what the issue is about there.
+    All of a canvas is shown as it is now. What the issue was made of is said below, and is what “Compare” shows. */
+function Large({ canvas, notes: all, href, people, only, designs, linkedFrom, built, ...of }: CardProps & { only: number | null; designs: readonly IssueDesign[]; linkedFrom: string | undefined; built: readonly Built[] }) {
   const { title, things, who } = canvas
   // What the issue was made of stays as it was then. Only the notes on that count here.
-  const design = only === null ? undefined : canvas.designs?.find(({ thing }) => thing === only)
-  const version = design?.version ?? undefined
+  const design = only === null ? undefined : designs[0]
+  const filed = designs.filter(isFiled)
   const notes = design ? design.notes : all
   const isThis = canvas.picked !== null && (only === null || canvas.picked.thing === only)
   const picked = isThis ? canvas.picked : null
   const [isBeside, setBeside] = useState(false)
   const shows = <Preview canvas={canvas} only={only} kept={design?.kept} {...of} />
+  const sides: Side[] = filed.length > 0
+    ? filed.map(({ thing, name, version, kept }) => ({
+        id: thing, name, says: version === null ? 'Design as you picked it' : `Design, version ${String(version)}`,
+        picture: <Preview key={thing} canvas={canvas} only={thing} kept={kept} {...of} />,
+      }))
+    : picked ? [{ id: picked.thing, name: picked.name, says: 'Current design', picture: shows }] : []
   return (
     <div className="canvas-best" data-actions data-tab-href={href}>
       {shows}
       <div>
         <h3><TextLink href={href}><Words>{title}</Words></TextLink><Actions name={title}><CanvasInList canvas={canvas} /></Actions></h3>
         {linkedFrom !== undefined && <Line sign={<Icon name="link" size={16} color="mut" />}><Words>{linkedFrom}</Words></Line>}
-        {version !== undefined && (
-          <Line sign={<Icon name="mine" size={16} color="mut" />}>
-            Based on <strong><Words>{design?.name ?? ''}</Words></strong>, version {version}.
-            {design?.gone ? <span className="canvas-best-why">The design has since been removed from the canvas.</span>
-              : design && design.now !== null && design.now !== version && <span className="canvas-best-why">The canvas now shows version {design.now}.</span>}
+        {filed.map(({ thing, name, version, now, gone }) => (
+          <Line key={thing} sign={<Icon name="mine" size={16} color="mut" />}>
+            Based on <strong><Words>{name}</Words></strong>, {version === null ? 'as you picked it' : `version ${String(version)}`}.
+            {gone ? <span className="canvas-best-why">The design has since been removed from the canvas.</span>
+              : version !== null && now !== null && now !== version && <span className="canvas-best-why">The canvas now shows version {now}.</span>}
           </Line>
-        )}
+        ))}
         {canvas.elsewhere?.filter(({ thing }) => only === null || thing === only).map(({ note, issue }) => (
           <Line key={note} sign={<Icon name="link" size={16} color="mut" />}>
             {note === null ? 'This design' : `Note ${String(note)}`} has another issue now: <TextLink href={addressOf('/issue/:issue', { issue })}>{issue}</TextLink>.
@@ -257,9 +268,9 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
           </Line>
         )}
         {notes > 0 && <Line sign={<Dot />}>{counted(notes, 'open note')}</Line>}
-        {!picked && version === undefined && notes === 0 && <Line sign={<Icon name="shape" size={16} color="mut" />}>{things === 0 ? 'Empty' : counted(things, 'thing')}</Line>}
-        <p className="canvas-best-foot"><Faces who={who} people={people} /><span className="canvas-best-acts">{built.length > 0 && (version !== undefined || picked) && <Button size="snug" icon="beside" onPress={() => { setBeside(true) }}>Compare</Button>}<Button size="snug" href={href} label="Open the canvas">Open</Button></span></p>
-        {isBeside && <Beside built={built} getPicture={of.getPicture} design={shows} says={version === undefined ? 'Current design' : `Design, version ${String(version)}`} onClose={() => { setBeside(false) }} />}
+        {!picked && filed.length === 0 && notes === 0 && <Line sign={<Icon name="shape" size={16} color="mut" />}>{things === 0 ? 'Empty' : counted(things, 'thing')}</Line>}
+        <p className="canvas-best-foot"><Faces who={who} people={people} /><span className="canvas-best-acts">{built.length > 0 && sides.length > 0 && <Button size="snug" icon="beside" onPress={() => { setBeside(true) }}>Compare</Button>}<Button size="snug" href={href} label="Open the canvas">Open</Button></span></p>
+        {isBeside && <Beside {...{ built, sides }} getPicture={of.getPicture} onClose={() => { setBeside(false) }} />}
       </div>
     </div>
   )
@@ -272,15 +283,31 @@ export interface Built {
   line: string
 }
 
-/** The design and what came of it. */
-function Beside({ built, design, says, getPicture, onClose }: { built: readonly Built[]; design: ReactNode; says: string; getPicture: (sha: string) => Promise<Blob>; onClose: () => void }) {
+/** A design to compare with. */
+interface Side {
+  id: number
+  name: string
+  says: string
+  picture: ReactNode
+}
+
+/** The design and what came of it. An issue can be made of several. */
+function Beside({ built, sides, getPicture, onClose }: { built: readonly Built[]; sides: readonly Side[]; getPicture: (sha: string) => Promise<Blob>; onClose: () => void }) {
   const [at, setAt] = useState(0)
+  const [which, setWhich] = useState<number>()
   const one = built[at] ?? built[0]
+  const side = sides.find(({ id }) => id === which) ?? sides[0]
   const address = usePicture(one?.sha ?? null, getPicture)
   return (
     <Dialog title="Compare with the design" isOpen width={900} close="Close" onClose={onClose}>
-      <div className="canvas-beside">
-        <figure>{design}<figcaption>{says}</figcaption></figure>
+      <div className="canvas-best-beside">
+        <figure>
+          {side?.picture}
+          <figcaption>
+            {side && sides.length > 1 && <Picker label="Design" caret none="Choose a design" choices={sides.map(({ id, name, says }) => ({ id, name, note: says }))} value={side.id} onChange={setWhich} />}
+            <span className="canvas-best-why">{side?.says}</span>
+          </figcaption>
+        </figure>
         <figure>
           <span className="canvas-preview">{address === undefined ? 'Loading…' : <img src={address} alt={one?.name ?? ''} />}</span>
           <figcaption>
@@ -296,15 +323,18 @@ function Beside({ built, design, says, getPicture, onClose }: { built: readonly 
 }
 
 /** What the page of an issue shows of them. Of its own the one that counts most stands first, with its
-    picture: the newest with a picked design, or else the newest. Those that are linked here follow, each
-    with the picture of what was linked, always as it is now. */
+    picture: the newest that the issue was made of, or else with a picked design, or else the newest. Those
+    that are linked here follow, each with the picture of what was linked: as it is now, or as it was when the
+    issue was made of it. */
 export function CanvasesOfIssue({ issue, canvases = [], problem, openNotes, href, onAdd, off, people, built = [], ...of }: CanvasesProps & { issue: string; built?: readonly Built[] }) {
   const newest = canvases.toSorted((one, other) => other.at - one.at)
   const isOwn = ({ of: its }: CanvasRow) => typeof its === 'object' && 'issue' in its && its.issue === issue
   const own = newest.filter(isOwn)
-  const best = own.find(({ picked }) => picked !== null) ?? own[0]
+  const best = own.find(({ designs }) => designs?.some(isFiled) === true) ?? own.find(({ picked }) => picked !== null) ?? own[0]
   const linked = newest.filter((one) => !isOwn(one)).flatMap((canvas) => canvas.links.flatMap(({ to, thing }) => ('issue' in to && to.issue === issue ? [{ canvas, thing }] : [])))
   const notesOn = ({ id }: CanvasRow) => openNotes.get(id) ?? 0
+  /** One with a card of its own isn’t named a second time on the card of all of its canvas. */
+  const designsOn = ({ id, designs = [] }: CanvasRow, only: number | null) => designs.filter(({ thing }) => (only === null ? !linked.some((one) => one.canvas.id === id && one.thing === thing) : thing === only))
   return (
     <section className="canvas-of-issue" aria-label="Canvases">
       <div className="canvas-of-issue-head">
@@ -312,7 +342,7 @@ export function CanvasesOfIssue({ issue, canvases = [], problem, openNotes, href
         <NewCanvas onAdd={onAdd} off={off} button={(open) => <Button look="quiet" size="small" icon="plus" off={off} onPress={open}>New canvas</Button>} />
       </div>
       <Problem>{problem}</Problem>
-      {best && <Large canvas={best} notes={notesOn(best)} href={href(best.id)} only={null} linkedFrom={undefined} {...{ people, built, ...of }} />}
+      {best && <Large canvas={best} notes={notesOn(best)} href={href(best.id)} only={null} designs={designsOn(best, null)} linkedFrom={undefined} {...{ people, built, ...of }} />}
       {linked.map(({ canvas, thing }) => (
         <Large
           key={`${String(canvas.id)} ${String(thing)}`}
@@ -320,6 +350,7 @@ export function CanvasesOfIssue({ issue, canvases = [], problem, openNotes, href
           notes={notesOn(canvas)}
           href={href(canvas.id)}
           only={thing}
+          designs={designsOn(canvas, thing)}
           linkedFrom={typeof canvas.of === 'object' && 'issue' in canvas.of ? `Linked from ${canvas.of.issue}` : 'Linked from its project'}
           {...{ people, built, ...of }}
         />

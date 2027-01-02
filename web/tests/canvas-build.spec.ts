@@ -47,7 +47,7 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   expect(filed).toHaveLength(1)
   expect(filed[0]?.owner).toBe('agent-b')
   expect(filed[0]?.description).toContain('Easy to hit.')
-  expect(filed[0]?.design?.version).toBe(1)
+  expect(filed[0]?.design?.kept?.version).toBe(1)
   expect(filed[0]?.build).toMatchObject({ notes: [{ note: expect.any(Number), line: 'Save both times together.' }], doneMeans: ['The result matches the selected design “Two big buttons”, version 1.'] })
   expect(filed[0]?.build?.files.map(({ name }) => name)).toEqual(['Two big buttons version 1.html', 'Two big buttons version 1.png', 'project-look.css'])
   // It leads to its issue now, and nobody can make a second one.
@@ -90,7 +90,7 @@ test('an issue gets the picked version although the screen went on, and nothing 
   await separate.getByRole('button', { name: 'Cancel' }).click()
   await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
   await build.getByRole('button', { name: 'Create issue' }).click()
-  await expect.poll(() => page.evaluate(() => window.canvased.server.filed[0]?.design?.version)).toBe(1)
+  await expect.poll(() => page.evaluate(() => window.canvased.server.filed[0]?.design?.kept?.version)).toBe(1)
   expect(await page.evaluate(() => window.canvased.server.filed[0]?.build?.files[0]?.name)).toBe('Two big buttons version 1.html')
 })
 
@@ -144,4 +144,25 @@ test('a screen that nobody makes says why, and somebody else can be asked', asyn
   await page.getByRole('option', { name: /agent-b/ }).click()
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
   await expect(page.getByText('Waiting for agent-b')).toBeVisible()
+})
+
+test('“Add to existing issue” waits for the title that stands there', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
+  await page.getByRole('button', { name: 'Pick design' }).click()
+  await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Build this' })
+  const there = dialog.getByRole('button', { name: /^Add to existing issue TST-9/ })
+  await expect(there).toBeEnabled()
+  await dialog.getByRole('textbox', { name: 'Title' }).fill('Build the slow lock screen')
+  await expect(there).toBeDisabled()
+  await expect(there).toBeVisible()
+})
+
+test('an issue on its own canvas is compared with the design that it was made of', async ({ page }) => {
+  await page.goto(`http://127.0.0.1:${process.env['GALLERY_PORT'] ?? ''}/gallery.html?${new URLSearchParams({ mode: 'light', only: 'canvas', has: 'issue' }).toString()}`)
+  const card = page.getByRole('region', { name: 'Canvases' })
+  await expect(card).toContainText('Based on Two big buttons, as you picked it.')
+  await card.getByRole('button', { name: 'Compare' }).click()
+  await expect(page.getByRole('dialog', { name: 'Compare with the design' })).toContainText('Design as you picked it')
 })

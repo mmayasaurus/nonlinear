@@ -633,7 +633,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         OwnerOp::PickToIssue {
             canvas: 1,
             thing: 2,
-            version: None,
+            kept: None,
             notes: Vec::new(),
             issue: serde_json::from_value(json!({"title": "Made of a design"})).unwrap(),
             anyway: false,
@@ -1859,17 +1859,18 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         if let OwnerOp::PublishUpdate { draft, .. } = &mut op {
             *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
         }
-        if let OwnerOp::PickToIssue { version, .. } = &mut op {
-            // Only what is picked, in the version that is there.
+        if let OwnerOp::PickToIssue { kept: seen, .. } = &mut op {
+            // Only what is picked, as the window saw it.
             let last: u32 =
                 s.one("SELECT max(version) FROM canvas_screens WHERE canvas_id = 1 AND n = 2");
-            let kept = json!({"change": 1, "version": last, "size": [390, 844]});
-            let to = json!({"thing": 2, "name": "A", "why": "", "kept": kept});
+            let change: i64 = s.one("SELECT max(n) FROM canvas_changes WHERE canvas_id = 1");
+            let kept = json!({"change": change, "version": last, "size": [390, 844]});
+            let to = json!({"thing": 2, "name": "A", "why": "", "kept": &kept});
             let changes = json!([{"field": "picked", "from": null, "to": to}]);
             let pick = json!({"edit": [{"what": {"canvas": 1}, "changes": changes}]});
             let answer = s.call(&owner, pick).await;
             assert_eq!(answer.status, 200, "{}", answer.body);
-            *version = Some(last);
+            *seen = Some(serde_json::from_value(kept).unwrap());
         }
         let expected = match op {
             OwnerOp::WorkRepo { .. }

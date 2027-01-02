@@ -3231,7 +3231,7 @@ async fn a_drawing_in_two_places() {
         ask(&s, &window, op(json!({"owner":{"change_part":reverse}}))).await;
     assert!(same.is_none());
     let back = json!({"owner":{"screen_back":{"canvas":canvas,"thing":saved.thing,"version":1}}});
-    let _: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
+    let brought: nonlinear_wire::ScreenSaved = ask(&s, &window, op(back)).await;
     let read = json!({"canvas_html":{"canvas":canvas,"thing":name}});
     let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
     assert_eq!((read.version, read.versions.len()), (3, 3));
@@ -3248,14 +3248,21 @@ async fn a_drawing_in_two_places() {
     refused(&s, &a, op(json!({ "canvas_picture": picture }))).await;
     // And one design, too, once it is picked.
     let screen = saved.thing;
-    let to = json!({"thing":screen,"name":"Calm","why":"","kept":{"change":1,"version":3,"size":[390,844]}});
+    let kept = nonlinear_wire::PickedAs {
+        change: brought.change,
+        version: Some(3),
+        size: (390, 844),
+        dark: false,
+        look: None,
+    };
+    let to = json!({"thing":screen,"name":"Calm","why":"","kept":kept});
     let pick =
         json!([{"what":{"canvas":canvas},"changes":[{"field":"picked","from":null,"to":to}]}]);
     let design = |thing| {
         Op::Owner(OwnerOp::PickToIssue {
             canvas,
             thing,
-            version: Some(3),
+            kept: Some(kept.clone()),
             notes: Vec::new(),
             issue: plain("Build the box"),
             anyway: true,
@@ -3268,7 +3275,7 @@ async fn a_drawing_in_two_places() {
     let what = nonlinear_wire::CanvasPiece::Design {
         canvas,
         thing: screen,
-        version: Some(3),
+        kept: Some(kept.clone()),
     };
     let (issue, words) = (built.id, "Here too.".into());
     let there = Op::Owner(OwnerOp::AddToIssue {

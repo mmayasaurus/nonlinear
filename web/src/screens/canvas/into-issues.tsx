@@ -13,6 +13,7 @@ import { Tick } from '../../parts/tick.tsx'
 import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { NewFile } from '../../wire/NewFile.ts'
 import type { NoteLine } from '../../wire/NoteLine.ts'
+import type { PickedAs } from '../../wire/PickedAs.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
@@ -31,10 +32,13 @@ export function useChanged(design: CanvasPick | null, now: CanvasPick | null) {
 }
 export const CHANGED = 'Your pick changed while this was open. Close this window, review the design and try again.'
 
+const CHECKING = 'Checking for similar issues…'
+
 /** One issue that somebody asks for here: of a note, or of the design. */
 export interface Wanted {
   note: CanvasNote | null
-  design: { thing: number; version: number | null } | null
+  /** As this window showed it: its files are of exactly that. */
+  design: { thing: number; kept: PickedAs | null } | null
   /** What is attached as its picture. */
   picture: string | null
   title: string
@@ -73,15 +77,16 @@ export interface Alike {
 /** There may be one like it already. The next press creates it all the same. */
 export class LooksFiled extends Error {}
 
-/** One that may be the same work, and a way to put this there instead. */
-export function AddThere({ alike: [one], off, onAdd }: { alike: readonly Alike[]; off: string | undefined; onAdd: (issue: string) => void }) {
+/** One that may be the same work, and a way to put this there instead. While somebody types, the one before stays, so
+    that nothing jumps. `isFor`: it was found for the title that stands there now, and only then it can be taken. */
+export function AddThere({ alike: [one], isFor, off, onAdd }: { alike: readonly Alike[]; isFor: boolean; off: string | undefined; onAdd: (issue: string) => void }) {
   return (
     <div role="status">
       {one && (
         <div className="canvas-into-same">
           <Icon name="same" size={18} color="acc" />
           <p>Similar issue: <strong>{one.id}</strong>, <Words>{one.title}</Words></p>
-          <Button look="text" label={`Add to existing issue ${one.id}`} off={off} onPress={() => { onAdd(one.id) }}>Add to existing issue</Button>
+          <Button look="text" label={`Add to existing issue ${one.id}`} off={off ?? (isFor ? undefined : CHECKING)} onPress={() => { onAdd(one.id) }}>Add to existing issue</Button>
         </div>
       )}
     </div>
@@ -182,7 +187,7 @@ export function IntoIssues({ check, canvas, now, pickedIssue, issueHref, notes, 
   const sendOne = (row: Row, where?: string) => {
     const title = titleFor(row)
     const wanted = {
-      note: row.note, design: row.note === null && design ? { thing: design.thing, version: design.kept?.version ?? null } : null,
+      note: row.note, design: row.note === null && design ? { thing: design.thing, kept: design.kept ?? null } : null,
       picture: row.note ? row.note.picture : picture && 'sha' in picture ? picture.sha : null, title: title.trim(), description: textOf(row), anyway: alike.current.has(row.key), ...ofRow(row),
     }
     send(row.key, async () => {
@@ -294,7 +299,7 @@ function Line({ row, picture, says, title, text, choices, isOn, onTick, onTitle,
           <Picker label="Status" look="pill" none="Status" choices={choices.statuses} value={of.status ?? choices.status} onChange={(status) => { onOf({ status }) }} />
           <Picker label="Who does it" look="pill" none="Whoever is free" choices={choices.who} value={of.owner ?? FREE} onChange={(who) => { onOf({ owner: who === FREE ? null : who }) }} />
         </div>
-        <AddThere alike={alike} off={off} onAdd={onAdd} />
+        <AddThere {...{ alike, isFor, off, onAdd }} />
         <Problem>{problem}</Problem>
       </div>
     </li>
