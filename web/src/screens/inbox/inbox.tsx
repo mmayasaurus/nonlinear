@@ -1,6 +1,6 @@
 import { Actions } from '../../parts/actions/actions.tsx'
 import { NoticeActions } from '../../parts/actions/lines.tsx'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from 'react'
 import { sendKeyCaps, sendKeyHint, sendsHere } from '../../keys.ts'
 import { whileAway } from '../../parts/away.ts'
 import { Icon } from '../../icons/icon.tsx'
@@ -21,6 +21,8 @@ import { Refused } from '../../parts/refused.tsx'
 import { useSendGuard, useSendWith } from '../../parts/send-with.ts'
 import { TextLink } from '../../parts/link.tsx'
 import { listed } from '../../parts/listed.ts'
+import { More } from '../../parts/long-list.tsx'
+import { number } from '../../parts/number.ts'
 import { Title } from '../../parts/title.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Markdown } from '../../parts/markdown.tsx'
@@ -44,6 +46,9 @@ import { counted } from '../said/said.ts'
 import { viewAddress } from '../yours/saved-views.tsx'
 import { sayInbox, sayNow, sortInbox, type NewsLine } from './lines.ts'
 import './inbox.css'
+
+/** So many suggestions show at first, and with each press. */
+export const SUGGESTED = 15
 
 /** The name of the draft of a comment, among the drafts of its issue. */
 export const COMMENT = 'comment'
@@ -80,12 +85,17 @@ export interface InboxProps extends Pick<FromStore, 'useSend' | 'useUnsaved' | '
   /** There are earlier ones than those in `lines`. */
   hasMore?: boolean
   onMore?: () => void
+  /** How many lines about suggestions there are in all. `lines` has the newest of them. */
+  suggestedTotal?: number | undefined
+  onMoreSuggested?: () => void
   isLoading?: boolean
   /** Why the lines couldn't be read just now. Those that are there stay. */
   problem?: string | undefined
   /** Gives the issue to `to`, ending `from`'s claim if one was shown. Without it there is no button. */
   onGive?: GiveTo
   waitingHref: string
+  /** What an agent suggests for a page, with the answers. */
+  suggestions?: ComponentType<{ page: number; by: string | null; isGone?: boolean }> | undefined
   /** Where the room is in which two agents went back and forth. */
   roomHref?: (circle: CircleView) => string
   messageHref?: (room: CircleView['room']) => string
@@ -103,10 +113,11 @@ export function Inbox(props: InboxProps) {
   const [onlyUnread, setOnlyUnread] = useState(false)
   const sorted = sortInbox(lines, began)
   // Keep the message open after reading it, even when it leaves the filtered list.
-  const all = [...sorted.look, ...sorted.well, ...sorted.before]
+  const all = [...sorted.suggested, ...sorted.look, ...sorted.well, ...sorted.before]
   const unreadOnly = (line: NewsLine) => line.read_at === null
   const unread = all.filter(unreadOnly).map(({ id }) => id)
-  const earlierUnread = hasMore && (unreadCount === undefined || unreadCount > unread.length)
+  const moreSuggested = Math.max(0, (props.suggestedTotal ?? 0) - sorted.suggested.length)
+  const earlierUnread = (hasMore || moreSuggested > 0) && (unreadCount === undefined || unreadCount > unread.length)
   const reading = useRef(new Set<number>())
   const filtering = useRef(false)
   useLayoutEffect(() => {
@@ -118,6 +129,7 @@ export function Inbox(props: InboxProps) {
     if (onlyUnread) for (const id of ids) reading.current.add(id)
     onRead(ids)
   }
+  const suggested = onlyUnread ? sorted.suggested.filter(unreadOnly) : sorted.suggested
   const look = onlyUnread ? sorted.look.filter(unreadOnly) : sorted.look
   const well = onlyUnread ? sorted.well.filter(unreadOnly) : sorted.well
   const before = onlyUnread ? [] : sorted.before
@@ -126,15 +138,23 @@ export function Inbox(props: InboxProps) {
   const total = onlyUnread ? unreadCount : props.total
   const sub = total === undefined ? 'Recent activity. No reply needed.' : `${counted(total, onlyUnread ? 'unread item' : 'item')}. No reply needed.`
   const lost = <Lost {...props} />
+  /** For the button that goes once all suggestions are there. */
+  const lastSuggested: ReturnTo = () => {
+    const last = sorted.suggested.at(-1)
+    if (last) list.current?.focusOn(String(last.id))
+    const has = document.activeElement
+    return has instanceof HTMLElement && has !== document.body ? has : null
+  }
   const list = useRef<PaneListRef>(null)
   const column = useRef<HTMLDivElement>(null)
   const earlier = onlyUnread ? earlierUnread : hasMore
+  const goFurther = onlyUnread && moreSuggested > 0 ? props.onMoreSuggested : onMore
   useEffect(() => {
     const box = column.current?.querySelector<HTMLElement>('.pane-list')
-    if (!box || !earlier || !onMore || isLoading || problem !== undefined) return
+    if (!box || !earlier || !goFurther || isLoading || problem !== undefined) return
     // An unread page can be shorter than the window, even empty.
     const lookAhead = () => {
-      if (box.clientHeight && box.scrollHeight - box.scrollTop - box.clientHeight < 400) onMore()
+      if (box.clientHeight && box.scrollHeight - box.scrollTop - box.clientHeight < 400) goFurther()
     }
     const size = new ResizeObserver(lookAhead)
     size.observe(box)
@@ -143,7 +163,7 @@ export function Inbox(props: InboxProps) {
       size.disconnect()
       box.removeEventListener('scroll', lookAhead)
     }
-  }, [earlier, isLoading, onMore, problem, lines, onlyUnread])
+  }, [earlier, isLoading, goFurther, problem, lines, onlyUnread])
   // "Leave it" takes its line away. The line after it has the focus then, or the one before.
   const goOn: ReturnTo = () => {
     const at = all.findIndex(({ id }) => id === shown?.id)
@@ -184,11 +204,12 @@ export function Inbox(props: InboxProps) {
   const isSince = since !== null && [...look, ...well].every(({ at }) => at >= since)
   const awayPart = <>While you were away{isSince && <small>Since <When at={since} /></small>}</>
   const groups = [
+    ...group('suggested', 'Suggested', suggested, { isPart: true, ...(moreSuggested > 0 && !onlyUnread && { note: number(suggested.length + moreSuggested) }) }),
     ...group('look', 'Worth a look', look, { part: awayPart }),
     ...group('well', 'Went well', well, look.length === 0 ? { part: awayPart } : {}),
     ...group('before', 'Before that', before, { note: undefined, isPart: true }),
   ]
-  const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore)
+  const hasUnread = unread.length > 0 || (unreadCount !== undefined ? unreadCount > 0 : hasMore || moreSuggested > 0)
   return (
     <Screen
       title="Inbox"
@@ -235,6 +256,12 @@ export function Inbox(props: InboxProps) {
               read(unread.filter((id) => id === next ? !onlyUnread : id === shown?.id))
             }}
           />
+          {moreSuggested > 0 && props.onMoreSuggested && (
+            <div className="inbox-more inbox-suggested">
+              <span role="status">{number(sorted.suggested.length)} of {number(sorted.suggested.length + moreSuggested)} suggested</span>
+              <More count={Math.min(SUGGESTED, moreSuggested)} isLoading={isLoading} onPress={props.onMoreSuggested} returnTo={lastSuggested} />
+            </div>
+          )}
           {onlyUnread && unread.length === 0 && !problem && (
             <p className="inbox-more" role="status">{earlierUnread ? 'Looking for unread items…' : 'No unread activity.'}</p>
           )}
@@ -252,11 +279,17 @@ export function Inbox(props: InboxProps) {
 /** A comment that was written here, and whose line went away meanwhile. It is still a draft
     of its issue, and the page of that issue shows it in its own field. Here it would be
     nowhere. Only what had a line during this visit: other drafts belong to other pages. */
-function Lost({ lines, useAllDrafts, write }: InboxProps) {
+function Lost({ lines, useAllDrafts, write, suggestions: Suggestions }: InboxProps) {
   const all = useAllDrafts()
   const now = new Set(lines.flatMap(({ issue }) => issue ?? []))
   const [had, setHad] = useState<ReadonlySet<string>>(now)
   if ([...now].some((issue) => !had.has(issue))) setHad(new Set([...had, ...now]))
+  // The same for what was written about a suggestion that somebody else has answered.
+  const pages = lines.flatMap(({ page_suggested: page, by }) => (page ? [{ page: page.id, by }] : []))
+  const [hadPages, setHadPages] = useState(pages)
+  const isIn = (some: typeof pages, { page, by }: typeof pages[number]) => some.some((one) => one.page === page && one.by === by)
+  const newPages = pages.filter((one) => !isIn(hadPages, one))
+  if (newPages.length > 0) setHadPages([...hadPages, ...newPages])
   const drafts = Object.fromEntries(all.filter(({ name, about }) => name === COMMENT && had.has(about)).map(({ about, from, text }) => [about, { from, text }]))
   return (
     <div className="pane-lost">
@@ -270,6 +303,7 @@ function Lost({ lines, useAllDrafts, write }: InboxProps) {
           write(issue, COMMENT, null)
         }}
       />
+      {Suggestions && hadPages.filter((one) => !isIn(pages, one)).map(({ page, by }) => <Suggestions key={`${String(page)} ${by ?? ''}`} {...{ page, by }} isGone />)}
     </div>
   )
 }
@@ -278,7 +312,7 @@ const rowOf = ({ issue }: NewsLine, { row }: Pick<InboxProps, 'row'>) => (issue 
 
 function lineSaid(line: NewsLine, props: InboxProps) {
   const row = rowOf(line, props)
-  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.page_note ? [line.page_note.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
+  return [line.read_at === null ? 'New' : '', sayInbox(line), ...(line.page_note ?? line.page_suggested ? [(line.page_note ?? line.page_suggested)?.name] : line.circle ? [inTheRoom(line.circle)] : line.kind === 'update_drafted' ? [projectOf(line, props.projects)] : [line.issue, row?.title]), sayNow(line, row)].filter(Boolean).join(', ')
 }
 
 const inTheRoom = ({ between: [a, b], room_name: name }: CircleView) => `${a} and ${b}, in the room of ${name}`
@@ -295,7 +329,7 @@ function Line({ line, row, projects }: { line: NewsLine; row: IssueRow | undefin
           <span className="news-when"><When at={line.at} /></span>
         </span>
         <span className="news-second">
-          <span className="news-about"><Title>{line.page_note ? line.page_note.name : line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue'))}</Title></span>
+          <span className="news-about"><Title>{line.page_note?.name ?? line.page_suggested?.name ?? (line.kind === 'update_drafted' ? projectOf(line, projects) : line.circle ? inTheRoom(line.circle) : row ? `${row.id}, ${row.title}` : (line.issue ?? (line.kind === 'triage' ? 'Triage' : line.kind === 'in_view' ? 'Saved view' : line.room ? 'Rooms' : 'No issue')))}</Title></span>
           {now !== null && <span className="news-now"><Words>{now}</Words></span>}
           {isNew && <span className="news-dot" role="img" aria-label="New" />}
         </span>
@@ -315,6 +349,7 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
     case 'sent_back': return <Icon name="undo" size={17} color="prog" />
     case 'woke': return <Icon name="moon" size={17} />
     case 'reaction': return <Icon name="smile" size={17} />
+    case 'page_suggested':
     case 'page_note': return <Icon name="docs" size={17} color="acc" />
     case 'update_drafted': return <Icon name="goal" size={17} color="acc" />
     case 'vote_ended': return <Icon name="number" size={17} />
@@ -329,12 +364,14 @@ function NewsMark({ line: { kind } }: { line: NewsLine }) {
   }
 }
 
-function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts }: InboxProps & { line: NewsLine }) {
+function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hrefOf, messageHref, today, onGive, off, useSend, useUnsaved, useDrafts, suggestions: Suggestions }: InboxProps & { line: NewsLine }) {
   const row = rowOf(line, { row: rowNamed })
   // The server has the ID of today, and the window can have a newer one.
   const issue = row?.id ?? line.issue
   const note = line.page_note
-  const noteHref = note && `${pageHref(note)}&note=${String(note.note)}`
+  const suggested = line.page_suggested
+  // A suggestion has its card in the page, and isn't among its notes.
+  const noteHref = note && (note.suggestion ? pageHref(note) : `${pageHref(note)}&note=${String(note.note)}`)
   const view = line.kind === 'in_view' && issue === null && line.view !== undefined ? viewAddress(line.view) : undefined
   const says = sayInbox(line)
   const now = sayNow(line, row)
@@ -351,10 +388,12 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
           : <span className="opened-face"><AgentPortrait name={line.by} face={crew.find(({ name }) => name === line.by)?.portrait} size={52} /></span>
       }
       who={<h2><Words>{says}</Words></h2>}
-      about={note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink>
+      about={suggested ? <TextLink href={pageHref(suggested)}><Words>{suggested.name}</Words></TextLink>
+        : note && noteHref ? <TextLink href={noteHref}><Words>{note.name}</Words></TextLink>
         : view ? <TextLink href={view}><Words>{views?.find(({ id }) => id === line.view)?.name ?? 'Saved view'}</Words></TextLink>
         : line.kind === 'update_drafted' && line.project !== undefined ? <TextLink href={`/project/${String(line.project)}?way=updates`}><Words>{projectOf(line, projects)}</Words></TextLink> : issue !== null && <TextLink href={hrefOf(issue)}><Words>{row ? `${issue}, ${row.title}` : issue}</Words></TextLink>}
     >
+      {suggested && Suggestions && <Suggestions page={suggested.id} by={line.by} />}
       {line.room && messageHref && <Button icon="rooms" href={messageHref(line.room)}>Open room</Button>}
       {line.text && (
         <div className="news-said">
@@ -375,7 +414,7 @@ function Shown({ line, projects, views, crew, teams, crewNow, row: rowNamed, hre
           })}
         </div>
       )}
-      {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>Open note</Button></div>}
+      {noteHref && <div className="opened-acts"><Button icon="docs" href={noteHref}>{note.suggestion ? 'Open page' : 'Open note'}</Button></div>}
       {view && <div className="opened-acts"><Button icon="list" href={view}>Open view</Button></div>}
       {line.kind === 'update_drafted' && line.project !== undefined && <div className="opened-acts"><Button icon="goal" href={`/project/${String(line.project)}?way=updates`}>Open project</Button></div>}
       {line.kind === 'triage' && <div className="opened-acts"><Button icon="triage" href="/triage">Open Triage</Button></div>}

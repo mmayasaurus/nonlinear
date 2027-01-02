@@ -581,7 +581,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 35] = [
+    const MAY: [(&str, &str); 37] = [
         // An editor draft and its recovery copy aren't changes to the file.
         ("code/saves.rs", "code_draft released_code_copy"),
         // When somebody was last heard from.
@@ -629,6 +629,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("inbox.rs", "note_told_on_the_mac"),
         ("mac_models.rs", "mac_model_started"),
         ("notices.rs", "notice_to_send"),
+        // The press has history. Sending its notice and hearing back are receipts.
+        ("stop_all.rs", "stop_notice"),
         ("pulls.rs", "saw_pulls"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as runs_with"),
@@ -636,6 +638,11 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("store.rs", "keep_word"),
         // The words of an answer in a chat as they come, and lines of Nonlinear's own there.
         ("chat_says.rs", "chat_note save_words"),
+        // Progress of the same note. The owner’s choice and the switch each have history.
+        (
+            "handoff.rs",
+            "refresh_when_quiet refresh_written refresh_failed",
+        ),
         // One of the two calls the other.
         ("store.rs", "without_history"),
         // Which displaced copies were cleared or left to another writer.

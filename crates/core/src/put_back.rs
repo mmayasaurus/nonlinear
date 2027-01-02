@@ -170,6 +170,7 @@ pub(crate) fn note(
         "UPDATE sessions SET companion_heard = NULL WHERE companion_heard IS NOT NULL",
         [],
     )?;
+    crate::stop_all::leave_behind(&tx, Some(dir))?;
     end_approvals(&tx)?;
     finding_off(&tx, now, reset)?;
     // Revoke before agents can sign on. A later retry must leave new grants alone.
@@ -367,6 +368,12 @@ fn highest_in_db(conn: &Connection, table: &str) -> rusqlite::Result<i64> {
 
 fn pause_chats(conn: &Connection, now: Ms) -> rusqlite::Result<()> {
     crate::chat_context::pause(conn, now)?;
+    crate::handoff::interrupt(conn, i64::MAX)?;
+    conn.execute(
+        "UPDATE chat_said SET previous=NULL WHERE previous IS NOT NULL",
+        [],
+    )?;
+    conn.execute("UPDATE chats SET fill=NULL WHERE fill IS NOT NULL", [])?;
     // A listener, and any permission to send its key, belonged to that
     // particular running program. The owner can reconnect it explicitly.
     conn.execute(
@@ -579,6 +586,7 @@ pub(crate) fn leave_that_day(tx: &Tx, way: Way<'_>) -> Result<Settled, CoreError
     chat_says::end_coming_through(&step_tx, chat_through)?;
     close_offers(step_tx.conn, chat_through)?;
     if clear_global {
+        crate::stop_all::leave_behind(step_tx.conn, None)?;
         end_approvals(step_tx.conn)?;
         pause_chats(step_tx.conn, step_tx.now)?;
         step_tx

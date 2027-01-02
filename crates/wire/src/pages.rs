@@ -27,6 +27,14 @@ pub struct WritePage {
     pub take_out: bool,
     pub beside: bool,
     pub cuts: bool,
+    /// Keeps the changes beside the page for somebody to decide. Whoever can only suggest needn't say so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub suggest: Option<bool>,
+    /// Why, in one line, if the changes become suggestions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,8 +61,17 @@ pub enum Wrote {
         writers: Vec<String>,
         of_the_owner: u32,
         share: u8,
+        /// The text waits beside the page under this number, unless its writer goes on.
+        #[serde(default)]
+        suggestion: i64,
     },
     WhichStart,
+    /// The page is as it was. None if the text changes nothing.
+    Suggested {
+        ids: Vec<i64>,
+        /// Nobody said why yet.
+        no_why: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +116,10 @@ pub struct PageLine {
     pub at: i64,
     pub private: bool,
     pub only_owner_writes: bool,
+    /// Agents can suggest changes, and only the owner writes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+    pub suggests: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,6 +141,14 @@ pub struct PageView {
     pub readers: Vec<PageReader>,
     /// Its files. The text names the ones it shows as `/file/12`.
     pub files: Vec<crate::FileView>,
+    /// So many suggestions wait beside it. None of their words are in `text`.
+    #[serde(default)]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<u32>"))]
+    pub suggestions: u32,
+    /// The agents that the owner lets decide on suggestions here. Only the owner is told.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<String>>"))]
+    pub deciders: Vec<String>,
 }
 
 /// What the map says of a page beside its line.
@@ -268,7 +297,15 @@ pub enum PageHow {
     Joined,
     NotTaken,
     PutBack,
-    Renamed { from: String, name: String },
+    Renamed {
+        from: String,
+        name: String,
+    },
+    /// The version's author suggested it, and `by` accepted it.
+    Accepted {
+        by: String,
+        suggestion: i64,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,7 +341,12 @@ pub enum PageAction {
     Access {
         private: bool,
         only_owner_writes: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+        suggests: bool,
     },
+    /// The agents that may decide on suggestions here. Nobody at first.
+    Deciders(Vec<String>),
     PutBack {
         version: u32,
         from: String,
@@ -317,4 +359,161 @@ pub enum PageAction {
         how: Settle,
         from: String,
     },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionsOf {
+    Page(i64),
+    /// Only this one, by its number.
+    One(i64),
+}
+
+/// What a page has waiting beside it, and what was decided.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct PageSuggestions {
+    pub page: i64,
+    pub name: String,
+    /// The page as it is now. An answer names this version.
+    pub version: u32,
+    /// The page with all that waits and still fits, only to be looked at.
+    pub text: String,
+    /// What differs from the page in `text`. Places of two suggestions never overlap there.
+    pub marks: Vec<SuggestedMark>,
+    pub waiting: Vec<SuggestionView>,
+    /// The newest first, as many as were asked for.
+    pub past: Vec<SuggestionView>,
+    pub past_total: u32,
+}
+
+/// One piece of a text, such as a paragraph or a row of a table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SuggestedMark {
+    pub suggestion: i64,
+    /// Counted from 0. For a piece that goes it is the line that stands there then.
+    pub line: u32,
+    pub was: Option<String>,
+    pub now: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SuggestionView {
+    pub id: i64,
+    /// Which words of it these are. It is another number after each edit.
+    pub revision: u32,
+    pub author: String,
+    pub at: crate::Ms,
+    /// Why. Empty if nobody said.
+    pub why: String,
+    /// Each passage with what would stand there. All of them are decided together.
+    pub places: Vec<SuggestedPlace>,
+    /// The passages changed since. `now` is what the page has there, and `text` the suggestion.
+    /// As long as there is one, it can't be accepted.
+    pub changed: Vec<PageConflict>,
+    /// More than half of the page. Both texts, section by section.
+    pub sections: Vec<PageStretch>,
+    /// It is a write that would have left out too much. It goes if its writer goes on.
+    pub refused: bool,
+    /// Who else changed its words.
+    pub helped: Vec<String>,
+    pub replies: Vec<crate::NoteReply>,
+    pub decided: Option<SuggestionDecided>,
+    /// Whether whoever asks may accept, change or decline it, or take the decision back.
+    pub may_decide: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SuggestedPlace {
+    pub was: String,
+    pub now: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SuggestionDecided {
+    pub how: SuggestionEnd,
+    pub by: String,
+    pub at: crate::Ms,
+    pub why: Option<String>,
+    /// The version that came of it. None if the page said the same already.
+    pub version: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionEnd {
+    Accepted,
+    Declined,
+    Withdrawn,
+}
+
+/// An answer to suggestions of one page.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct AnswerSuggestions {
+    pub ids: Vec<i64>,
+    pub answer: SuggestionAnswer,
+    pub why: Option<String>,
+    /// The version of the page that was read. Only its author's "withdraw" and "undo" do without.
+    pub version: Option<u32>,
+    /// The `revision` of each of `ids` that was read, in their order. Without one where `version`
+    /// is without one.
+    #[serde(default)]
+    pub revisions: Vec<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionAnswer {
+    Accept,
+    Decline,
+    /// Its author takes it back.
+    Withdraw,
+    /// Opens it again, and takes what was accepted out of the page.
+    Undo,
+    /// Other words, one text for each of its `places`, or of `changed` if there are any. It waits on.
+    Edit(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SuggestionsAnswered {
+    pub done: Vec<i64>,
+    /// These wait on, and why.
+    pub skipped: Vec<SuggestionSkipped>,
+    /// The page as it is now.
+    pub version: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct SuggestionSkipped {
+    pub id: i64,
+    pub reason: SuggestionStays,
+    /// What the page has there now, and the suggestion, where somebody has to look again.
+    pub places: Vec<PageConflict>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum SuggestionStays {
+    /// The passage changed since.
+    Changed,
+    /// The page has another version than whoever answered had read.
+    Stale,
+    /// Somebody gave it other words since.
+    Edited,
+    /// Whoever answered wrote it or helped with it, or may not decide.
+    NotYours,
+    /// Somebody else was first.
+    Answered,
 }

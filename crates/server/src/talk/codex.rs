@@ -570,6 +570,9 @@ impl Talk for Chat {
                     // Even after Stop, collect the turn ID to interrupt a late start.
                     // end() releases its listener immediately for the next press.
                     let result = (|| {
+                        if to.stopped() {
+                            return Ok(super::STOPPED);
+                        }
                         let answer = request(&link, "turn/start", params, &AtomicBool::new(false))?;
                         let turn = answer["turn"]["id"].as_str().ok_or_else(version)?;
                         *active.turn.lock().unwrap_or_else(PoisonError::into_inner) =
@@ -942,6 +945,25 @@ fn receive(
                 };
                 Heard::Reading(limit)
             }
+            "thread/tokenUsage/updated" if p["turnId"] == turn => {
+                super::fill::codex(to, &p["tokenUsage"]);
+                continue;
+            }
+            "model/rerouted" if p["turnId"] == turn => {
+                if let Some(name) = p["toModel"].as_str() {
+                    to.send(Heard::AnsweredAs(name.into()));
+                }
+                continue;
+            }
+            "item/completed" if item["type"] == "contextCompaction" && p["turnId"] == turn => {
+                let Some(id) = item["id"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                Heard::Shortened {
+                    id: id.into(),
+                    before: None,
+                }
+            }
             "item/started" | "item/completed" => {
                 if line["method"] != "item/completed" || item["type"] != "agentMessage" {
                     continue;
@@ -1137,6 +1159,10 @@ fn prose(item: &Value, works: bool) -> bool {
 }
 
 fn safe_item(item: &Value, works: bool) -> bool {
+    if item["type"] == "contextCompaction" {
+        return item.as_object().is_some_and(|fields| fields.len() == 2)
+            && item["id"].as_str().is_some_and(|id| !id.is_empty());
+    }
     matches!(
         item["type"].as_str(),
         Some("agentMessage" | "userMessage" | "reasoning")

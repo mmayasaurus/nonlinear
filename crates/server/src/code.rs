@@ -83,6 +83,20 @@ pub(crate) fn read(app: &App, op: WindowOp) -> Result<Value, Refusal> {
     }
 }
 
+/// Use exactly the comparison and visibility rules of the Changes page.
+pub(crate) fn uncommitted(app: &App, root: &Fenced) -> Result<Vec<String>, Refusal> {
+    let folder = Folder::at(app, root)?;
+    let (base, _) = folder.base(Against::LastCommit)?;
+    let mut said = Said::default();
+    let changes = folder.changes(&base, &[], &mut said)?;
+    Ok(changes
+        .files
+        .into_keys()
+        .filter(|name| !changes.hidden.contains(name))
+        .map(str::to_owned)
+        .collect())
+}
+
 /// What a file was called before, and what happened to it.
 struct Changes<'a> {
     files: BTreeMap<&'a str, (Option<&'a str>, CodeHow)>,

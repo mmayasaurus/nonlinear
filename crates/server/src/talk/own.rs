@@ -3,7 +3,7 @@
 //!
 //! **A conversation here isn't the engine.** Ten quiet minutes, a Stop or another setting end
 //! the conversation, and the model stays in the memory. It ends by "Stop" at the model, when
-//! another one takes its place, or with the server.
+//! another one takes its place, with Stop everything, or with the server.
 //!
 //! No tool is ever sent. A chat has none because none is built here.
 
@@ -73,7 +73,7 @@ pub(crate) struct Own {
     /// isn't here hasn't been asked yet.
     forms: Mutex<BTreeMap<i64, Option<Form>>>,
     /// Which chats are with which model.
-    chats: Mutex<BTreeMap<i64, i64>>,
+    chats: Mutex<BTreeMap<(i64, i64), usize>>,
     /// Permission to load a model, tied to the engine the owner saw.
     allowed: Mutex<BTreeMap<i64, i64>>,
     /// A compatible server gives no load state. Warn before its first use, not on every turn.
@@ -169,6 +169,10 @@ impl Own {
             return usize::try_from(tokens).ok().filter(|n| *n > 0);
         }
         let (model, _, _) = as_it_runs(model, self.runs.of(id).as_deref());
+        Self::start_limit(&model)
+    }
+
+    fn start_limit(model: &MacModel) -> Option<usize> {
         if model.engine.kind == nonlinear_wire::EngineKind::LlamaCpp {
             return super::llama::context_limit(&model.start);
         }
@@ -217,8 +221,10 @@ impl Own {
 
     pub(crate) fn chats_with(&self, model: i64) -> Vec<i64> {
         let chats = lock(&self.chats);
-        let with = chats.iter().filter(|(_, with)| **with == model);
-        with.map(|(chat, _)| *chat).collect()
+        chats
+            .keys()
+            .filter_map(|&(chat, with)| (with == model).then_some(chat))
+            .collect()
     }
 
     /// What the picker offers. One that was put away isn't there, and neither is one that
@@ -460,7 +466,8 @@ impl Own {
                 }
             }
         }
-        lock(&self.chats).insert(chat, model.id);
+        // A text-only handoff may be in flight alongside the quiet conversation.
+        *lock(&self.chats).entry((chat, model.id)).or_default() += 1;
         Ok(Box::new(Conversation {
             own: Arc::clone(self),
             chat,
@@ -608,7 +615,14 @@ impl Talk for Conversation {
 impl Drop for Conversation {
     fn drop(&mut self) {
         self.stop();
-        lock(&self.own.chats).remove(&self.chat);
+        let mut chats = lock(&self.own.chats);
+        let key = (self.chat, self.model);
+        if let Some(n) = chats.get_mut(&key) {
+            *n -= 1;
+            if *n == 0 {
+                chats.remove(&key);
+            }
+        }
     }
 }
 
@@ -624,6 +638,7 @@ struct Answer {
 pub(super) enum Ended {
     /// Somebody pressed Stop, or nobody listens any more.
     Stopped,
+    WorkStopped,
     Longest,
     /// It broke off, and nobody can say more.
     BrokeOff,
@@ -656,6 +671,7 @@ impl Answer {
         runtime.shutdown_background();
         self.said.answer.send(match ended {
             Ok(()) | Err(Ended::Stopped) => Heard::TurnEnded,
+            Err(Ended::WorkStopped) => super::STOPPED,
             Err(Ended::Longest) => Heard::Stopped(LONGEST),
             Err(Ended::BrokeOff) => Heard::Ended(None),
             Err(Ended::Says(says)) => Heard::Problem(says),
@@ -705,7 +721,11 @@ impl Answer {
             // A queued request or a second form can be much later. Check
             // the current catalog just before sending any words.
             let still_chosen = || -> Result<(), Ended> {
-                let current = self.app()?.store.mac_model(self.model)?;
+                let app = self.app()?;
+                if app.store.work_stopped() {
+                    return Err(Ended::WorkStopped);
+                }
+                let current = app.store.mac_model(self.model)?;
                 if current.is_away {
                     return Err(Ended::Says(AWAY.into()));
                 }
@@ -715,7 +735,7 @@ impl Answer {
                 Ok(())
             };
             still_chosen()?;
-            let door = match &reach {
+            let (door, window) = match &reach {
                 Some(door) => door,
                 None => &self.reach(engine, &model).await?,
             };
@@ -736,7 +756,8 @@ impl Answer {
             let status = answer.status().as_u16();
             if answer.status().is_success() {
                 self.own.settle(model.id, Some(form));
-                return self.listen(form, answer.into_body()).await;
+                super::fill::included(&self.said, &question);
+                return self.listen(form, answer.into_body(), door, *window).await;
             }
             let said = timeout(LAST, reach::whole(answer)).await;
             let said = said.unwrap_or_default();
@@ -773,7 +794,11 @@ impl Answer {
     }
 
     /// The door of the model, once it is open.
-    async fn reach(&self, engine: &Arc<dyn Engine>, model: &MacModel) -> Result<Reach, Ended> {
+    async fn reach(
+        &self,
+        engine: &Arc<dyn Engine>,
+        model: &MacModel,
+    ) -> Result<(Reach, Option<u64>), Ended> {
         if engine.ours().is_none() {
             // It may ask the program, so it does that beside this. Stop counts meanwhile, too.
             let (asked, about) = (Arc::clone(engine), model.clone());
@@ -795,16 +820,29 @@ impl Answer {
         }
         let is = is.wait_for(|is| !starting(is)).await;
         match is.map(|is| is.clone()) {
-            Ok(Is::Ready) => Ok(run.reach.clone()),
+            Ok(Is::Ready) => {
+                let (running, _, _) = as_it_runs(model.clone(), Some(&run));
+                Ok((
+                    run.reach.clone(),
+                    Own::start_limit(&running).map(|n| n as u64),
+                ))
+            }
             Ok(Is::Failed { says, .. }) => Err(Ended::Says(says)),
             Ok(Is::Waiting | Is::Starting | Is::Ended) | Err(_) => Err(Ended::BrokeOff),
         }
     }
 
-    async fn listen(&self, form: Form, mut body: hyper::body::Incoming) -> Result<(), Ended> {
+    async fn listen(
+        &self,
+        form: Form,
+        mut body: hyper::body::Incoming,
+        door: &Reach,
+        window: Option<u64>,
+    ) -> Result<(), Ended> {
         let answer = &self.said.answer;
         let mut reader = form.reader();
         let (mut end, mut used) = (None, (0, 0));
+        let mut count = crate::keys::count::Count::default();
         // Once it has said how it ended, only its tokens are waited for. It needn't close.
         let mut until: Option<Instant> = None;
         while !reader.is_over() {
@@ -816,9 +854,19 @@ impl Answer {
             let Some(bytes) = frame.data_ref() else {
                 continue;
             };
-            for piece in reader.read(bytes) {
+            for piece in reader.read_with_usage(bytes, |usage| {
+                count.hear(form, usage);
+            }) {
                 let heard = match piece {
-                    Piece::Model(_) => continue,
+                    Piece::Model(name) => {
+                        if let Some(key) = &door.key
+                            && let Ok(word) = std::str::from_utf8(key.open())
+                            && name.contains(word)
+                        {
+                            continue;
+                        }
+                        Heard::AnsweredAs(name)
+                    }
                     Piece::Thinks => Heard::Thinks,
                     // Words after an end would belong to nothing.
                     Piece::Words(words) if end.is_none() => Heard::Words(words),
@@ -841,6 +889,10 @@ impl Answer {
                     return Err(Ended::Stopped);
                 }
             }
+        }
+        if let Some(tokens) = count.tokens(form) {
+            let of = window.and_then(|n| n.try_into().ok());
+            super::fill::sent(answer, tokens, of);
         }
         if used != (0, 0) {
             let app = self.app()?;
@@ -938,6 +990,16 @@ fn so_far(
     shorter: &mut Vec<(usize, Turn)>,
 ) -> Result<Vec<Turn>, Ended> {
     let mut turns = Vec::new();
+    // The writer (before == 0) already has its own bounded history.
+    if before != 0
+        && let Some(words) = store.chat_seed(chat)?
+    {
+        turns.push(Turn {
+            is_owner: true,
+            words,
+            pictures: Vec::new(),
+        });
+    }
     for said in store.chat_turns_before(chat, before)? {
         let is_owner = match said.by {
             SaidBy::Owner if said.state == SaidState::Whole => true,

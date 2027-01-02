@@ -22,7 +22,7 @@ use crate::views::shown;
 use crate::{Actor, CoreError, Ctx, Store};
 pub use find_again::find_again;
 pub(crate) use pick::{becomes, now, set, tidied};
-pub(crate) use screens::{designer, to_fill, versions};
+pub(crate) use screens::{designer, last_version, to_fill, versions};
 pub use shot::CanvasTarget;
 pub(crate) use undo::undo_event;
 

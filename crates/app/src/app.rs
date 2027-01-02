@@ -60,6 +60,7 @@ const A_WINDOW: Duration = Duration::from_secs(10);
 const A_LIST: Duration = Duration::from_secs(5);
 
 /// Where our page shows these. The page may take over by itself: see `go`.
+const STOP_ALL: &str = "/crew?stop=ask";
 const WAITING_ON_YOU: &str = "/waiting";
 /// Appearance takes this for the wish to have the built-in look again, and offers an undo.
 const BUILT_IN_LOOK: &str = "/preferences/look?look=built-in";
@@ -1289,7 +1290,15 @@ impl Nonlinear {
         };
         let leads_there = match id.filter(is_plain) {
             None => {
-                ["/", WAITING_ON_YOU, INBOX, NEW_ISSUE, BUILT_IN_LOOK].contains(&address)
+                [
+                    "/",
+                    WAITING_ON_YOU,
+                    STOP_ALL,
+                    INBOX,
+                    NEW_ISSUE,
+                    BUILT_IN_LOOK,
+                ]
+                .contains(&address)
                     || address
                         .strip_prefix("/waiting?open=ask-")
                         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
@@ -1577,6 +1586,7 @@ impl Nonlinear {
             Entry::QuickAdd => self.on_main(Self::toggle_quick),
             Entry::NewIssue => self.go(NEW_ISSUE, None),
             Entry::Waiting => self.go(WAITING_ON_YOU, None),
+            Entry::StopAll => self.go(STOP_ALL, None),
             Entry::BuiltInLook => self.go(BUILT_IN_LOOK, None),
             Entry::Guide => self.open_guide(),
             Entry::Licenses => {
@@ -1681,9 +1691,10 @@ impl Nonlinear {
     fn look_who_works(self: &Arc<Self>) {
         let me = Arc::clone(self);
         thread::spawn(move || {
+            let stopped = matches!(&me.life().now, Now::Running(running) if running.store.upgrade().is_some_and(|store| store.work_stopped()));
             let at_work = me.at_work();
             if let Some(bar) = me.bar.get() {
-                let _ = bar.show_at_work(at_work);
+                let _ = bar.show_at_work(at_work, stopped);
             }
         });
     }

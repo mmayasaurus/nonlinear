@@ -328,3 +328,33 @@ pub struct PauseView {
     pub at: Ms,
     pub until: Option<Ms>,
 }
+
+/// The same list before the press and afterwards. Only the latter has a stop number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct WorkStop {
+    pub file_saved: bool,
+    pub event: Option<i64>,
+    pub at: Option<Ms>,
+    pub chats: Vec<StoppedChat>,
+    pub asked: Vec<AskedToStop>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct StoppedChat {
+    pub chat: i64,
+    pub crew: Option<i64>,
+    pub name: String,
+    pub model: String,
+    pub finishing: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct AskedToStop {
+    pub crew: i64,
+    pub place: String,
+    pub issues: Vec<String>,
+    pub heard_at: Option<Ms>,
+}

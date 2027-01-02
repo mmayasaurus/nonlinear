@@ -138,13 +138,41 @@ pub struct ScreenFinding {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ScreenFault {
     /// To 1, as WCAG counts it.
-    Contrast { is: f64, needs: f64 },
+    Contrast {
+        is: f64,
+        needs: f64,
+    },
     /// In pixels, how much of it shows and how much there is.
-    CutOff { side: Side, shows: f64, needs: f64 },
+    CutOff {
+        side: Side,
+        shows: f64,
+        needs: f64,
+    },
     /// The screen as a whole has more in it than it shows. In pixels.
-    Overflow { side: Side, shows: f64, needs: f64 },
+    Overflow {
+        side: Side,
+        shows: f64,
+        needs: f64,
+    },
     /// Too small to press. In pixels.
-    Small { w: f64, h: f64, needs: f64 },
+    Small {
+        w: f64,
+        h: f64,
+        needs: f64,
+    },
+    /// Another part covers this much of the same space.
+    Overlap {
+        w: f64,
+        h: f64,
+    },
+    Picture {},
+    Link {},
+    Look {
+        property: String,
+        actual: String,
+        name: String,
+        expected: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

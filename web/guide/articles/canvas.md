@@ -2,11 +2,12 @@
 title: Canvas
 chapter: Pages and Docs
 screens: [/canvas/:canvas]
+does: [check-design]
 related: [canvases, pages, chats]
 words: [design, sketch, mockup, screen, note, drawing, touch up, send, export, PNG, SVG, duplicate a part, delete a part, move note, send text only, add a note to these marks, custom size, request a change for all, undo screen edit, redo screen edit, show original, show changes, resume edits]
 files: [web/src/screens/canvas/, web/src/screens/canvas/picture/editor.tsx]
 gallery: [canvas]
-checked: 2027-01-01 a34a617b48
+checked: 2027-01-01 730bc16534
 tried: not yet
 ---
 Use a canvas to sketch a design, compare screens from agents and leave feedback exactly where it belongs.
@@ -20,7 +21,7 @@ Use a canvas to sketch a design, compare screens from agents and leave feedback 
 - Choose `button:Show original` to see the screen before your edits, then `button:Show changes` to return. You can undo or redo individual edits until you choose `button:Save`. Saving creates one version. Open **Changes** to undo or redo the whole version. If Nonlinear can’t combine your edits with someone else’s, it keeps both versions. Find the earlier one under **Restore version** in the screen’s menu.
 - To continue an unfinished edit, reopen the canvas and choose `button:Resume edits…`, then choose a draft.
 - Choose **Write a note**, then **A part of a screen**. Click the part, write your feedback and choose `button:Add note`. If you can’t select a part, try **An area** and drag around it.
-- Keep a Nonlinear window open so agents can check their designs for faint text, cut-off text and small buttons. Agents can see what you select on the canvas, even when you’re chatting with them in another app.
+- Click the number of findings below a screen to [check a design](guide:check-design). Keep a Nonlinear window open so agents can check their designs too. Agents can see what you select on the canvas, even when you’re chatting with them in another app.
 - Drop a picture on the canvas, select it and choose `button:Touch up…`. Crop, paint or choose `button:Remove background`. Choose `button:Save as a copy` to keep both pictures.
 - Open **More** → `button:Send to…`. Choose what to send and where. For an issue, **Current drawing** sends a copy and **Linked** shows the latest drawing. For a page or room, choose **Whole canvas**. Choose `button:Send`.
 - To keep a file, choose **More** → `button:Save as…`. Pick a format and choose `button:Save…`. Choose a single HTML screen if you want the HTML option.

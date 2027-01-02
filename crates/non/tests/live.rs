@@ -415,7 +415,7 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     std::fs::remove_file(path).unwrap();
     let check = agent.types(command(&saved, "non canvas check"));
     assert!(
-        check.contains("20. Contrast is 4.4:1. The minimum is 4.5:1.") && !check.contains("\n21. "),
+        check.contains("20. The text doesn’t stand out enough against the background. Contrast is 4.4:1. The minimum is 4.5:1.") && !check.contains("\n21. "),
         "{check}"
     );
     let rest = agent.types(command(
@@ -461,7 +461,9 @@ fn an_agent_looks_at_its_screen_mends_it_and_says_so() {
     }
     let clean = mcp.does("canvas_check", with(json!({"name":"#2"})));
     assert!(
-        clean.contains("Couldn't measure contrast for 1 text element"),
+        clean.contains(
+            "Nonlinear couldn’t measure the contrast of some text. Affected: 1 text element"
+        ),
         "{clean}"
     );
     let picture = |mcp: &mut common::mcp::Mcp, given| {

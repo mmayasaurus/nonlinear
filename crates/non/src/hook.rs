@@ -288,7 +288,38 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     // seldom. Most sessions on a Mac are none of an agent of ours, and they ask no more
     // often than this whose they are.
     let tasks = event.tasks(program);
-    let due = report != Report::Working || once(heard).is_due(EVERY);
+    // Wake once per run and stop, even just after a normal check. Do this
+    // before looking up the run: most hooks don't belong to Nonlinear.
+    let stop = if heard && matches!(report, Report::Working | Report::Started(_)) {
+        let marker = home.join(nonlinear_wire::STOP_FILE);
+        marker
+            .symlink_metadata()
+            .ok()
+            .filter(|file| {
+                use nix::fcntl::OFlag;
+                use std::os::unix::fs::OpenOptionsExt;
+                let allowed = nonlinear_wire::WORK_ALLOWED;
+                if !file.is_file() || file.len() != allowed.len() as u64 {
+                    return true;
+                }
+                let mut bytes = Vec::new();
+                std::fs::File::options()
+                    .read(true)
+                    .custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits())
+                    .open(&marker)
+                    .and_then(|f| f.take(file.len() + 1).read_to_end(&mut bytes))
+                    .is_err()
+                    || bytes != allowed
+            })
+            .and_then(|file| file.modified().ok())
+    } else {
+        None
+    };
+    let due = if report == Report::Working || stop.is_some() {
+        once(heard).is_due_since(EVERY, stop) || report != Report::Working
+    } else {
+        true
+    };
     // A sign of life can wait. A new helper, its end or a whole list cannot.
     if !due && tasks.is_none() {
         return None;
@@ -383,6 +414,14 @@ fn work(program: Option<Program>, agent: Option<&str>, most: Duration) -> Option
     client.with = event.with();
     let reply = client.call_with_notice(&place, Op::Run(report), Duration::ZERO, is_read);
     let (text, notice) = match reply {
+        Ok(reply)
+            if heard
+                && report != Report::Stopping
+                && reply.notice.as_ref().is_some_and(|n| n.stop.is_some()) =>
+        {
+            // Only the stop is for the whole run, even when several agents share it.
+            (None, reply.notice)
+        }
         Ok(_) if names.len() > 1 => {
             if !heard || report != Report::Started(Start::Compacted) {
                 return None;
