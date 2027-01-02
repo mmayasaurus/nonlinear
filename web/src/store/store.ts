@@ -1839,6 +1839,8 @@ export class Store {
     this.#saveDraft(key)
   }
 
+  readonly preferences = () => this.#seen.prefs
+
   readonly prefKeys = (prefix: string) => [...this.#seen.prefs.keys()].filter((key) => key.startsWith(prefix))
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)
 

@@ -330,6 +330,11 @@ impl Link {
         self.facts().takes_its_time = true;
     }
 
+    pub(crate) fn disconnected(&self) -> bool {
+        let facts = self.facts();
+        facts.working.is_none() || facts.over
+    }
+
     /// Waits until nobody waits for the answer any more: the other end has hung up.
     pub(crate) async fn has_gone(&self) {
         let mut gone = pin!(self.0.gone.notified());
