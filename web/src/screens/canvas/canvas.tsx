@@ -2211,7 +2211,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
           onAdd={(wanted, issue) => file(() => props.onAddToIssue(wanted, issue))}
           onSeparate={() => { setBuilding(null); setIsMaking(true) }}
           onClose={() => { setBuilding(null) }}
-          returnTo={() => maker.current?.querySelector('button')}
+          returnTo={() => (maker.current ?? more.current)?.querySelector('button')}
           off={readOnly ?? off}
         />
       )}

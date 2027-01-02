@@ -291,7 +291,11 @@ function Beside({ built, sides, getPicture, onClose }: { built: readonly Built[]
   const [which, setWhich] = useState<number>()
   const one = built[at] ?? built[0]
   const side = sides.find(({ id }) => id === which) ?? sides[0]
-  const address = usePicture(one?.sha ?? null, getPicture)
+  const [lost, setLost] = useState<string>()
+  const address = usePicture(one?.sha ?? null, (sha) => getPicture(sha).catch((why: unknown) => {
+    setLost(sha)
+    throw why
+  }))
   return (
     <Dialog title="Compare with the design" isOpen width={900} close="Close" onClose={onClose}>
       <div className="canvas-best-beside">
@@ -303,7 +307,7 @@ function Beside({ built, sides, getPicture, onClose }: { built: readonly Built[]
           </figcaption>
         </figure>
         <figure>
-          <span className="canvas-preview">{address === undefined ? 'Loading…' : <img src={address} alt={one?.name ?? ''} />}</span>
+          <span className="canvas-preview">{address !== undefined ? <img src={address} alt={one?.name ?? ''} /> : lost === one?.sha ? 'Couldn’t load this picture.' : 'Loading…'}</span>
           <figcaption>
             {built.length > 1
               ? <Picker label="Picture of the result" caret none="Choose a picture" choices={built.map(({ name, line }, i) => ({ id: i, name, note: line }))} value={at} onChange={setAt} />
