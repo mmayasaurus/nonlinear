@@ -2506,11 +2506,22 @@ fn blank_the_history(tx: &Tx, going: &Going) -> Result<(), CoreError> {
         // they still say which earlier joins have to stay as they are.
         let name = in_events(kind);
         let condition = format!(
-            "kind LIKE '{name}.%' AND kind NOT IN ('label.join', 'label.unjoin')
+            "kind LIKE '{name}.%' AND kind NOT IN ('label.join', 'label.unjoin', 'status.type')
                  AND coalesce(after ->> '{name}', before ->> '{name}')
                  IN (SELECT value FROM json_each(?2))"
         );
         blank(conn, &condition, going.list(kind))?;
+        if kind == TrashKind::Status {
+            // An issue that went to another team keeps its history, and `kind_at` works out from
+            // these which type its status had then. A type is a word of ours.
+            conn.execute(
+                "UPDATE events SET
+                 before=json_object('removed',json('true'),'fields',json_object('type',before ->> '$.fields.type')),
+                 after=json_object('removed',json('true'),'status',after ->> 'status')
+                 WHERE kind='status.type' AND after ->> 'status' IN (SELECT value FROM json_each(?1))",
+                [going.list(kind)],
+            )?;
+        }
         if matches!(kind, TrashKind::Project | TrashKind::View) {
             let condition = format!(
                 "kind='bell.set' AND after ->> 'target'='{}'

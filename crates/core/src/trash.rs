@@ -1283,10 +1283,7 @@ fn unchanged_since_add(
                 AND after ->> 'key' GLOB 'chat-context.*.team.' || ?1)
             OR EXISTS(SELECT 1 FROM later WHERE kind GLOB 'status.*'
                 AND after ->> 'status' IN (SELECT id FROM statuses WHERE team_id=?1))",
-        // Issues are looked at by `can_trash_status`.
-        TrashKind::Status => "EXISTS(SELECT 1 FROM automations a WHERE a.trashed_at IS NULL
-            AND (a.body ->> '$.when.becomes'=?1 OR EXISTS(SELECT 1 FROM json_each(a.body,'$.then') t
-                WHERE t.value ->> '$.set.field'='status' AND t.value ->> '$.set.to'=?1)))",
+        // Issues and automations that use a status are looked at by `can_trash_status`.
         _ => "0",
     };
     let sql = format!(

@@ -682,6 +682,22 @@ pub(crate) fn can_trash_status(conn: &Connection, id: i64) -> Result<(), CoreErr
     if status.column(conn, "can_trash")? != json!(1) {
         return Err(CoreError::Invalid("You can move a status to Trash only if you added it and no issue has ever used it. You can hide this one instead.".into()));
     }
+    // Without its status an automation would turn itself off.
+    let automation: Option<String> = conn
+        .query_row(
+            "SELECT name FROM automations WHERE trashed_at IS NULL
+             AND (body ->> '$.when.becomes'=?1 OR EXISTS(SELECT 1 FROM json_each(body,'$.then') t
+                 WHERE t.value ->> '$.set.field'='status' AND t.value ->> '$.set.to'=?1))
+             ORDER BY id LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(name) = automation {
+        return Err(CoreError::Invalid(format!(
+            "The automation \"{name}\" uses this status. Choose another status there first."
+        )));
+    }
     can_leave_kind(conn, status.team.unwrap_or_default(), &status)
 }
 
