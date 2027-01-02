@@ -273,6 +273,9 @@ test('a project’s first page is made with the button that says so, and begins 
   })
   const window = await openWindow({ path: `/project/${String(project)}/pages` })
   await window.getByRole('main').getByRole('button', { name: 'New page' }).click()
+  // Before the editor is open, Enter leads to the page as text. That saves the words just as they
+  // were typed, and the line break at the end is the editor's.
+  await expect(window.getByRole('textbox', { name: 'New page, the text' })).toBeVisible()
   await window.getByRole('textbox', { name: 'Page name' }).fill('Which plants we need')
   await window.keyboard.press('Enter')
   await window.keyboard.type('Woad for blue.')
