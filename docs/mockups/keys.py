@@ -224,7 +224,13 @@ def limit_row(p, name, used_str, on_, opts, first=False, small=False, extra_info
     label = named(name, extra_info) if extra_info else name
     return f'<li style="display: flex; align-items: center; gap: {10 if small else 16}px; padding: {pad}{"" if first else "; border-top: 1px solid var(--line)"}"><span style="flex: 1; min-width: 0; line-height: 1.35"><span style="display: block; font-size: {14 if small else 15}px; {B}">{label}</span><span style="display: block; {SMALL}; {MUT}; {NUM}">{used_str}</span></span><span style="flex: none">{rad(p, name, on_, *opts, pad=7 if small else 9)}</span></li>'
 
-def KeyLimits(small=False, mode="Light"):
+def KeyLimits():
+    from kit import newest
+    from settings_one import SettingsAccounts
+    return newest(lambda: SettingsAccounts(edit_limits=True))()
+
+
+def limits_page(small=False, mode="Light"):
     """All five limits open, with what is used beside each, and how strict they are."""
     p = Page()
     right_top = key_badge("4829", "Anthropic") + ("" if small else f'<span style="margin-left: 8px">{extlink("Open Anthropic Console")}</span>')
@@ -390,9 +396,9 @@ KY = [
   ("KeyAddFree", "Adding a Google API key: is billing on?", KeyAddFree, False),
   ("KeyAddPrivate", "Adding a key: public or private projects", KeyAddPrivate, False),
   ("KeyNotTried", "Adding a key of a company not tried yet", KeyNotTried, False)],
- [("KeyLimits", "All limits of a key", KeyLimits, False),
-  ("KeyLimitsDark", "All limits of a key, dark", lambda: KeyLimits(mode="Dark"), False),
-  ("KeyLimitsSmall", "All limits of a key, small window", lambda: KeyLimits(True), True),
+ [("KeyLimits", "Edit limits in AI accounts", KeyLimits, False),
+  ("KeyLimitsDark", "All limits of a key, dark", lambda: limits_page(mode="Dark"), False),
+  ("KeyLimitsSmall", "All limits of a key, small window", lambda: limits_page(True), True),
   ("KeyNoLimit", "A key with no limit", KeyNoLimit, False),
   ("KeyConfirm", "Confirming a limit change in a small Mac window", KeyConfirm, False),
   ("KeyUnusual", "This is unusual: high spend notice", KeyUnusual, False)],

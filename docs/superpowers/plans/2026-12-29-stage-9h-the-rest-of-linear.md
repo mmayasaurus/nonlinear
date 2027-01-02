@@ -32,9 +32,9 @@ The first choice is in bold. What a number below fills in can be any other numbe
 
 | Setting | Choices | What can go wrong | Where, and which task |
 |---|---|---|---|
-| Agents may make labels | **Yes** / No, they get the list | "Labels multiply." | Team, Labels. 2 |
-| A named issue becomes related | **No** / Yes | "Each brief gets longer." | Team, General, folded. 10 |
-| Send with | **`⌘Enter`** / `Enter` | | Preferences, General. 9 |
+| Agents may make labels | **Yes** / No, they get the list | "Labels multiply." | Team settings > Issue fields > Labels. 2 |
+| A named issue becomes related | **No** / Yes | "Each brief gets longer." | Team settings > General > Issue links. 10 |
+| Send with | **`⌘Enter`** / `Enter` | | Settings > General > Keyboard. 9 |
 | Notices of a view you follow | **On the Mac** / also on the phone | "A wide view tells you fifty times a day." | At the view. 13 |
 | Sum up long talks | **When I press** / By itself from 30 messages / Never | "Each one uses your plan." | Team, General. 17 |
 | When I open an issue in another tool | **Nothing changes** / It goes to In progress | "It says so although nobody has begun." | Issue menu, folded. 19 |
@@ -44,9 +44,9 @@ The first choice is in bold. What a number below fills in can be any other numbe
 | Commits by agents | **As your git has it** / Always signed / Never signed | "A rule on GitHub can then refuse them." | A repository's page, folded. 23 |
 | A suggestion, for each kind and each value | **Show it** / Do it by itself / Hide it | "Nobody looks at it then." | Team, Triage. 28 |
 | Close quiet issues | **Never** / after 180 days | "An old issue is often a finding that nobody read." | Automations. 29 |
-| Open parts of an issue that you accept | **Ask me** / Leave them open / Cancel them / Mark them done | "Done without proof." | Team, Proof. 29 |
+| Open parts of an issue that you accept | **Ask me** / Leave them open / Cancel them / Mark them done | "Done without proof." | Team, Reviews. 29 |
 | A canceled issue's pull requests | **Ask me** / Close them / Leave them | "It closes them in your name on GitHub." | A repository's page. 31 |
-| Write down what is said in a film | **Yes, on this Mac** / When I press / No | "A long film keeps the Mac busy." | Preferences, General, under "More options". 34 |
+| Write down what is said in a film | **Yes, on this Mac** / When I press / No | "A long film keeps the Mac busy." | Settings > General > Writing, under "More options". 34 |
 | A channel for each project; what may be asked in Slack | **By hand** / For each new one · **Nothing** / Look and file | "Whoever writes there can read your issues." | Slack's page, in sight. 36 |
 
 ### What it won't do
@@ -323,7 +323,7 @@ A project has its room (stage 5), and a word about an update goes there with a l
 
 **Interfaces. Produces:** `hand_over::words(issue: &IssueView, own: &str) -> String`; `open_in(id, name, takes CHECK(takes IN ('files','issue')), kind CHECK(kind IN ('app','link','command')), says, args, position)`, the one list of tools outside of Nonlinear; the places `{prompt} {issue} {branch} {folder} {project}`; `Desk::open_tool(&self, id: i64, what: &OpenWhat)` with `enum OpenWhat { Files(PathBuf), Issue(String) }`, the one call for all of them, a line of its own in stage 11's list of what the window may start.
 
-**One menu, "Open in…",** the same at an issue, a folder and a file. First stand the apps that open the files (an editor, Terminal, Finder), then the AI apps that get the issue. At an issue the first group opens its worktree, and at a folder or a file the second gets the issue that they belong to. Whatever has nothing to open or no issue there is gray, with its reason. Behind it is one list, in Preferences, General: "Apps for Open in…", where one is added, hidden and moved. "Copy for an agent" stands at the end of the menu.
+**One menu, "Open in…",** the same at an issue, a folder and a file. First stand the apps that open the files (an editor, Terminal, Finder), then the AI apps that get the issue. At an issue the first group opens its worktree, and at a folder or a file the second gets the issue that they belong to. Whatever has nothing to open or no issue there is gray, with its reason. Behind it is one list, in Settings, General: "Apps for Open in…", where one is added, hidden and moved. "Copy for an agent" stands at the end of the menu.
 
 **A tool of one's own, a link or a command, is added and changed only in the pane.** A page can only name one that is there, by its number, and never brings an address along. A link can go anywhere, to a page on the web or to `vscode:`; only `file:` and `javascript:` are refused, which have no use here. Beside one for the web stands: "This address gets what you put into it: the words, the branch, the name of the folder."
 
