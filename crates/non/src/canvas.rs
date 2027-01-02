@@ -166,11 +166,12 @@ fn on_canvas(show: &Show, note: &NoteView, canvas: i64, spot: &Spot, state: &str
         text.push_str(&format!(
             "\nScreens reserved for {who}: {}. First read the styles and a short guide with \
              {non} canvas look {canvas}. Then fill the first screen with {non} canvas screen {canvas} \
-             '#{}' {}. If you can’t make one, say why with {non} canvas release {canvas} '#{}' \"Why\".",
+             '#{}' {}. If you can’t make one, say why with {non} canvas release {canvas} '#{}' \"Why\" --note {}.",
             seeing::reserved(note),
             note.to_fill[0],
             seeing::html(show).trim_end_matches('.'),
-            note.to_fill[0]
+            note.to_fill[0],
+            note.id
         ));
     }
     if let Some((was, now)) = note.versions {
@@ -663,12 +664,18 @@ impl Ready {
                 Op::CanvasLook(*canvas),
                 |show, its: Option<ProjectLook>| look(its.as_ref()) + &seeing::guide(show),
             ),
-            Some(CanvasCommand::Release { canvas, name, why }) => self.change(
+            Some(CanvasCommand::Release {
+                canvas,
+                name,
+                why,
+                note,
+            }) => self.change(
                 command,
                 Op::CanvasRelease {
                     canvas: *canvas,
                     thing: name.clone(),
                     why: why.clone(),
+                    request: *note,
                 },
                 |show, done| drawn(show, *canvas, &done),
             ),

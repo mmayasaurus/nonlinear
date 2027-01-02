@@ -131,6 +131,8 @@ const plain: Omit<NewIssue, 'team' | 'title' | 'description' | 'project' | 'file
   kind: null, area: null, priority: 0, parent: null, labels: [], done_means: [], touches: [], status: null, owners: [], due_on: null,
 }
 
+const NONE_PICKED = 'No design is picked on this canvas.'
+
 export function CanvasScreen({ words }: ScreenProps) {
   const data = useWhichData()
   const id = Number(words['canvas'])
@@ -219,7 +221,7 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     status: statuses.find(({ kind }) => kind === 'todo')?.id ?? null,
     useAlike: (typed) => useAlike(team ?? '', typed, null),
   }
-  const onIssue = ({ note, title: called, description, anyway, picture, build, project: into, owner: who, status }: Wanted & { picture: string | null }) => {
+  const onIssue = ({ note, design, title: called, description, anyway, picture, build, project: into, owner: who, status }: Wanted) => {
     const made: NewIssue = {
       ...plain, outside: note?.outside === true || canvas.outside === true, team: team ?? null, title: called, description, status,
       project: into === NO_PROJECT ? null : into, owners: who === null ? [] : [who],
@@ -228,18 +230,19 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
     }
     const tell = (filed: { id: string; events: number[] } | undefined) => { if (filed) undoing.changed(`${filed.id} was created.`, filed.events, [filed.id]) }
     const answer = note ? say({ owner: { note_to_issue: { note: note.id, issue: made, anyway } } }, tell)
-      : canvas.picked ? say({ owner: { pick_to_issue: { canvas: id, thing: canvas.picked.thing, ...(typeof build?.version === 'number' && { version: build.version }), notes: [...(build?.notes ?? [])], issue: made, anyway } } }, tell)
-      : say({ owner: { file_issue: { issue: made, anyway } } }, tell)
+      // What the window showed, not what is picked by now. The server refuses it if that isn’t the same.
+      : design ? say({ owner: { pick_to_issue: { canvas: id, thing: design.thing, ...(design.version !== null && { version: design.version }), notes: [...(build?.notes ?? [])], issue: made, anyway } } }, tell)
+      : Promise.reject(new Error(NONE_PICKED))
     undoing.sent(answer)
     return answer.catch((why: unknown) => {
       const alike = why instanceof Refused && typeof why.detail === 'object' && why.detail !== null && 'issues' in why.detail ? (why.detail as unknown as { issues: { id: string }[] }).issues : []
       throw alike.length === 0 ? why : new LooksFiled(`This looks like ${alike.slice(0, 3).map(({ id: one }) => one).join(', ')}. To create a separate issue, press Create again.`)
     })
   }
-  const onAddToIssue = ({ note, description, build }: Wanted, there: string) => {
-    if (!note && !canvas.picked) return Promise.reject(new Error('No design is picked on this canvas.'))
-    const what = note ? { note: note.id } : { design: { canvas: id, thing: canvas.picked?.thing ?? 0, version: build?.version ?? null } }
-    const answer = say({ owner: { add_to_issue: { what, issue: there, words: description } } }, (events) => {
+  const onAddToIssue = ({ note, design, description, build }: Wanted, there: string) => {
+    if (!note && !design) return Promise.reject(new Error(NONE_PICKED))
+    const what = note ? { note: note.id } : { design: { canvas: id, thing: design?.thing ?? 0, version: design?.version ?? null } }
+    const answer = say({ owner: { add_to_issue: { what, issue: there, words: description, notes: build?.notes.map((one) => one.note) ?? [] } } }, (events) => {
       if (events) undoing.changed(`Added to ${there}.`, events, [there])
     })
     undoing.sent(answer)
@@ -303,9 +306,9 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
       {...{ places, chatFoot, links }}
       onFindPlace={(words, open) => { setTyped(open ? words : undefined) }}
       onTakeOff={takeOff}
-      onAskInstead={(thing, who) => say({ owner: { ask_instead: { canvas: id, thing, who } } })}
-      onStopWaiting={(thing, why) => {
-        const answer = say({ canvas_release: { canvas: id, thing: `#${String(thing)}`, why } }, (done) => {
+      onAskInstead={(thing, request, who) => say({ owner: { ask_instead: { canvas: id, thing, request, who } } })}
+      onStopWaiting={(thing, request, why) => {
+        const answer = say({ canvas_release: { canvas: id, thing: `#${String(thing)}`, why, ...(request !== undefined && { request }) } }, (done) => {
           if (done) undoing.noted([done.event], issue === undefined ? [] : [issue], 'Stopped waiting for a screen.')
         })
         undoing.sent(answer)

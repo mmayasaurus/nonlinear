@@ -177,8 +177,8 @@ pub(crate) enum Command {
         /// Canvas number
         #[arg(long)]
         canvas: Option<i64>,
-        /// Notes on this issue's code and canvases
-        #[arg(long, conflicts_with = "canvas")]
+        /// Notes on this issue's code and canvases. With canvas, only those filed with this issue
+        #[arg(long)]
         issue: Option<String>,
         /// Page number
         #[arg(long, conflicts_with_all = ["canvas", "issue"])]
@@ -1449,6 +1449,9 @@ Example:
         name: String,
         /// Why it won’t be made
         why: String,
+        /// The note that asked for it
+        #[arg(long)]
+        note: Option<i64>,
     },
     /// Undo your latest drawing change
     Undo {

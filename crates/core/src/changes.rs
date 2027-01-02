@@ -376,9 +376,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // A reply can be to a suggestion, which shows with its page.
         "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox, Part::Pages], Others::None),
         "canvas.filed" => (&[Part::Canvases, Part::Notes], Others::None),
-        "note.issue" | "note.give" | "note.pin" | "note.place" | "note.settle" | "note.seen" => {
-            (&[Part::Notes], Others::None)
-        }
+        "note.issue" | "note.line" | "note.give" | "note.pin" | "note.place" | "note.settle"
+        | "note.seen" => (&[Part::Notes], Others::None),
         "note.trash" | "note.put_back" => (
             &[Part::Trash, Part::Canvases, Part::Notes, Part::Inbox],
             Others::None,

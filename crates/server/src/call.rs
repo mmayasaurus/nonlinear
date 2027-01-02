@@ -1342,9 +1342,12 @@ impl Asked<'_> {
                 change,
                 anyway,
             } => value(store.canvas_undo(ctx, canvas, change, anyway.as_deref())),
-            Op::CanvasRelease { canvas, thing, why } => {
-                value(store.end_wait(ctx, canvas, &thing, &why))
-            }
+            Op::CanvasRelease {
+                canvas,
+                thing,
+                why,
+                request,
+            } => value(store.end_wait(ctx, canvas, &thing, &why, request)),
             Op::CanvasScreen(new) => value(store.put_screen(ctx, new)),
             Op::CanvasHtml {
                 canvas,
@@ -2158,9 +2161,12 @@ impl Asked<'_> {
             }
             OwnerOp::GiveNote { note, who } => value(store.give_note(ctx, note, &who)),
             OwnerOp::AskInstead(ask) => value(store.ask_instead(ctx, ask)),
-            OwnerOp::AddToIssue { what, issue, words } => {
-                value(store.add_to_issue(ctx, &what, &issue, &words))
-            }
+            OwnerOp::AddToIssue {
+                what,
+                issue,
+                words,
+                notes,
+            } => value(store.add_to_issue(ctx, &what, &issue, &words, &notes)),
             OwnerOp::SetWaitsForMe { limit } => value(store.set_waits_for_me(ctx, limit)),
             OwnerOp::SetLook(look) => value(store.set_look(ctx, &look)),
             OwnerOp::SaveLook { name, look } => value(store.save_look(ctx, &name, &look)),

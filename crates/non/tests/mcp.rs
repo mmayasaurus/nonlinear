@@ -186,7 +186,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             Some("canvas_shot" | "canvas_check") => seeing += length,
             // Only for the agents that the owner lets decide, and for whoever can only suggest.
             Some("decide_suggestion") => decides += length,
-            // Only for whoever was asked for a screen.
+            // Only for whoever was asked for a screen. It names the request, so a newer one stays.
             Some("canvas_release") => releases += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
@@ -200,7 +200,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(seeing <= 450, "{seeing}");
     assert!(extra <= 1_930, "{extra}");
     assert!(decides <= 400, "{decides}");
-    assert!(releases <= 300, "{releases}");
+    assert!(releases <= 360, "{releases}");
 }
 
 #[test]

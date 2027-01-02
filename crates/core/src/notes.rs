@@ -236,24 +236,37 @@ fn not_yet(conn: &Connection, note: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// A note for nobody that an agent took up all the same: what the owner answers is for that agent from now
-/// on. Without it a “Not yet” would reach nobody. The window says the same before, in `whoHears`.
+/// Who hears what the owner answers next: whoever the note is for, or else the last agent that wrote
+/// there, or else its author. Nobody who was retired or can’t see the place. The window shows this name
+/// before the owner sends, and `hears_back` goes by it.
+fn hears(conn: &Connection, place: &Place, note: i64) -> Result<Option<String>, CoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT who FROM (
+             SELECT for_who AS who,0 AS rank,0 AS at FROM notes WHERE id=?1
+             UNION ALL SELECT author,1,id FROM note_replies WHERE note_id=?1 AND trashed_at IS NULL
+             UNION ALL SELECT author,2,0 FROM notes WHERE id=?1)
+         WHERE who IN (SELECT 'crew:'||id FROM crew WHERE trashed_at IS NULL)
+         ORDER BY rank,at DESC",
+    )?;
+    let mut rows = statement.query([note])?;
+    while let Some(row) = rows.next()? {
+        let who: String = row.get(0)?;
+        if let Some(crew) = who.strip_prefix("crew:").and_then(|n| n.parse().ok())
+            && place.allowed(conn, Actor::Crew(crew))?
+        {
+            return Ok(Some(who));
+        }
+    }
+    Ok(None)
+}
+
+/// A note that wasn’t for an agent, and that one took up all the same: what the owner answers is for
+/// that agent from now on. Without it a “Not yet” would reach nobody, or somebody else. Its author
+/// hears it anyway.
 fn hears_back(tx: &Tx, place: &Place, note: i64) -> Result<(), CoreError> {
-    let last: Option<String> = tx
-        .conn
-        .prepare_cached(
-            "SELECT r.author FROM notes n JOIN note_replies r ON r.note_id=n.id
-             WHERE n.id=?1 AND coalesce(n.for_who,'owner')='owner' AND n.author='owner'
-             AND r.author<>'owner' AND r.trashed_at IS NULL ORDER BY r.id DESC LIMIT 1",
-        )?
-        .query_row([note], |r| r.get(0))
-        .optional()?;
-    let Some(who) = last else { return Ok(()) };
-    if let Some(crew) = who.strip_prefix("crew:").and_then(|n| n.parse().ok())
-        && place.allowed(tx.conn, Actor::Crew(crew))?
-    {
+    if let Some(who) = hears(tx.conn, place, note)? {
         tx.conn.execute(
-            "UPDATE notes SET for_who=?1 WHERE id=?2",
+            "UPDATE notes SET for_who=?1 WHERE id=?2 AND author<>?1",
             params![who, note],
         )?;
     }
@@ -757,6 +770,7 @@ impl Store {
             let mut page = None;
             let mut issue = None;
             let mut who = None;
+            let mut made = None;
             let mut part = None;
             match of {
                 NotesOf::PagePart { page: id, before, limit, selected } => {
@@ -773,17 +787,27 @@ impl Store {
                     canvas::get(conn, actor, id)?;
                     canvas = Some(id);
                 }
+                NotesOf::Filed { canvas: id, issue: name } => {
+                    canvas::get(conn, actor, id)?;
+                    canvas = Some(id);
+                    // The same words for an issue that isn't there and for one that this agent may not see.
+                    made = match crate::issues::find_issue(conn, &name) {
+                        Ok(found) if crate::access::can_see_team(conn, actor, found.team)? => Some(found.id),
+                        Ok(_) | Err(CoreError::NotFound(_)) => return Err(no_issue()),
+                        Err(error) => return Err(error),
+                    };
+                }
                 NotesOf::Issue(name) => issue = Some(crate::issues::find_issue(conn, &name)?.id),
                 NotesOf::For(name) => who = Some(people::person(conn, &json!(name))?.crew.map_or(Actor::Owner, Actor::Crew).author()?),
             }
             let sql = format!(
                 "SELECT id,pin,state,body,author,at,for_who,picture,plain FROM notes WHERE trashed_at IS NULL AND NOT ({})
                 AND (?1 IS NULL OR (pin_kind='canvas' AND pin_ref=?1)) AND (?2 IS NULL OR issue_id=?2) AND (?3 IS NULL OR for_who=?3)
-                AND (?4 IS NULL OR (pin_kind='page' AND pin_ref=?4)) ORDER BY id",
+                AND (?4 IS NULL OR (pin_kind='page' AND pin_ref=?4)) AND (?5 IS NULL OR made_issue=?5) ORDER BY id",
                 crate::pages::IS_SUGGESTION
             );
             let mut stmt = conn.prepare(&sql)?;
-            let mut rows = stmt.query(params![canvas, issue, who, page])?;
+            let mut rows = stmt.query(params![canvas, issue, who, page, made])?;
             let mut texts = std::collections::HashMap::new();
             let mut result = Vec::new();
             while let Some(r) = rows.next()? {
@@ -821,7 +845,7 @@ impl Store {
                             Some(html) => canvas::designer(conn, html)?.map(|by| shown(conn, by)).transpose()?,
                             None => None,
                         };
-                        (found, canvas::to_fill(conn, *canvas, spot)?, part_by, versions)
+                        (found, canvas::to_fill(conn, *canvas, id, spot)?, part_by, versions)
                     }
                     PinnedTo::Lines(spot) => {
                         if let Place::Code(issue) = &place {
@@ -855,6 +879,7 @@ impl Store {
                     versions,
                     replies: vec![],
                     seen_by: vec![],
+                    hears: hears(conn, &place, id)?.map(|who| shown(conn, who)).transpose()?,
                     issue: issue_of(conn, actor, id)?,
                 };
                 let mut stmt = conn.prepare_cached("SELECT id,author,body,change_ref,at FROM note_replies WHERE note_id=?1 AND trashed_at IS NULL ORDER BY id")?;

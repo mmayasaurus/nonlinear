@@ -5,7 +5,6 @@ import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem, MenuRule, SubMenu } from '../../parts/menu.tsx'
 import { Face, type People } from '../../parts/notes/notes.tsx'
 import type { Area } from '../../wire/Area.ts'
-import type { CanvasChange } from '../../wire/CanvasChange.ts'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { CanvasNote } from '../../parts/notes/said.ts'
@@ -170,7 +169,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onBack, onDark, onPick, built, onBuild, changes, askable, onRemind, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'onRemind' | 'onInstead' | 'onStop'> & {
+export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, picked, isMarking, versions, broken, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onBack, onDark, onPick, built, onBuild, askable, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'onInstead' | 'onStop'> & {
   places: readonly Place[]
   checkOf: (thing: CanvasThing) => string
   notes: readonly CanvasNote[]
@@ -181,7 +180,6 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
   /** The issue that was made of it. */
   built: { issue: string; href: string } | null
   onBuild: () => void
-  changes: readonly CanvasChange[]
   askable: readonly Askable[]
   /** Somebody says what a note is on. Nothing here can be pressed then, and another bar stands at the bottom. */
   isMarking: boolean
@@ -251,7 +249,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
           )}
         </div>
         {!isMarking && (!compact || broken.has(thing.id)) && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
-          {mark?.html === null && <Waits {...{ thing, name, mark, notes, changes, people, askable, onRemind, onInstead, onStop }} off={readOnly ?? off} />}
+          {mark?.html === null && <Waits {...{ thing, name, mark, notes, people, askable, onInstead, onStop }} off={readOnly ?? off} />}
           {broken.has(thing.id) && <Button size="small" icon="undo" label={`Reload ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
           {typeof mark?.html === 'number' && <Button size="small" look="quiet" onPress={() => { onCheck(thing) }}>{checkOf(thing)}</Button>}
           {canChoose && !isPicked && !broken.has(thing.id) && typeof mark?.html === 'number' && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}

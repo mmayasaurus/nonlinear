@@ -585,16 +585,17 @@ impl About<'_> {
         Ok(lines)
     }
 
-    /// What the owner decided on a canvas, and how many notes are still open there. The notes
+    /// What the owner decided on a canvas, and how many notes are still open there. If something on it
+    /// was filed with this issue, only its own notes count: the owner left the others out. The notes
     /// themselves are one command away, because this part is never shortened. The canvas with the
     /// design that the issue was made of comes first.
     fn canvases(&self) -> Result<Vec<String>, CoreError> {
-        use crate::canvas::filed::{designs, open_notes};
+        use crate::canvas::filed::{designs, elsewhere, has_filings, open_notes};
         let mut statement = self.conn.prepare(
             "SELECT id FROM canvases WHERE trashed_at IS NULL AND (issue_id = ?1 OR id IN (
                  SELECT canvas_id FROM canvas_links WHERE to_kind = 'issue' AND to_ref = ?1))
              ORDER BY id IN (SELECT after ->> 'canvas' FROM events
-                 WHERE issue_id = ?1 AND kind IN ('canvas.issue', 'note.issue')) DESC, id DESC",
+                 WHERE issue_id = ?1 AND kind IN ('canvas.issue', 'canvas.filed', 'note.issue')) DESC, id DESC",
         )?;
         let mut rows = statement.query([self.issue.id])?;
         let mut lines = Vec::new();
@@ -611,9 +612,14 @@ impl About<'_> {
                 continue;
             }
             named += 1;
-            let open = open_notes(self.conn, id, None)?;
+            let only = has_filings(self.conn, id, self.issue.id)?.then_some(self.issue.id);
+            let open = open_notes(self.conn, id, None, only)?;
             let notes = nonlinear_wire::counted(open, "open note");
-            let label = format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title");
+            let label = match only {
+                // `non canvas` also prints what the owner left out. The lines below say how to read the rest.
+                Some(_) => format!("Canvas {id} ({notes} for this issue). Title"),
+                None => format!("Canvas {id} ({notes}). Run non canvas {id} to view it. Title"),
+            };
             lines.push(field_by(
                 &label,
                 &canvas.title,
@@ -622,7 +628,7 @@ impl About<'_> {
             ));
             let designs = designs(self.conn, id, self.issue.id)?;
             for design in designs.iter().take(DESIGNS_NAMED) {
-                lines.push(self.design(&canvas, design)?);
+                lines.push(self.design(&canvas, design, only)?);
             }
             if designs.len() > DESIGNS_NAMED {
                 lines.push(format!(
@@ -630,9 +636,18 @@ impl About<'_> {
                     nonlinear_wire::counted(designs.len() - DESIGNS_NAMED, "design")
                 ));
             }
+            for (note, _, now) in elsewhere(self.conn, self.ctx.actor, id, self.issue.id)? {
+                let what = note.map_or("This design".into(), |note| format!("Note {note}"));
+                let now = now.map(|now| format!(": {now}")).unwrap_or_default();
+                lines.push(format!("{what} has another issue now{now}."));
+            }
             if open > 0 {
+                let of = match only {
+                    Some(_) => format!(" --issue {}", self.view.id),
+                    None => String::new(),
+                };
                 lines.push(format!(
-                    "To read the notes and answer them: non notes --canvas {id}"
+                    "To read the notes and answer them: non notes --canvas {id}{of}"
                 ));
             }
             let Some(pick) = canvas.picked else {
@@ -688,6 +703,7 @@ impl About<'_> {
         &self,
         canvas: &nonlinear_wire::CanvasRow,
         design: &crate::canvas::filed::Design,
+        only: Option<i64>,
     ) -> Result<String, CoreError> {
         let (id, n) = (canvas.id, design.thing);
         let label = match design.version {
@@ -697,7 +713,7 @@ impl About<'_> {
             None => format!("The owner linked #{n} on canvas {id} to this issue"),
         };
         let mut text = field(&label, &design.name, canvas.outside);
-        let open = crate::canvas::filed::open_notes(self.conn, id, Some(n))?;
+        let open = crate::canvas::filed::open_notes(self.conn, id, Some(n), only)?;
         if open > 0 {
             text.push_str(&format!(
                 "\n{} on it.",

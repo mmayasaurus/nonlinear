@@ -11,7 +11,7 @@ import { useNextLine } from '../lines.ts'
 import { Words } from '../long-words.tsx'
 import { Markdown } from '../markdown.tsx'
 import { Menu, MenuItem } from '../menu.tsx'
-import { howFar, whoHears, whoIs } from './said.ts'
+import { howFar, whoIs } from './said.ts'
 import './notes.css'
 
 // Notes on a spot: of a canvas now, and on lines of code later. What a note is pinned to is said by
@@ -105,8 +105,11 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
       made it only hears of words. It is about what was said by then: a later “Done” begins anew. */
   const [notYet, setNotYet] = useState<number | null>(null)
   const isBack = notYet === note.replies.length && isDone
-  const hears = whoHears(note)
+  // The core says who hears the answer, and goes by it. On code it is also whoever has the issue, so there this can be nobody.
+  const hears = note.hears ?? null
   const isThere = hears !== null && people.crew.some(({ name }) => name === hears)
+  /** Whoever it is for, if they left the crew. */
+  const left = [hears ?? note.for_who].find((who) => who !== null && who !== 'owner' && !people.crew.some(({ name }) => name === who))
   return (
     <section
       className="note-thread"
@@ -156,7 +159,7 @@ export function NoteThread({ note, where, people, answer, onWrite, onAnswer, onS
       {isBack && isThere && !('lines' in note.pin) && <p className="note-far" role="status"><Words>{`${hears} gets this at the next step.`}</Words></p>}
       {!isSettled && !isThere && give !== undefined && (
         <div className="note-give">
-          <p className="note-far" role="status"><Words>{hears === null ? 'Nobody will be notified.' : `Nobody will be notified. ${hears} isn’t in the crew anymore.`}</Words></p>
+          <p className="note-far" role="status"><Words>{left === undefined ? 'Nobody will be notified.' : `Nobody will be notified. ${String(left)} isn’t in the crew anymore.`}</Words></p>
           {give}
         </div>
       )}

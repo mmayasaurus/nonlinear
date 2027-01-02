@@ -2,6 +2,7 @@
 import type { CanvasLink } from "./CanvasLink.ts";
 import type { CanvasOf } from "./CanvasOf.ts";
 import type { CanvasPick } from "./CanvasPick.ts";
+import type { HasAnotherIssue } from "./HasAnotherIssue.ts";
 import type { IssueDesign } from "./IssueDesign.ts";
 
 export type CanvasRow = { id: number, of: CanvasOf, title: string, change: number, 
@@ -32,4 +33,8 @@ links: Array<CanvasLink>,
 /**
  * Only in the list of an issue, and only for the window: what the issue is about here.
  */
-designs?: Array<IssueDesign>, outside?: boolean, title_by?: string, };
+designs?: Array<IssueDesign>, 
+/**
+ * Only on the page of an issue: what it was made of and another issue has now.
+ */
+elsewhere?: Array<HasAnotherIssue>, outside?: boolean, title_by?: string, };

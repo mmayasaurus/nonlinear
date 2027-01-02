@@ -38,11 +38,11 @@ pub(super) fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
-pub(super) fn check_reservation(tx: &Tx, item: &CanvasThing) -> Result<(), CoreError> {
+pub(super) fn check_reservation(tx: &Tx, canvas: i64, item: &CanvasThing) -> Result<(), CoreError> {
     if let Some(who) = waits_for(item)
         && tx.ctx.actor != Actor::Owner
         && who != tx.ctx.actor.author()?
-        && super::waits::is_kept_for(tx, item, who)?
+        && super::waits::is_kept_for(tx, canvas, item, who)?
     {
         return Err(CoreError::Invalid(format!(
             "Screen #{} is reserved for {}. Choose another screen.",
@@ -120,7 +120,11 @@ pub(super) fn keep_mark(
     Ok(())
 }
 
-pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<ScreenMark>, CoreError> {
+pub(super) fn mark(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+) -> Result<Option<ScreenMark>, CoreError> {
     if let Some((id, version)) = html_of(item) {
         let by = match made_by(conn, item)? {
             Some(by) => Some(by),
@@ -135,6 +139,7 @@ pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<Scree
             by: by.map(|by| shown(conn, by)).transpose()?,
             waits_for: None,
             since: None,
+            request: None,
             ended: None,
         }));
     }
@@ -148,7 +153,8 @@ pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<Scree
         version: 0,
         by: None,
         waits_for: who.map(|who| shown(conn, who.to_owned())).transpose()?,
-        since: super::waits::since(item),
+        since: super::waits::since(conn, canvas, item)?,
+        request: super::waits::request(conn, canvas, item.n)?.map(|(note, _)| note),
         ended,
     }))
 }
@@ -176,10 +182,12 @@ pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, Cor
 /// Its number, with its width and height.
 pub(crate) type Empty = (u32, (u32, u32));
 
-/// The screens under a note that are still empty.
+/// The screens under a note that are still empty, and for which this note is the request. Once they
+/// were given to somebody else, they are in the note of that one.
 pub(crate) fn to_fill(
     conn: &Connection,
     canvas: i64,
+    note: i64,
     spot: &Spot,
 ) -> Result<Vec<Empty>, CoreError> {
     let mut empty = Vec::new();
@@ -187,6 +195,7 @@ pub(crate) fn to_fill(
         if let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?
             && !item.gone
             && waits_for(&item).is_some()
+            && super::waits::request(conn, canvas, item.n)?.is_some_and(|(asked, _)| asked == note)
         {
             // Whole pixels, as `PutScreen::size` takes them.
             let side = |key: &str| item.body[key].as_f64().unwrap_or_default().round() as u32;
@@ -581,7 +590,7 @@ impl Store {
                         item.n
                     )));
                 }
-                check_reservation(tx, item)?;
+                check_reservation(tx, new.canvas, item)?;
                 if let Some((id, _)) = html_of(item)
                     && new.seen.is_none_or(|seen| seen < item.change)
                 {

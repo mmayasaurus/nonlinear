@@ -183,6 +183,10 @@ pub enum Op {
         /// Its name, or its number as `#3`.
         thing: String,
         why: String,
+        /// The note that asked for it. Nothing happens if there is a newer one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        request: Option<i64>,
     },
     Notes(crate::NotesOf),
     AddNote(crate::NewNote),
@@ -737,8 +741,9 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
-    /// The same for the design that was picked on a canvas. With `version` it is refused if the
-    /// design changed since. The issue answers the `notes` too, so none of them becomes another one.
+    /// The same for the design that was picked on a canvas. It is refused if another one is picked by
+    /// now, or if `version` isn’t the one that the canvas shows. Only a drawing has none. Each of the
+    /// `notes` adds its line to "done means", and belongs to the issue from then on.
     PickToIssue {
         canvas: i64,
         thing: u32,
@@ -746,18 +751,22 @@ pub enum OwnerOp {
         #[cfg_attr(feature = "types", ts(optional))]
         version: Option<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<i64>>"))]
-        notes: Vec<i64>,
+        #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<crate::NoteLine>>"))]
+        notes: Vec<crate::NoteLine>,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
     },
     /// Puts a note or a design on an issue that is there already: `words` as a comment, and the link
-    /// both ways. Answers the numbers of the events that can be taken back.
+    /// both ways. The `notes` go along with a design. Answers the numbers of the events that can be
+    /// taken back.
     AddToIssue {
         what: crate::CanvasPiece,
         issue: String,
         words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<i64>>"))]
+        notes: Vec<i64>,
     },
     SaveInitiative {
         from: Option<crate::Initiative>,

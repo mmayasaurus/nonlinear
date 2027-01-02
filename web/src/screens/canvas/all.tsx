@@ -19,6 +19,7 @@ import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
+import { addressOf } from '../shell/screen.ts'
 import { onlyThis } from './said.ts'
 import { Sketch, usePicture } from './sketch.tsx'
 import './all.css'
@@ -234,6 +235,11 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
               : design && design.now !== null && design.now !== version && <span className="canvas-best-why">The canvas shows version {design.now} now.</span>}
           </Line>
         )}
+        {canvas.elsewhere?.filter(({ thing }) => only === null || thing === only).map(({ note, issue }) => (
+          <Line key={note} sign={<Icon name="link" size={16} color="mut" />}>
+            {note === null ? 'This design' : `Note ${String(note)}`} has another issue now: <TextLink href={addressOf('/issue/:issue', { issue })}>{issue}</TextLink>.
+          </Line>
+        ))}
         {only !== null && canvas.picked && !isThis && <Line sign={<Picked />}>For this canvas you picked another design, <strong><Words>{canvas.picked.name}</Words></strong>.</Line>}
         {picked && (
           <Line sign={<Picked />}>

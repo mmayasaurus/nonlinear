@@ -599,7 +599,9 @@ pub(crate) fn way(kind: &str) -> Way {
         // write for an issue went with it to another team, and goes back with it: the move
         // itself does that.
         "attachment.add" | "board.renumber" | "canvas.issue" | "claim.end" | "draft.set"
-        | "label.create" | "note.issue" | "session.end" | "chat.took_offer" => Way::None,
+        | "label.create" | "note.issue" | "note.line" | "session.end" | "chat.took_offer" => {
+            Way::None
+        }
         // The old history has no destination to check before restoring a yes.
         "repo.approve" => Way::Never,
         _ => Way::Never,
@@ -688,6 +690,7 @@ impl Verdict {
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
         let (mut refused, mut of_the_crew, mut filed) = (None, false, false);
+        let mut added_comment = None;
         // Of each event, whether it changed the labels of something.
         let (mut worn, mut joined) = (Vec::new(), false);
         while let Some(row) = rows.next()? {
@@ -755,6 +758,11 @@ impl Verdict {
                 }
                 _ => way(&kind),
             };
+            if source == Some("add_to_issue")
+                && matches!(&*kind, "comment.add" | "comment.put_back")
+            {
+                added_comment = Some(id);
+            }
             refused = refused.or(if row.get(4)? {
                 Some(Refusal::Removed)
             } else {
@@ -882,6 +890,12 @@ impl Verdict {
             } else {
                 "To remove these issues, move them to Trash."
             })
+        } else if refused.is_none()
+            && undone_by.is_none()
+            && let Some(comment) = added_comment
+            && crate::trash::comment_since(conn, comment)?.is_some()
+        {
+            Some("Its comment was edited or answered since, so it stays on the issue.")
         } else if joined && latest != step {
             // A repeated join can affect different issues. Only its latest count describes Undo.
             Some("Use the newest entry for this merge.")

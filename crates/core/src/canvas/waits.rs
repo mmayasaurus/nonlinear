@@ -20,9 +20,28 @@ pub(super) const KEPT: [&str; 3] = ["asked", "asked_at", "ended"];
 /// After this long without the screen anybody may fill it. Whoever was asked still may, too.
 const LONG: Ms = 24 * 60 * 60_000;
 
-/// Since when somebody waits for it. Nothing for a screen that an older version asked for.
-pub(super) fn since(item: &CanvasThing) -> Option<Ms> {
-    item.body["customData"]["asked_at"].as_i64()
+/// Since when somebody waits for it. An older version asked without writing that down. Then it is the
+/// time of the change that asked. If that can’t be found, it is the last change of the frame.
+pub(super) fn since(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+) -> Result<Option<Ms>, CoreError> {
+    if let Some(at) = item.body["customData"]["asked_at"].as_i64() {
+        return Ok(Some(at));
+    }
+    if waits_for(item).is_none() {
+        return Ok(None);
+    }
+    Ok(conn
+        .prepare_cached(
+            "SELECT e.at FROM canvas_changes c JOIN events e ON e.id=c.event
+             WHERE c.canvas_id=?1 AND (c.n=?3 OR (e.op='ask_screens' AND EXISTS(
+                 SELECT 1 FROM json_each(c.things) WHERE value=?2)))
+             ORDER BY e.op='ask_screens' DESC,c.n DESC LIMIT 1",
+        )?
+        .query_row((canvas, item.n, item.change), |r| r.get(0))
+        .optional()?)
 }
 
 /// Why nobody makes it anymore.
@@ -40,8 +59,13 @@ pub(super) fn ended(conn: &Connection, item: &CanvasThing) -> Result<Option<Wait
 }
 
 /// Whether it is still only for the one who was asked.
-pub(super) fn is_kept_for(tx: &Tx, item: &CanvasThing, who: &str) -> Result<bool, CoreError> {
-    if since(item).is_some_and(|at| tx.now - at >= LONG) {
+pub(super) fn is_kept_for(
+    tx: &Tx,
+    canvas: i64,
+    item: &CanvasThing,
+    who: &str,
+) -> Result<bool, CoreError> {
+    if since(tx.conn, canvas, item)?.is_some_and(|at| tx.now - at >= LONG) {
         return Ok(false);
     }
     let Some(crew) = who.strip_prefix("crew:") else {
@@ -76,15 +100,21 @@ fn say_so(
     save.finish(say, None, None)
 }
 
-/// The note with which the owner asked for this frame: the last one. Its number and its words.
-fn request(conn: &Connection, canvas: i64, thing: u32) -> Result<Option<(i64, String)>, CoreError> {
+/// The note with which the owner asked for this frame: the last one. Its number and its words. The
+/// number is the one of the request: whoever stops, reminds or asks somebody else names it.
+pub(super) fn request(
+    conn: &Connection,
+    canvas: i64,
+    thing: u32,
+) -> Result<Option<(i64, String)>, CoreError> {
     Ok(conn
         .prepare_cached(
             "SELECT id,body FROM notes n WHERE pin_kind='canvas' AND pin_ref=?1 AND trashed_at IS NULL
              AND author='owner' AND for_who LIKE 'crew:%' AND EXISTS(
                  SELECT 1 FROM json_each(n.pin,'$.canvas.spot.on') WHERE value ->> 'thing'=?2)
-             AND EXISTS(SELECT 1 FROM events e JOIN events mine ON mine.step=e.step
-                 WHERE e.kind='note.add' AND e.after ->> 'note'=n.id
+             -- Both were written in one step, so at the same time. Only for that is there an index.
+             AND EXISTS(SELECT 1 FROM events e JOIN events mine ON mine.at=e.at AND mine.step=e.step
+                 WHERE e.at=n.at AND e.kind='note.add' AND e.after ->> 'note'=n.id
                  AND mine.op IN ('ask_screens','ask_instead') AND mine.kind='canvas.change')
              ORDER BY id DESC LIMIT 1",
         )?
@@ -92,17 +122,35 @@ fn request(conn: &Connection, canvas: i64, thing: u32) -> Result<Option<(i64, St
         .optional()?)
 }
 
+/// A window or an agent that still goes by an older request changes nothing.
+fn is_current(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+    asked: i64,
+) -> Result<(), CoreError> {
+    match request(conn, canvas, item.n)? {
+        Some((now, _)) if now != asked => Err(CoreError::Invalid(format!(
+            "There is a newer request for {} (#{}) by now, in note {now}. Look at the canvas and try \
+             again.",
+            item.name, item.n
+        ))),
+        _ => Ok(()),
+    }
+}
+
 impl Store {
     /// Ends the waiting for a screen, with the reason. The owner can, and the agent that was asked. The
-    /// empty frame stays.
+    /// empty frame stays. `asked`: the request that is meant.
     pub fn end_wait(
         &self,
         ctx: &Ctx,
         canvas: i64,
         thing: &str,
         why: &str,
+        asked: Option<i64>,
     ) -> Result<Drawn, CoreError> {
-        self.write(ctx, "canvas_release", &(canvas, thing, why), |tx| {
+        self.write(ctx, "canvas_release", &(canvas, thing, why, asked), |tx| {
             let place = get(tx.conn, ctx.actor, canvas)?;
             let why = why.trim();
             if why.is_empty() {
@@ -116,6 +164,9 @@ impl Store {
                     item.n
                 )));
             };
+            if let Some(asked) = asked {
+                is_current(tx.conn, canvas, &item, asked)?;
+            }
             let by = ctx.actor.author()?;
             if ctx.actor != Actor::Owner && by != who {
                 return Err(CoreError::Invalid(format!(
@@ -135,8 +186,8 @@ impl Store {
         })
     }
 
-    /// Asks somebody else for a screen that is still empty, in the words of the first request. Answers
-    /// the number of the note.
+    /// Asks somebody else for a screen that is still empty, in the words of the first request, and tells
+    /// whoever was asked before. Without a name it reminds that one. Answers the number of the note.
     pub fn ask_instead(&self, ctx: &Ctx, ask: AskInstead) -> Result<i64, CoreError> {
         self.write(ctx, "ask_instead", &ask, |tx| {
             if ctx.actor != Actor::Owner {
@@ -150,10 +201,23 @@ impl Store {
                     item.name
                 )));
             }
-            let (_, text) = request(tx.conn, ask.canvas, item.n)?.ok_or_else(|| {
+            let (first, text) = request(tx.conn, ask.canvas, item.n)?.ok_or_else(|| {
                 invalid("The first request is gone. Ask for a new version instead.")
             })?;
-            let who = crate::notes::member(tx.conn, |who| canvas.allowed(tx.conn, who), &ask.who)?;
+            is_current(tx.conn, ask.canvas, &item, ask.request)?;
+            let before = waits_for(&item).map(str::to_owned);
+            let Some(who) = &ask.who else {
+                if before.is_none() {
+                    return Err(CoreError::Invalid(format!(
+                        "Nobody is making #{} right now.",
+                        item.n
+                    )));
+                }
+                let say = "This screen is still empty. Please make it, or say why you can’t.";
+                crate::notes::reply_with(tx, &canvas, first, say)?;
+                return Ok(first);
+            };
+            let who = crate::notes::member(tx.conn, |who| canvas.allowed(tx.conn, who), who)?;
             let Some(crew) = who.crew else {
                 return Err(invalid("Choose an agent."));
             };
@@ -185,7 +249,17 @@ impl Store {
                 spot: Spot { change, mark, on },
             };
             let canvas = get(tx.conn, ctx.actor, ask.canvas)?;
-            crate::notes::add_for(tx, &canvas, &pin, &text, Some(&author))
+            let note = crate::notes::add_for(tx, &canvas, &pin, &text, Some(&author))?;
+            if before.is_some_and(|before| before != author) {
+                let say = format!(
+                    "{} (#{}) was given to {} in note {note}. You don’t have to make it.",
+                    item.name,
+                    item.n,
+                    shown(tx.conn, author)?
+                );
+                crate::notes::reply_with(tx, &canvas, first, &say)?;
+            }
+            Ok(note)
         })
     }
 }

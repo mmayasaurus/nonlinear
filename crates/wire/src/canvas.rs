@@ -50,6 +50,10 @@ pub struct CanvasRow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<IssueDesign>>"))]
     pub designs: Vec<IssueDesign>,
+    /// Only on the page of an issue: what it was made of and another issue has now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<HasAnotherIssue>>"))]
+    pub elsewhere: Vec<HasAnotherIssue>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,6 +73,26 @@ pub enum CanvasPiece {
         /// The version that the owner saw. `null` for a drawing.
         version: Option<u32>,
     },
+}
+
+/// A note that becomes a line of "done means".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(deny_unknown_fields)]
+pub struct NoteLine {
+    pub note: i64,
+    pub line: String,
+}
+
+/// What an issue was made of, and which issue has it now. That one came while this was in the trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct HasAnotherIssue {
+    /// `null`: it is the design.
+    pub note: Option<i64>,
+    /// The design, or what the note is on.
+    pub thing: Option<u32>,
+    pub issue: String,
 }
 
 /// A design that an issue was made of, or that the owner linked there.
@@ -191,6 +215,10 @@ pub struct ScreenMark {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub since: Option<crate::Ms>,
+    /// The note that asked for it: the last one. Whoever stops, reminds or asks somebody else names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub request: Option<i64>,
     /// Nobody makes it anymore, and why. Whoever was asked can still send it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
@@ -207,14 +235,17 @@ pub struct WaitEnded {
     pub why: String,
 }
 
-/// Asks another agent for a screen that is still empty.
+/// Asks another agent for a screen that is still empty, or reminds the one who was asked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct AskInstead {
     pub canvas: i64,
     pub thing: u32,
-    pub who: String,
+    /// The request that the owner saw. Nothing happens if there is a newer one.
+    pub request: i64,
+    /// `null`: a reminder for whoever was asked.
+    pub who: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

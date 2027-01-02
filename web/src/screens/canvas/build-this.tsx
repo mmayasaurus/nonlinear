@@ -8,11 +8,10 @@ import type { CanvasNote } from '../../parts/notes/said.ts'
 import { Picker } from '../../parts/picker.tsx'
 import { Tick } from '../../parts/tick.tsx'
 import type { CanvasChange } from '../../wire/CanvasChange.ts'
-import type { CanvasPick } from '../../wire/CanvasPick.ts'
 import type { NewFile } from '../../wire/NewFile.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { asksForOpinion } from './ask.tsx'
-import { AddThere, FREE, LooksFiled, type IssueChoices, type Wanted } from './into-issues.tsx'
+import { AddThere, CHANGED, FREE, LooksFiled, useChanged, type Design, type IssueChoices, type Wanted } from './into-issues.tsx'
 import { askedFor, beginningOf } from './said.ts'
 
 // "Build this": one issue of the design that was picked, with all that whoever builds it needs. What stands here
@@ -34,14 +33,15 @@ export function lineOf({ id, body }: Pick<CanvasNote, 'id' | 'body'>): string {
 }
 
 /** The notes that can say what “done” means: open, on this design or on all of the canvas, and in no issue yet. With the
-    others somebody asked for a screen or an opinion. `isOn`: the owner wrote it about this design, and it waits. */
+    others somebody asked for a screen or an opinion. What an agent wrote says so, wherever the line goes. `isOn`: the
+    owner wrote it about this design, and it waits. */
 export function linesFor(notes: readonly CanvasNote[], changes: readonly CanvasChange[], design: number): { note: CanvasNote; line: string; isOn: boolean }[] {
   const seen = new Set<string>()
   return notes.flatMap((note) => {
     const { on } = note.pin.canvas.spot
     if (note.state === 'settled' || note.issue !== null || asksForOpinion(note.body) || askedFor(note, changes)) return []
     if (on.length > 0 && !on.some(({ thing }) => thing === design)) return []
-    const line = lineOf(note)
+    const line = `${lineOf(note)}${note.author === 'owner' ? '' : ` (from a note by ${note.author})`}`
     // A proof names a line, so no two of them are the same.
     const own = seen.has(line.toLowerCase()) ? `${line} (note ${String(note.id)})` : line
     seen.add(line.toLowerCase())
@@ -52,11 +52,12 @@ export function linesFor(notes: readonly CanvasNote[], changes: readonly CanvasC
 /** “Phone app” in the middle of a sentence. “TST” and “iOS” stay as they are. */
 const inside = (title: string) => (/^\p{Lu}\p{Ll}/u.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title)
 
-export function BuildThis({ canvas, picked, version, notes, changes, notesProblem, choices, drafting, check, onDraw, keep, onMake, onAdd, onSeparate, onClose, returnTo, off }: {
+export function BuildThis({ canvas, design, now, notes, changes, notesProblem, choices, drafting, check, onDraw, keep, onMake, onAdd, onSeparate, onClose, returnTo, off }: {
   canvas: { id: number; title: string }
-  picked: CanvasPick
-  /** What is on the canvas now. `null`: it is a drawing. */
-  version: number | null
+  /** What was picked when this opened. */
+  design: Design
+  /** What is picked at this moment. */
+  now: Design | null
   notes: readonly CanvasNote[] | undefined
   changes: readonly CanvasChange[]
   notesProblem: string | undefined
@@ -75,8 +76,9 @@ export function BuildThis({ canvas, picked, version, notes, changes, notesProble
   returnTo: () => HTMLElement | null | undefined
   off: string | undefined
 }) {
-  // The issue is made of what was there when this opened. The server refuses it if that changed.
-  const [then] = useState(version)
+  // The issue is made of what was there when this opened, and so are its files. The server refuses it too if that changed.
+  const { picked, version: then } = design
+  const isChanged = useChanged(design, now)
   const named = `“${picked.name}”${then === null ? '' : `, version ${String(then)}`}`
   // Words about another version aren’t for this one.
   const keys = { title: `build title ${String(picked.thing)}`, text: `build text ${String(picked.thing)} ${String(then ?? 0)}` }
@@ -125,13 +127,13 @@ export function BuildThis({ canvas, picked, version, notes, changes, notesProble
     onClose()
   }
   const wanted = (files: readonly NewFile[]): Wanted => ({
-    note: null, title: title.trim(), description: text.trim(), anyway: (isFor && alike.length > 0) || isRefused, project, owner: who === FREE ? null : who, status: null,
-    build: { version: then, files, notes: chosen.map(({ note }) => note.id), doneMeans: [...(looksPicked ? [first] : []), ...chosen.map(({ line }) => line)] },
+    note: null, design: { thing: picked.thing, version: then }, picture: null, title: title.trim(), description: text.trim(), anyway: (isFor && alike.length > 0) || isRefused, project, owner: who === FREE ? null : who, status: null,
+    build: { files, notes: chosen.map(({ note, line }) => ({ note: note.id, line })), doneMeans: looksPicked ? [first] : [] },
   })
   /** There are no files and no lines to tick on an issue that is there already, so the lines go along as words. */
   const add = (issue: string) => {
     const its = wanted([])
-    const means = its.build?.doneMeans ?? []
+    const means = [...(its.build?.doneMeans ?? []), ...chosen.map(({ line }) => line)]
     const description = [its.description, means.length > 0 && `Done means:\n${means.map((line) => `- ${line}`).join('\n')}`].filter(Boolean).join('\n\n')
     send('build', async () => { await onAdd({ ...its, description }, issue) }, done)
   }
@@ -164,7 +166,7 @@ export function BuildThis({ canvas, picked, version, notes, changes, notesProble
       actions={
         <>
           <Button isDisabled={isSending} onPress={close}>Cancel</Button>
-          <Button look="primary" isDisabled={title.trim() === '' || !drawn || !notes} isPending={isSending} off={off} onPress={make}>Create issue</Button>
+          <Button look="primary" isDisabled={title.trim() === '' || !drawn || !notes} isPending={isSending} off={isChanged ? CHANGED : off} onPress={make}>Create issue</Button>
         </>
       }
     >
@@ -177,6 +179,7 @@ export function BuildThis({ canvas, picked, version, notes, changes, notesProble
             <p className="canvas-form-says" role="status">{drawn ? drawn.files.map(({ says }) => says).join(' · ') : 'Preparing the files…'}</p>
           </div>
         </div>
+        {isChanged && <p className="canvas-form-says" role="status">{CHANGED}</p>}
         {drawn?.missing.map((why) => <p key={why} className="canvas-form-says" role="status"><Words>{why}</Words></p>)}
         {check !== undefined && <p className="canvas-form-says" role="status">{check}</p>}
         <Field label="Title" hideLabel look="medium" autoFocus value={title} onChange={(to) => { drafting.write(keys.title, to) }} />
@@ -195,7 +198,7 @@ export function BuildThis({ canvas, picked, version, notes, changes, notesProble
           {lines.map(({ note, line, isOn }) => (
             <Tick
               key={note.id}
-              label={note.author === 'owner' ? line : `${line} (from ${note.author})`}
+              label={line}
               isSelected={isOn}
               onChange={(to) => { setTurned((before) => new Map(before).set(note.id, to)) }}
             />
@@ -204,7 +207,7 @@ export function BuildThis({ canvas, picked, version, notes, changes, notesProble
           {!notes && notesProblem === undefined && <p role="status">Loading notes…</p>}
         </fieldset>
         <p><Button look="text" onPress={onSeparate}>Make separate issues…</Button></p>
-        <AddThere alike={alike} off={off} onAdd={add} />
+        <AddThere alike={alike} off={isChanged ? CHANGED : off} onAdd={add} />
         <Problem>{problem}</Problem>
       </div>
     </Dialog>

@@ -3169,28 +3169,39 @@ async fn a_drawing_in_two_places() {
     // A picture that nobody has sent is on no canvas.
     let picture = json!({"canvas":canvas,"name":"Logo","sha":"0".repeat(64)});
     refused(&s, &a, op(json!({ "canvas_picture": picture }))).await;
-    // And one design, too.
+    // And one design, too, once it is picked.
+    let screen = saved.thing;
+    let to = json!({"thing":screen,"name":"Calm","why":""});
+    let pick =
+        json!([{"what":{"canvas":canvas},"changes":[{"field":"picked","from":null,"to":to}]}]);
     let design = |thing| {
         Op::Owner(OwnerOp::PickToIssue {
             canvas,
             thing,
-            version: None,
+            version: Some(3),
             notes: Vec::new(),
             issue: plain("Build the box"),
             anyway: true,
         })
     };
-    let built: Filed = ask(&s, &window, design(1)).await;
+    refused(&s, &window, design(screen)).await;
+    let _: Vec<i64> = ask(&s, &window, op(json!({ "edit": pick }))).await;
+    let built: Filed = ask(&s, &window, design(screen)).await;
     // It belongs to that issue now, and to no other one beside it.
     let what = nonlinear_wire::CanvasPiece::Design {
         canvas,
-        thing: 1,
-        version: None,
+        thing: screen,
+        version: Some(3),
     };
     let (issue, words) = (built.id, "Here too.".into());
-    let there = Op::Owner(OwnerOp::AddToIssue { what, issue, words });
+    let there = Op::Owner(OwnerOp::AddToIssue {
+        what,
+        issue,
+        words,
+        notes: Vec::new(),
+    });
     refused(&s, &window, there).await;
-    refused(&s, &window, design(1)).await;
+    refused(&s, &window, design(screen)).await;
     refused(&s, &window, design(99)).await;
     // The window sees who waits, and only as long as they do.
     let who = async || -> Vec<String> {

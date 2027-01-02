@@ -1397,10 +1397,17 @@ When you build a screen:
   `pictureOfScreen` in `screen-picture.ts` answers for the picture of a working screen.
 - **From a canvas to an issue** goes through `crates/core/src/canvas/filed.rs`: the note or the design names its
   issue, and the issue shows the canvas, in the step that files it. The version that an issue was made of is
-  written down nowhere. It is what the design was at the last change before the event `canvas.issue`. The
-  page sends everything in one request, because Undo takes a new issue back only while nothing else has
-  happened to it. Waiting for a screen always ends with a reason (`canvas/waits.rs`), and a late screen
-  still fills its place unless somebody else was asked.
+  written down nowhere. It is what the design was at the last change before the step that filed it, also
+  after undo and redo. The page sends everything in one request, because Undo takes a new issue back only while
+  nothing else has happened to it. What is added to an issue that is there already follows the same rule: once its
+  comment was edited or answered, that step stays as a whole. A window files only the design and the version that it
+  shows (`is_still`, and `useChanged` in `into-issues.tsx`). The brief counts only the notes that were filed with
+  the issue, and a requirement that came from an agent's note keeps its author in the event `note.line`. The link on
+  the issue stays as long as another note or design there needs it, or if somebody made it by hand.
+- **Waiting for a screen** always ends with a reason (`canvas/waits.rs`), and a late screen still fills its place
+  unless somebody else was asked. Each request has the number of its note. Whoever stops, reminds or asks somebody
+  else names it, and nothing happens if there is a newer one. Who hears what the owner answers in a thread is said
+  by one function, `hears` in `notes.rs`, and the page shows its answer as `NoteView::hears`.
 - **What an agent wants to see of a canvas** is a question to the windows, because only they can lay a screen out.
   It waits in memory in `crates/server/src/canvas_asks.rs`, every whole window hears of it
   (`web/src/screens/canvas/for-agents.tsx`), and the first answer counts. A picture goes into no file. If the

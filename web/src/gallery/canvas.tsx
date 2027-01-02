@@ -5,6 +5,7 @@ import { AllCanvases, CanvasesOfIssue, type Shows } from '../screens/canvas/all.
 import { Canvas } from '../screens/canvas/canvas.tsx'
 import type { Destination } from '../screens/canvas/send-to.tsx'
 import { asPicture } from '../screens/canvas/picture/kind.ts'
+import type { CanvasNote } from '../parts/notes/said.ts'
 import { FREE } from '../screens/canvas/into-issues.tsx'
 import { beginning } from '../screens/canvas/palette.ts'
 import { Sync } from '../screens/canvas/sync.ts'
@@ -24,6 +25,10 @@ const crew = [
 const people = { owner: 'You', crew }
 
 /** Where something can be sent here. What was sent only shows in a message. */
+/** As the core says it: whoever a note is for, or else the last agent that wrote, or else its author. */
+const hearsOf = ({ for_who: who, author, replies }: CanvasNote) =>
+  [who, ...replies.map((one) => one.author).reverse(), author].find((one): one is string => one !== null && one !== 'owner')
+
 const made: readonly Destination[] = ['TST-14 Answer a question from the lock screen', 'TST-9 Drag a card between columns'].map((name) => ({
   id: `issue ${name}`, name, icon: 'mine', group: 'Issues', linked: 'A card on the issue. It always shows the newest version and opens the canvas.',
   send: () => Promise.resolve(),
@@ -125,7 +130,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       canvas={{ ...server.row }}
       first={first}
       news={news?.view}
-      notes={server.notes}
+      notes={server.notes.map((note) => ({ ...note, hears: hearsOf(note) }))}
       sync={sync}
       parent={{ name: 'TST-14', href: '/issue/TST-14' }}
       people={people}
@@ -140,7 +145,8 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
         projects: [{ id: 0, name: 'No project' }, { id: 1, name: 'Phone app' }], project: 1, statuses: [{ id: 1, name: 'To do' }, { id: 2, name: 'Backlog' }], status: 1,
         useAlike: (title) => ({ found: title.includes('lock screen') ? [{ id: 'TST-9', title: 'Drag a card between columns' }] : [], isFor: true }),
       }}
-      onAddToIssue={({ note }, issue) => {
+      onAddToIssue={({ note, build }, issue) => {
+        for (const { note: id } of build?.notes ?? []) server.changeNote(id, () => ({ issue }))
         if (note) server.changeNote(note.id, () => ({ issue }))
         else server.pickBecomes(issue)
         toast({ text: `Added to ${issue}.` })
@@ -149,7 +155,7 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       onIssue={(wanted) => {
         const { note, title: called, build } = wanted
         server.filed.push(wanted)
-        for (const id of build?.notes ?? []) server.changeNote(id, () => ({ issue: 'TST-16' }))
+        for (const { note: id } of build?.notes ?? []) server.changeNote(id, () => ({ issue: 'TST-16' }))
         if (note) server.changeNote(note.id, () => ({ issue: 'TST-15' }))
         else server.pickBecomes('TST-16')
         toast({ text: `“${called}” was created.` })
@@ -171,8 +177,12 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       }}
       onAskOpinions={({ asks, ...of }) => server.askOpinions(asks, of)}
       onAskScreens={(ask) => server.askScreens(ask)}
-      onAskInstead={(thing, who) => { server.waitsFor(thing, who); return Promise.resolve() }}
-      onStopWaiting={(thing, why) => { server.waitsFor(thing, null, why); return Promise.resolve() }}
+      onAskInstead={(thing, request, who) => {
+        if (who === null) return server.reply(request, 'owner', 'This screen is still empty. Please make it, or say why you can’t.')
+        server.waitsFor(thing, who)
+        return Promise.resolve()
+      }}
+      onStopWaiting={(thing, _, why) => { server.waitsFor(thing, null, why); return Promise.resolve() }}
       onPin={(id, _, spot) => {
         server.changeNote(id, () => ({ found: 'sure', pin: { canvas: { canvas: server.row.id, spot } } }))
         return Promise.resolve()

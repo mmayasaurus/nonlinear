@@ -618,7 +618,7 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::PickToIssue {
             canvas: 1,
-            thing: 1,
+            thing: 2,
             version: None,
             notes: Vec::new(),
             issue: serde_json::from_value(json!({"title": "Made of a design"})).unwrap(),
@@ -629,12 +629,13 @@ fn owner_ops() -> Vec<OwnerOp> {
             who: "agent-a".into(),
         },
         OwnerOp::AskInstead(
-            serde_json::from_value(json!({"canvas":1,"thing":3,"who":"agent-a"})).unwrap(),
+            serde_json::from_value(json!({"canvas":1,"thing":3,"request":2,"who":"agent-a"})).unwrap(),
         ),
         OwnerOp::AddToIssue {
             what: nonlinear_wire::CanvasPiece::Note(2),
             issue: "TST-1".into(),
             words: "Made of a note".into(),
+            notes: Vec::new(),
         },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
@@ -1126,6 +1127,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 canvas: 1,
                 thing: "#1".into(),
                 why: text(),
+                request: None,
             },
             false,
         ),
@@ -1783,6 +1785,16 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         if let OwnerOp::PublishUpdate { draft, .. } = &mut op {
             *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
+        }
+        if let OwnerOp::PickToIssue { version, .. } = &mut op {
+            // Only what is picked, in the version that is there.
+            let to = json!({"thing": 2, "name": "A", "why": ""});
+            let changes = json!([{"field": "picked", "from": null, "to": to}]);
+            let pick = json!({"edit": [{"what": {"canvas": 1}, "changes": changes}]});
+            let answer = s.call(&owner, pick).await;
+            assert_eq!(answer.status, 200, "{}", answer.body);
+            *version =
+                s.one("SELECT max(version) FROM canvas_screens WHERE canvas_id = 1 AND n = 2");
         }
         let expected = match op {
             OwnerOp::WorkRepo { .. }

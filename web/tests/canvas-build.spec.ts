@@ -37,7 +37,7 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   await expect(dialog).toContainText('Screen HTML · Picture · Project look')
   await expect(dialog.getByRole('checkbox', { name: 'Save both times together.' })).toBeChecked()
   // What an agent thinks is a line only if somebody says so.
-  await expect(dialog.getByRole('checkbox', { name: /another blue/ })).not.toBeChecked()
+  await expect(dialog.getByRole('checkbox', { name: 'I would use another blue. (from a note by agent-b)' })).not.toBeChecked()
   await expectNoBarriers(page, '[role=dialog]')
   await dialog.getByRole('button', { name: /Who does it/ }).click()
   await page.getByRole('option', { name: 'agent-b' }).click()
@@ -47,11 +47,50 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   expect(filed).toHaveLength(1)
   expect(filed[0]?.owner).toBe('agent-b')
   expect(filed[0]?.description).toContain('Easy to hit.')
-  expect(filed[0]?.build).toMatchObject({ version: 1, notes: [expect.any(Number)], doneMeans: ['It looks like the picked design “Two big buttons”, version 1.', 'Save both times together.'] })
+  expect(filed[0]?.design?.version).toBe(1)
+  expect(filed[0]?.build).toMatchObject({ notes: [{ note: expect.any(Number), line: 'Save both times together.' }], doneMeans: ['It looks like the picked design “Two big buttons”, version 1.'] })
   expect(filed[0]?.build?.files.map(({ name }) => name)).toEqual(['Two big buttons version 1.html', 'Two big buttons version 1.png', 'project-look.css'])
   // It leads to its issue now, and nobody can make a second one.
   await expect(page.getByRole('link', { name: /Open TST-16/ })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Build Two big buttons…' })).toHaveCount(0)
+})
+
+test('a window that shows an older version creates nothing, and says so', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Pick Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Pick design' }).click()
+  /** An agent sends the next version while the window is open. */
+  const next = () => page.evaluate(() => {
+    const { server } = window.canvased
+    const [screen] = [...server.things.values()]
+    return server.screenBack(screen?.n ?? 1, 1)
+  })
+  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  const build = page.getByRole('dialog', { name: 'Build this' })
+  await expect(build).toContainText('Screen HTML · Picture · Project look')
+  await next()
+  await expect(build).toContainText('The picked design changed while this was open.')
+  await expect(build.getByRole('button', { name: 'Create issue' })).toHaveAttribute('aria-disabled', 'true')
+  await build.getByRole('button', { name: 'Make separate issues…' }).click()
+  const separate = page.getByRole('dialog', { name: 'Turn into issues' })
+  await expect(separate.getByRole('button', { name: /^Create \d+ issue/ })).toBeEnabled()
+  await next()
+  await expect(separate).toContainText('The picked design changed while this was open.')
+  await expect(separate.getByRole('checkbox', { name: /from the design you picked/ })).not.toBeChecked()
+  expect(await page.evaluate(() => window.canvased.server.filed)).toHaveLength(0)
+})
+
+test('a picture that couldn’t be made is said before the issue is created without it', async ({ page }) => {
+  await open(page)
+  await page.getByRole('button', { name: 'Pick Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Pick design' }).click()
+  await page.evaluate(() => { window.canvased.server.addFile = () => Promise.reject(new Error('The disk is full.')) })
+  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Make separate issues…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Turn into issues' })
+  await expect(dialog).toContainText('The picture couldn’t be made: The disk is full. You can create the issue without it.')
+  await dialog.getByRole('button', { name: /^Create \d+ issue/ }).click()
+  await expect.poll(() => page.evaluate(() => window.canvased.server.filed.find(({ note: of }) => of === null)?.picture)).toBeNull()
 })
 
 test('“Not yet” asks what is missing first, and sends that', async ({ page }) => {

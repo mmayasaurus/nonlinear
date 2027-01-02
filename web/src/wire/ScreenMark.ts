@@ -23,6 +23,10 @@ waits_for: string | null,
  */
 since?: number, 
 /**
+ * The note that asked for it: the last one. Whoever stops, reminds or asks somebody else names it.
+ */
+request?: number, 
+/**
  * Nobody makes it anymore, and why. Whoever was asked can still send it.
  */
 ended?: WaitEnded, };

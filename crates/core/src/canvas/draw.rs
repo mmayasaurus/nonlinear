@@ -300,7 +300,7 @@ impl<'a> Save<'a> {
                     item.n
                 )));
             }
-            super::screens::check_reservation(self.tx, item)?;
+            super::screens::check_reservation(self.tx, self.canvas.row.id, item)?;
             if item.change > seen {
                 let by = shown(conn, item.by.clone())?;
                 if actor != Actor::Owner {
@@ -402,7 +402,7 @@ impl<'a> Save<'a> {
         };
         self.put(old.as_ref(), item)?;
         if corrected && let Some(mut saved) = thing(conn, canvas, &key)? {
-            saved.screen = super::screens::mark(conn, &saved)?;
+            saved.screen = super::screens::mark(conn, canvas, &saved)?;
             self.corrected.push(saved);
         }
         Ok(())

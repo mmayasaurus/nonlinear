@@ -122,6 +122,7 @@ pub(crate) fn get(conn: &Connection, actor: Actor, id: i64) -> Result<Canvas, Co
                 _ => Vec::new(),
             },
             designs: Vec::new(),
+            elsewhere: Vec::new(),
         },
         team,
         issue,
@@ -234,6 +235,12 @@ impl Store {
                         let mut row = with_people(conn, canvas.row)?;
                         if let (Some(issue), Actor::Owner) = (issue, actor) {
                             row.designs = filed::shown(conn, row.id, issue)?;
+                            row.elsewhere = filed::elsewhere(conn, actor, row.id, issue)?
+                                .into_iter()
+                                .filter_map(|(note, thing, issue)| {
+                                    Some(nonlinear_wire::HasAnotherIssue { note, thing, issue: issue? })
+                                })
+                                .collect();
                         }
                         list.push(row);
                     }
@@ -334,7 +341,7 @@ fn view(
     let mut things = undo::as_of(conn, &canvas, end, since)?;
     for item in &mut things {
         item.by = shown(conn, std::mem::take(&mut item.by))?;
-        item.screen = screens::mark(conn, item)?;
+        item.screen = screens::mark(conn, id, item)?;
     }
     let mut query = conn.prepare(
         "SELECT c.n,c.event,e.at,e.actor,c.say,c.note_id,c.undoes,c.things,e.op

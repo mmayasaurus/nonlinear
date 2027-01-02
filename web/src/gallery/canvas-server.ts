@@ -208,7 +208,7 @@ export class CanvasServer {
       while (taken.has(`version ${String(version)}`)) version++
       this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Version ${String(version)}`, x, y: 60, width: w, height: h } }])
       const thing = this.things.get(id)
-      if (thing) this.things.set(id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: name, since: Date.now() } })
+      if (thing) this.things.set(id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: name, since: Date.now(), request: (this.notes.at(-1)?.id ?? 0) + 1 } })
       // The note comes in the same change, and that can’t be undone.
       const [n, at] = [this.row.change, Date.now()]
       this.changes = this.changes.map((one) => (one.n === n ? { ...one, at, stays: true } : one))
@@ -222,8 +222,8 @@ export class CanvasServer {
   waitsFor(n: number, who: string | null, why = '') {
     const thing = [...this.things.values()].find((one) => one.n === n)
     if (!thing?.screen) return
-    const { waits_for: before } = thing.screen
-    this.things.set(thing.id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: who, ...(who === null ? { ended: { who: before ?? '', by: 'owner', why } } : { since: Date.now() }) } })
+    const { waits_for: before, request } = thing.screen
+    this.things.set(thing.id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: who, ...(request !== undefined && { request }), ...(who === null ? { ended: { who: before ?? '', by: 'owner', why } } : { since: Date.now() }) } })
     this.#hear()
   }
 
