@@ -338,6 +338,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   new: number
   say: ChatSent
   go_on: number | null
+  refresh: null
   ask_again: number | null
   stop: null
   tune: null
@@ -774,6 +775,7 @@ const windowKinds = {
     new: 'changes',
     say: 'changes',
     go_on: 'changes',
+    refresh: 'changes',
     ask_again: 'changes',
     // A second stop could end the next answer.
     stop: 'once',

@@ -130,6 +130,14 @@ fn codex_events() {
         (item("agentMessage"), BOTH),
         (item("userMessage"), BOTH),
         (item("reasoning"), BOTH),
+        (
+            json!({"method":"item/completed","params":{"item":{"type":"contextCompaction","id":"one"}}}),
+            BOTH,
+        ),
+        (
+            json!({"method":"item/completed","params":{"item":{"type":"contextCompaction","id":"one","command":"run"}}}),
+            STOP,
+        ),
         (item("commandExecution"), WORK),
         (item("fileChange"), WORK),
         (ask("item/commandExecution/requestApproval"), WORK),

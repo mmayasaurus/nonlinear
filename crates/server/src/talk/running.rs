@@ -403,8 +403,9 @@ impl Engine for Running {
     fn models(&self, row: &MacEngine) -> Result<Vec<EngineModel>, EngineError> {
         Ok(catalog(row, &self.connection(row)?)?.models)
     }
-    fn reach(&self, model: &MacModel) -> Result<Reach, EngineError> {
-        self.current(model).map(|(_, reach)| reach)
+    fn reach(&self, model: &MacModel) -> Result<(Reach, Option<u64>), EngineError> {
+        self.current(model)
+            .map(|(one, reach)| (reach, one.keeps_in_mind))
     }
     fn unload(&self, model: &MacModel) -> Result<(), EngineError> {
         if !can_unload(&model.engine) {

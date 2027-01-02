@@ -640,6 +640,11 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("store.rs", "keep_word"),
         // The words of an answer in a chat as they come, and lines of Nonlinear's own there.
         ("chat_says.rs", "chat_note save_words"),
+        // Progress of the same note. The owner’s choice and the switch each have history.
+        (
+            "handoff.rs",
+            "refresh_when_quiet refresh_written refresh_failed",
+        ),
         // One of the two calls the other.
         ("store.rs", "without_history"),
         // Which displaced copies were cleared or left to another writer.
