@@ -8,6 +8,7 @@ import { LiveQuick } from '../quick/live.tsx'
 import { isTriageDraft } from '../triage/sort.ts'
 import { useFavorites } from '../yours/live-favorites.tsx'
 import { useLoadedSnoozed } from '../yours/live-snooze.ts'
+import { useWaitingByTeam } from '../waiting/summary.ts'
 import { OnShiftLine } from '../yours/favorites-list.tsx'
 import { useSavedViews, viewAddress, viewIcon } from '../yours/saved-views.tsx'
 import { NotSaved } from '../../not-saved.tsx'
@@ -136,6 +137,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
   const notNow = useNotNow()
   const rows = useRows()
   const snoozed = useLoadedSnoozed()
+  const waitingByTeam = useWaitingByTeam()
   const address = useAddress()
   const tabs = useTabs()
   if (!tabs) throw new Error('The window has no tab row.')
@@ -686,7 +688,7 @@ function Window({ lines, copy: madeUp }: ShellProps) {
                   projectFold={projectFold}
                   ProjectActions={LiveProjectActions}
                   rows={rows}
-                  snoozed={snoozed}
+                  waiting={waitingByTeam}
                   onShift={<LiveOnShift compact={hasFavorites} offered={offered} team={team} shiftFold={shiftFold} isSmall={isSmall} returnTo={() => main.current} />}
                   here={shown.to === 'screen' ? { line: shown.screen, project: shown.at.project?.id } : undefined}
                   width={chosen ?? usual}

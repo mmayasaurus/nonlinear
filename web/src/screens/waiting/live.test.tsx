@@ -87,7 +87,7 @@ test('Waiting on you looks up an older finished issue so its link, title and tea
   server.answers['ask_list'] = () => [ask, hidden]
   server.answers['waiting'] = () => ({ asks: [ask, relayed, { ...ask, id: 4, answer: 'Green', answered_at: Date.now() }, { ...ask, id: 5, issue: null, crew: null, answer: 'Closed', answered_at: Date.now() }], checks: [] })
   server.answers['snoozed'] = () => [['TST-2', null]]
-  server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })
+  server.answers['waiting_on_you'] = () => ({ waiting: 1, teams: [], waits_for_me: null, held_agents: 0 })
   const store = new Store(server, { first: 2, longest: 5, typing: 5 })
   stores.push(store)
   store.start()
@@ -142,7 +142,7 @@ test('Waiting on you fetches picture thumbnails for the open check, skips SVGs, 
   server.answers['ask_list'] = () => []
   server.answers['waiting'] = () => ({ asks: [], checks: [check] })
   server.answers['snoozed'] = () => []
-  server.answers['waiting_on_you'] = () => ({ waiting: 1, waits_for_me: null, held_agents: 0 })
+  server.answers['waiting_on_you'] = () => ({ waiting: 1, teams: [], waits_for_me: null, held_agents: 0 })
   server.answers['view'] = () => check
   const store = new Store(server, { first: 2, longest: 5, typing: 5 })
   stores.push(store)

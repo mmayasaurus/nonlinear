@@ -14,6 +14,7 @@ import { Broke } from '../shell/broke.tsx'
 import type { OpenTabs } from '../shell/router.tsx'
 import type { Built } from '../shell/screen.ts'
 import { FavoriteMark } from '../yours/favorites-list.tsx'
+import { useLoadedSnoozed } from '../yours/live-snooze.ts'
 import type { Favorite } from '../yours/made-of.ts'
 import { addressOfTab } from './history.ts'
 import { usePanes } from './panes.tsx'
@@ -31,6 +32,7 @@ interface Props {
 
 export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, names, onNew, onClose }: Props) {
   const store = useStore()
+  const snoozed = useLoadedSnoozed()
   const list = useRef<HTMLDivElement>(null)
   const anchor = useRef<HTMLElement>(null)
   const panes = usePanes()
@@ -79,7 +81,7 @@ export function WindowTabs({ tabs: { row, act, focusTab }, beside, screens, name
           const chat = chatAt({ path, choices })
           const issue = page.kind === 'issue' && path.split('/')[2]
           const flags = issue ? store.row(store.calledNow(issue))?.flags : undefined
-          const waits = flags?.includes('waiting_on_you') || flags?.includes('needs_your_check')
+          const waits = issue && !snoozed?.has(store.calledNow(issue)) && (flags?.includes('waiting_on_you') || flags?.includes('needs_your_check'))
           const selected = row.active === id
           const count = (selected || path === '/waiting') && screens.find((line) => line.address === path)?.useCount
           const select = () => { act({ select: id }) }

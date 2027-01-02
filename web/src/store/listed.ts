@@ -11,6 +11,7 @@ import type { Op } from '../wire/Op.ts'
 import type { Part } from '../wire/Part.ts'
 import type { Reply } from '../wire/Reply.ts'
 import type { Rows } from '../wire/Rows.ts'
+import type { SaidId } from '../wire/SaidId.ts'
 import type { JsonValue } from '../wire/serde_json/JsonValue.ts'
 import { callName } from './calls.ts'
 import { Lost, Refused, type Carrier } from './carrier.ts'
@@ -98,7 +99,7 @@ export class Listed implements Carrier {
   isSilent = false
   /** The issues or parts of each event, by its number, the draft if it changed one, and when it
       was. No two events that were ever made have the same time. */
-  #events: { issues: string[]; parts: Part[]; draft?: string; when: number }[] = [{ issues: [], parts: [], when: 1_001 }]
+  #events: { issues: string[]; parts: Part[]; draft?: string; said?: SaidId[]; when: number }[] = [{ issues: [], parts: [], when: 1_001 }]
   #made = 1
   /** By the number of the request: what was asked, and its first answer. */
   #first = new Map<string, { op: string; ok: JsonValue }>()
@@ -119,9 +120,10 @@ export class Listed implements Carrier {
     this.#event({ issues: [id], parts: [] })
   }
 
-  changePart(part: Part, more: Partial<Basics>) {
+  /** `said`: the messages that look different since. */
+  changePart(part: Part, more: Partial<Basics>, said: SaidId[] = []) {
     this.basics = { ...this.basics, ...more }
-    this.#event({ issues: [], parts: [part] })
+    this.#event({ issues: [], parts: [part], said })
   }
 
   /** Another window writes a draft. */
@@ -293,7 +295,7 @@ export class Listed implements Carrier {
     send: (file) => Promise.resolve({ sha: '0'.repeat(64), size: file.size }),
   }
 
-  #event(event: { issues: string[]; parts: Part[]; draft?: string }) {
+  #event(event: { issues: string[]; parts: Part[]; draft?: string; said?: SaidId[] }) {
     this.#events.push({ ...event, when: this.when + ++this.#made })
     this.at += 1
     if (!this.isSilent) for (const stream of this.#streams) this.#tell(stream)
@@ -312,13 +314,14 @@ export class Listed implements Carrier {
   }
 
   #since(at: number): Changes {
-    if (at > this.at) return { at: this.at, issues: [], parts: [], drafts: [], too_many: true }
+    if (at > this.at) return { at: this.at, issues: [], parts: [], drafts: [], said: null, too_many: true }
     const news = this.#events.slice(at)
     return {
       at: this.at,
       issues: [...new Set(news.flatMap(({ issues }) => issues))],
       parts: [...new Set(news.flatMap(({ parts }) => parts))],
       drafts: [...new Set(news.flatMap(({ draft }) => draft ?? []))],
+      said: news.flatMap(({ said }) => said ?? []),
       too_many: false,
     }
   }
