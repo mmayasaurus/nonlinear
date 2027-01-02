@@ -162,7 +162,7 @@ impl Request {
                 .key_reminder(&key.row, to.chat)
                 .map_err(|e| e.to_string())?;
         if remind {
-            instructions.push_str("\n\nA note from Nonlinear, not from the owner: this API key is close to its spending limit. Save your work now.");
+            instructions.push_str("\n\nThis reminder comes from Nonlinear, not the owner. This API key is nearing its spending limit. Save your work now.");
         }
         let question = Question {
             model: Some(name.clone()),

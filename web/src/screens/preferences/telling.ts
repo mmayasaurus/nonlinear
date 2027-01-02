@@ -26,7 +26,7 @@ const all = [
   { id: 'canvas_note', name: 'Replies on a canvas', usual: false, about: 'An agent replies to a canvas note you started, received or replied to, or can’t make a screen you requested.' },
   { id: 'opinions_ended', name: 'Opinion round ended', usual: false, about: 'The last round ended. Open the issue to see who answered.' },
   { id: 'page_suggested', name: 'Suggested changes', usual: false, about: 'An agent suggests changes to a page.' },
-  { id: 'account_low', name: 'AI account running low', usual: true, about: 'An AI account reaches a usage or balance you chose.', words: ['notification', 'alert', 'usage', 'limit', 'credit', 'balance'] },
+  { id: 'account_low', name: 'AI account running low', usual: true, about: 'Get notified when an AI account reaches a usage or balance you set, or when its allowance resets if you chose that.', words: ['notification', 'alert', 'usage', 'limit', 'credit', 'balance'] },
 ] as const satisfies readonly TellingShape[]
 
 export type Telling = (typeof all)[number]['id']

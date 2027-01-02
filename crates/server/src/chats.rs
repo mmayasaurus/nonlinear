@@ -450,7 +450,7 @@ impl App {
             Err(_) => {
                 self.settings
                     .log
-                    .line("Couldn't read which chats wait for a plan. Open them to send.");
+                    .line("Couldn’t check which chats are waiting for more usage. Open those chats to send your messages.");
                 return;
             }
         };

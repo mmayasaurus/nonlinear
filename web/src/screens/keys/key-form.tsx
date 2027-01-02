@@ -527,9 +527,9 @@ export function KeyFormDialog({
               />
               <div className="notice-rule" data-setting="save-work">
                 <Switch label="Tell the agent to save its work" isSelected={remind} onChange={setRemind} off={off}>Tell the agent to save its work{remind ? ' at' : ''}</Switch>
-                {remind && <><Field label="Save work at" hideLabel inputMode="numeric" width={65} value={saveWork} onChange={setSaveWork} off={off} />% of a limit</>}
+                {remind && <><Field label="Reminder percentage" hideLabel inputMode="numeric" width={65} value={saveWork} onChange={setSaveWork} off={off} />% of a spending limit</>}
               </div>
-              {badReminder && <Refused what="Check the reminder.">Enter a whole percentage from 1 to 100.</Refused>}
+              {badReminder && <Refused what="Enter a whole number from 1 to 100 for the reminder percentage.">{''}</Refused>}
             </div>
 
             {selectedCompany?.hosts && (

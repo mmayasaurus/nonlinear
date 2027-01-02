@@ -197,9 +197,9 @@ export const settingsPages = {
     settings: [
       { id: 'add-account', name: 'Add an account', words: ['new account', 'sign in', 'api key', 'paid key', 'own key', 'money', 'cost', 'resume draft', 'go on writing', ...programWords] },
       { id: 'ask-again', name: 'Refresh', section: 'Your plans', words: ['refresh', 'check', 'status', 'signed in', 'ask again', 'sign-in status'], ifMissing: 'No accounts to refresh yet.' },
-      { id: 'tell-at', name: 'All accounts', section: 'Your plans', words: ['tell me', 'notification', 'alert', 'usage', 'limit', 'credit', 'balance', 'spending', '5 hours', 'week', 'full again'] },
-      { id: 'nearly', name: 'Nearly used up at', section: 'Your plans', words: ['share', 'usage', 'small tasks', 'plan limit'] },
-      { id: 'save-work', name: 'Tell the agent to save its work', section: 'API keys and spending', words: ['reminder', 'key limit'], ifMissing: 'Add a key or choose Edit on its row to set the reminder.' },
+      { id: 'tell-at', name: 'All accounts', section: 'Your plans', words: ['tell me', 'notify me', 'notice', 'allowance resets', 'notification', 'alert', 'usage', 'limit', 'credit', 'balance', 'spending', '5 hours', 'week', 'full again'] },
+      { id: 'nearly', name: 'Nearly used up at', section: 'Your plans', words: ['plan nearly used up', 'share', 'usage', 'small tasks', 'plan limit'] },
+      { id: 'save-work', name: 'Tell the agent to save its work', section: 'API keys and spending', words: ['remind the agent', 'reminder', 'key limit', 'spending limit'], ifMissing: 'To set a reminder, add an API key or choose Edit… in an existing key’s menu.' },
       { id: 'api-keys', name: 'API keys and spending', section: 'API keys and spending', words: ['api keys', 'add a key', 'spending limit', 'models', 'custom service', 'keychain'] },
       {
         id: 'manage-hooks', name: 'Activity from each program', section: 'Activity from each program',

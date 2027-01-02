@@ -28,9 +28,8 @@ impl Store {
 }
 
 pub(crate) fn validate(key: &str, value: &Value) -> Result<(), CoreError> {
-    let invalid = || {
-        CoreError::Invalid("Check the notice amounts and choose percentages from 1 to 100.".into())
-    };
+    let invalid =
+        || CoreError::Invalid("Check the amounts. Enter percentages from 1 to 100.".into());
     if !key.starts_with("tell_at.") {
         return Ok(());
     }
@@ -236,7 +235,9 @@ impl Reading<'_> {
             }
             AllowanceLeft::Money { left, .. } => format!("{} left", dollars(left)),
             AllowanceLeft::Credits(n) => format!("{} left", credits(n)),
-            AllowanceLeft::Requests { left, .. } => format!("{left} requests left"),
+            AllowanceLeft::Requests { left, .. } => {
+                format!("{left} request{} left", if left == 1 { "" } else { "s" })
+            }
             AllowanceLeft::NotKnown(_) => return String::new(),
         };
         if self.name == MONTHLY
@@ -249,7 +250,7 @@ impl Reading<'_> {
             format!(" Resets {}.", crate::cut_off::from_when(at, now))
         });
         let again = if renewed {
-            "The allowance started again. "
+            "Your allowance has reset. "
         } else {
             ""
         };

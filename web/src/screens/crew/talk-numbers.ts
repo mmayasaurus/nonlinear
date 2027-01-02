@@ -43,7 +43,7 @@ interface NumberLine {
 }
 const plural = (count: number, one: string) => `${count.toLocaleString('en-US')} ${count === 1 ? one : `${one}s`}`
 
-export const nearlyLine: NumberLine = { id: 'nearly', name: 'Nearly used up at', usual: [80, 90, 95], say: (n) => `${String(n)}% used`, none: 'Never', ask: 'How much of the plan?', unit: '% used', most: 100 }
+export const nearlyLine: NumberLine = { id: 'nearly', name: 'Nearly used up at', usual: [80, 90, 95], say: (n) => `${String(n)}% used`, none: 'Never', ask: 'What percentage of the plan?', unit: '% used', most: 100 }
 
 /** In the order in which they stand. */
 export const numberLines: readonly NumberLine[] = [

@@ -120,14 +120,14 @@ function headline({ used, name, allowance }: Limit, empty: boolean, label: strin
   const left = allowance?.left
   if (left && 'money' in left) {
     const { of, left: n } = left.money
-    return of === null ? `${formatMoney(n)} left at ${label}.` : `${formatMoney(of - n)} of your ${formatMoney(of)} limit is used.`
+    return of === null ? `${label} has ${formatMoney(n)} left.` : `You’ve spent ${formatMoney(of - n)} of your ${formatMoney(of)} limit.`
   }
-  if (left && 'credits' in left) return `${left.credits.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits left at ${label}.`
+  if (left && 'credits' in left) return `${label} has ${left.credits.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${left.credits === 1 ? 'credit' : 'credits'} left.`
   const which = whichLimit(name, allowance?.window)
   const limit = /limit$/i.test(which) ? which : `${which} limit`
-  if (empty) return `You’ve used all of your ${limit}.`
+  if (empty) return `You’ve reached your ${limit}.`
   if (used === null) return ''
-  return `${String(Math.min(99, Math.floor(used)))}% of your ${limit} is used.`
+  return `You’ve used ${String(Math.min(99, Math.floor(used)))}% of your ${limit}.`
 }
 
 interface Props {
@@ -173,7 +173,7 @@ export function UsageLine({ scope, account, label, known, family = '', model, ap
     <div className="usage-strip">
       <div role="status"><Icon name={api ? 'key' : 'away'} size={16} />
         <span><strong><Words>{headline(one, empty, label)}</Words></strong>{' '}
-        {empty && page ? (reset ? `Your next message will wait until ${reset}.` : 'Your next message will wait until more is available.') : again && `Resets ${again}.`}
+        {empty && page ? (reset ? `Your next message will wait until ${reset}.` : 'Your next message will wait until you can use this account again.') : again && `Resets ${again}.`}
         </span>
       </div>
       <div className="usage-actions">
@@ -192,7 +192,7 @@ export function useLimitWait({ chat, said }: ChatPage) {
   const isQueued = waiting !== undefined && said.some(({ state }) => state === 'waits')
   return {
     hidesCard: isQueued || (waiting !== undefined && said.length === 0),
-    waitsFor: isQueued ? (until ? `Waits until ${until}` : 'Waits for the account to have more available') : undefined,
+    waitsFor: isQueued ? (until ? `Waits until ${until}` : 'Waiting for the account to be available again') : undefined,
   }
 }
 

@@ -25,8 +25,8 @@ export const LiveNotices = createContext(false)
 const day = 86_400_000
 const usual: TellAt[] = [{ used: { percent: 90, allowance: 'day+' } }, { of_limit: { percent: 80 } }]
 const types = {
-  used: '% is used', of_limit: '% of my limit is used', left: 'or less is left',
-  spent: 'spent this month', left_credits: 'credits or less are left', full_again: 'It’s full again', much_left: '% or more is left',
+  used: '% used', of_limit: '% of my spending limit used', left: 'or less left',
+  spent: 'spent this month', left_credits: 'credits or fewer left', full_again: 'Allowance resets', much_left: '% or more left',
 }
 type Kind = keyof typeof types
 type Row = { kind: Kind; text: string; which: string; days: string; id: number }
@@ -68,12 +68,18 @@ function ruleOf({ kind, text, which, days }: Row): TellAt | undefined {
 
 function summary(one: TellAt | undefined) {
   if (!one) return 'Notices off'
-  if (one === 'full_again') return 'Tell me when it’s full again'
-  if ('left' in one) return `Tell me at ${formatMoney(one.left.amount.micros)} left`
-  if ('spent' in one) return `Tell me at ${formatMoney(one.spent.amount.micros)} spent`
-  if ('left_credits' in one) return `Tell me at ${inNumbers(one.left_credits.credits)} credits left`
-  if ('much_left' in one) return `Tell me at ${String(one.much_left.percent)}% left`
-  return `Tell me at ${String('used' in one ? one.used.percent : one.of_limit.percent)}% used`
+  if (one === 'full_again') return 'Notify me when my allowance resets'
+  if ('left' in one) return `Notify me when ${formatMoney(one.left.amount.micros)} or less remains`
+  if ('spent' in one) return `Notify me when I’ve spent ${formatMoney(one.spent.amount.micros)} this month`
+  if ('left_credits' in one) {
+    const { credits } = one.left_credits
+    return `Notify me when ${inNumbers(credits)} ${credits === 1 ? 'credit or less remains' : 'credits or fewer remain'}`
+  }
+  if ('much_left' in one) {
+    const days = one.much_left.before / day
+    return `Notify me if at least ${String(one.much_left.percent)}% remains within ${inNumbers(days)} ${days === 1 ? 'day' : 'days'} of reset`
+  }
+  return `Notify me at ${String('used' in one ? one.used.percent : one.of_limit.percent)}% usage`
 }
 
 function restore(text: string | undefined, fallback: TellAt[]): Row[] {
@@ -88,7 +94,7 @@ function restore(text: string | undefined, fallback: TellAt[]): Row[] {
 
 export function AllNotices({ accounts }: { accounts: readonly AccountView[] }) {
   return use(LiveNotices) && <SettingsLine name="All accounts" setting="tell-at" action={<NoticeButton accounts={accounts} />}>
-    <p>At first, 90% for allowances of a day or more and 80% for keys with a limit.</p>
+    <p>By default, you’ll get a notice at 90% usage for allowances lasting a day or longer, and at 80% of an API key’s spending limit.</p>
   </SettingsLine>
 }
 
@@ -108,11 +114,11 @@ function Nearly() {
       onChange={(nearly, then) => {
         const to = changedTalk(from, { numbers: { nearly } })
         saving.send({ window: { set_crew_talk: { from, to } } }, (events) => {
-          undoing.changed('Changed when a plan is nearly used up.', events ?? [], [])
+          undoing.changed('Changed when a plan counts as nearly used up.', events ?? [], [])
           then?.()
         })
       }} /></ul>}
-    <p>From then on, agents take only small tasks and hear only from you.</p>
+    <p>At this point, agents take only small tasks and receive messages only from you.</p>
     <Refused what="Couldn’t show the setting.">{problem}</Refused>
     <Refused what="Not changed.">{saving.refused}</Refused>
   </li>
@@ -180,7 +186,7 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
       toast({ text: 'Saved account notices.', onlyWayBack: true, action: { name: 'Undo', icon: 'undo', onPress: () => {
         const saved = store.pref(key)
         if (JSON.stringify(Array.isArray(saved) ? (saved as TellAt[]).map(fields) : null) !== JSON.stringify(at?.map(fields) ?? null)) {
-          toast({ text: 'Notices changed again. Check AI accounts before changing them.', wrong: true })
+          toast({ text: 'Your notice settings changed again. Review them in AI accounts before making more changes.', wrong: true })
           return
         }
         store.call({ owner: { tell_at: { account, at: custom } } }).catch(() => { toast({ text: 'Couldn’t undo. Check AI accounts and try again.', wrong: true }) })
@@ -189,7 +195,7 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
   }
   const title = `Notices for ${name}`
   const unaware = kinds.length === 0
-  const says = kept ? 'Go on writing' : unaware ? 'Usage not reported' : summary(applicable[0])
+  const says = kept ? 'Resume editing' : unaware ? 'Usage not reported' : summary(applicable[0])
   return <span className="account-notices" ref={anchor}>
     <Button look="text" size="snug" label={`${title}. ${says}`} onPress={() => { change(true) }}>{says} <Icon name="chevron" size={12} /></Button>
     {follows && !unaware && <span> · Default from All accounts</span>}
@@ -198,7 +204,7 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
       answers={(close) => <>
         <Button look="primary" off={off} isDisabled={invalid || unaware} isPending={saving.isSaving} onPress={() => { save(next, close) }}>Save notices</Button>
         <Button look="quiet" onPress={close}>Cancel</Button>
-        {(custom || kept) && <Button look="text" off={off} isPending={saving.isSaving} onPress={() => { save(null, close) }}>Use default</Button>}
+        {(custom || kept) && <Button look="text" off={off} isPending={saving.isSaving} onPress={() => { save(null, close) }}>{account === null ? 'Restore defaults' : 'Use default'}</Button>}
       </>}>
       {unaware ? <p>This program doesn’t report how much is left.</p> : <>
         <ul ref={list} className="notice-rules">
@@ -211,7 +217,7 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
               <Picker label={`Notice ${number}`} none={types[r.kind]} value={r.kind} choices={kinds.map((id) => ({ id, name: types[id] }))} look="plain" caret
                 onChange={(kind) => { changeRow(row(kind, r.id)) }} />
               {r.kind === 'used' && <Picker label="Allowance" none="Any allowance" value={r.which || 'any'} look="plain" caret
-                choices={[{ id: 'day+', name: 'Day or longer' }, { id: 'any', name: 'Any allowance' }, ...[...new Set(names)].map((id) => ({ id, name: id }))]}
+                choices={[{ id: 'day+', name: 'A day or longer' }, { id: 'any', name: 'Any allowance' }, ...[...new Set(names)].map((id) => ({ id, name: id }))]}
                 onChange={(which) => { changeRow({ which: which === 'any' ? '' : which }) }} />}
               {r.kind === 'much_left' && <><Field label="Days before reset" hideLabel width={58} inputMode="decimal" value={r.days} onChange={(days) => { changeRow({ days }) }} />{r.days === '1' ? 'day' : 'days'} before reset</>}
               <IconButton icon="close" label={`Remove notice ${number}`} onPress={() => { update(rows.filter((old) => old !== r)) }} />
@@ -221,9 +227,9 @@ function NoticeButton({ plan, api, accounts }: Target & { accounts?: readonly Ac
         <Button look="text" onPress={() => {
           const kind = kinds[0]
           if (kind) update([...rows, row(kind, rows.reduce((n, r) => Math.max(n, r.id + 1), 0))])
-        }}>Add another</Button>
-        {api && <p>{!balance && 'The company hasn’t reported a balance. '}Nonlinear counts only what goes through it.</p>}
-        {invalid && <p role="alert">Check each amount. Enter percentages from 1 to 100 and a positive time before reset.</p>}
+        }}>Add notice</Button>
+        {api && <p>{!balance && 'The provider hasn’t reported a balance. '}Nonlinear counts only spending through this app.</p>}
+        {invalid && <p role="alert">Check each amount. Enter percentages from 1 to 100. Days before reset must be greater than zero.</p>}
       </>}
       <Refused what="Not saved.">{saving.refused}</Refused>
     </FieldAsk>

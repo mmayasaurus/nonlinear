@@ -180,7 +180,7 @@ impl Store {
         owner_only(ctx)?;
         if settings.save_work.is_some_and(|p| p > 100) {
             return Err(CoreError::Invalid(
-                "Choose a reminder from 1 to 100 percent or turn it off.".into(),
+                "Set the reminder to 1–100% or turn it off.".into(),
             ));
         }
         cents(settings.limits.day)?;
