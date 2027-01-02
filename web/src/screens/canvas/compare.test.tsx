@@ -60,6 +60,8 @@ test('a change is shown beside what stood there right before, and a restored ver
   // The frame got wider in a later change. That isn't what this one did.
   const sized = (now: CanvasView, width: number): CanvasView => ({ ...now, things: now.things.map((one) => ({ ...one, body: { type: 'frame', width, height: 800, customData: { dark: true } } })) })
   expect(shownChange(change, sized(view(3, '', 1), 390), sized(view(4, '', 3), 400.4), undefined)).toMatchObject({ from: { stood: { size: [390, 800], dark: true } }, to: { stood: { size: [400, 800], dark: true } } })
+  // A size that no pick can have is brought into bounds, as the core does.
+  expect(shownChange(change, sized(view(3, '', 1), -390), sized(view(4, '', 3), 1e12), undefined)).toMatchObject({ from: { stood: { size: [0, 800] } }, to: { stood: { size: [4294967295, 800] } } })
   expect(shownChange(change, view(3, 'a'), view(4, 'b'), undefined)).toMatchObject({ what: 'canvas', from: 3, to: 4, only: [1] })
   // Another window made version 3 and took it back, so this one is the fourth.
   expect(afterRestoring({ thing: 1, version: 1, asPicked: true }, { version: 4 })).toEqual({ from: { thing: 1, version: 1 }, to: { thing: 1, version: 4 } })

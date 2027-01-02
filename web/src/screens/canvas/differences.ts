@@ -3,6 +3,7 @@ import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { ScreenView } from '../../wire/ScreenView.ts'
 import { lower, titledPart } from './called.ts'
+import { cornersOf, edgesOf, groundOf, hasBox, isSameDrawn, lettersOf, restOf, type Drawn } from './drawn.ts'
 import { areaOfPart, elementOf, partAround } from './frames.ts'
 import { beginningOf, boxOf, insideOf, titled, typeOf, wordsOf } from './said.ts'
 
@@ -45,28 +46,18 @@ const inherited = [
   ['fontFamily', () => 'a new font'],
 ] as const satisfies readonly (readonly [keyof Style, (from: string, to: string) => string])[]
 
-function looks(from: Style, to: Style): string[] {
+const isOther = (one: Drawn, other: Drawn) => one.join('|') !== other.join('|')
+function looks(from: Style, to: Style, isPicture = false): string[] {
   const all: string[] = []
-  if (from.backgroundColor !== to.backgroundColor || from.backgroundImage !== to.backgroundImage) all.push('a new background')
-  const [was, now] = [Number.parseFloat(from.borderTopLeftRadius), Number.parseFloat(to.borderTopLeftRadius)]
-  if (was !== now) all.push(now > was ? 'rounder corners' : 'sharper corners')
-  const edge = (style: Style) => `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopWidth === '0px' ? '' : style.borderTopColor}`
-  if (edge(from) !== edge(to)) all.push('a new border')
+  if (isOther(groundOf(from), groundOf(to))) all.push('a new background')
+  const [was, now] = [cornersOf(from), cornersOf(to)]
+  if ((isPicture || hasBox(from) || hasBox(to)) && isOther(was, now)) {
+    const round = (corners: Drawn) => corners.reduce((sum, one) => sum + (Number.parseFloat(one) || 0), 0)
+    all.push(round(now) > round(was) ? 'rounder corners' : round(now) < round(was) ? 'sharper corners' : 'other corners')
+  }
+  if (isOther(edgesOf(from), edgesOf(to))) all.push('a new border')
   if (from.boxShadow !== to.boxShadow) all.push('a new shadow')
   return all
-}
-
-const painted = ['fill', 'stroke', 'strokeWidth', 'strokeDasharray', 'opacity', 'display', 'visibility'] as const satisfies readonly (keyof Style)[]
-/** What an SVG draws. The server lists it as one part, so whatever is in it counts here, but not its names,
-    which nobody sees. How big it is and the color that it takes from around it are said on their own. */
-function drawnIn(svg: Element, doc: Document): string {
-  const bare = (html: string) => tidy(html.replace(/ data-(?:name|go)="[^"]*"/gu, ''))
-  const used = [...svg.querySelectorAll('use')].map((one) => doc.getElementById((one.getAttribute('href') ?? one.getAttribute('xlink:href') ?? '').replace(/^#/u, ''))?.innerHTML ?? '')
-  const paint = [svg, ...svg.querySelectorAll('*')].map((one) => {
-    const style = doc.defaultView?.getComputedStyle(one)
-    return style && painted.map((key) => (style[key] === style.color ? 'currentcolor' : style[key]))
-  })
-  return JSON.stringify([bare(svg.innerHTML), used.map(bare), svg.getAttribute('viewBox'), paint])
 }
 
 /** Those that kept their order among each other. Whoever isn't in there has moved. */
@@ -98,6 +89,20 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
   }
   const passedOn = (from: Style | null, to: Style | null) => inherited.map(([key]) => (from && to ? `${from[key]}|${to[key]}` : ''))
 
+  const [oldParts, newParts] = [before, after].map(({ doc, view }) => new Set(view.parts.flatMap(({ path }) => elementOf(doc, path) ?? []))) as [Set<Element>, Set<Element>]
+  /** What changed beside all that is said in words. `looks`: surely its own. `places`: it can come from what is in it. */
+  const restOther = (from: Element, to: Element, style: Style, next: Style, outer: readonly [Style, Style] | null) => {
+    const [oldView, newView] = [before.doc.defaultView, after.doc.defaultView]
+    if (!oldView || !newView) return { looks: false, places: false }
+    const [was, is] = [restOf(from, oldParts, oldView), restOf(to, newParts, newView)]
+    const [letters, next_] = [lettersOf(style), lettersOf(next)]
+    const around = outer?.map(lettersOf)
+    // Said once, at the outermost, as the color of the text is.
+    const hasLetters = letters.some((one, i) => !isSameDrawn([one], [next_[i] ?? ''], style.color, next.color) && !(around?.[0]?.[i] === one && around[1]?.[i] === next_[i]))
+    return { looks: hasLetters || !isSameDrawn(was.looks, is.looks, style.color, next.color), places: isSameWidth && !isSameDrawn(was.places, is.places, style.color, next.color) }
+  }
+  const isSameWidth = before.doc.documentElement.clientWidth === after.doc.documentElement.clientWidth
+
   const all: Difference[] = []
   const add = (says: string, from: string | null, to: string | null) => { all.push({ id: `${from ?? '-'} ${to ?? '-'}`, says, before: from, after: to }) }
   const [ground, body] = [styleOf(before, ''), styleOf(after, '')]
@@ -106,6 +111,9 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     const its = [...looks(ground, body), ...inherited.flatMap(([key, say]) => (ground[key] === body[key] ? [] : [say(ground[key], body[key])]))]
     if (its.length > 0) add(`The whole screen has ${its.join(', ')}.`, '', '')
   }
+  const whole = ground && body && all.length === 0 ? restOther(before.doc.body, after.doc.body, ground, body, null) : null
+  const mayBeOther = 'The whole screen may have changed.'
+  if (whole?.looks) add(mayBeOther, '', '')
 
   const order = inOrder(pairs.map(({ was }) => before.view.parts.indexOf(was)))
   const moved = new Set(pairs.flatMap(({ part }, i) => (order.has(i) ? [] : [part.path])))
@@ -120,8 +128,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
   const added = new Set(after.view.parts.flatMap(({ path }) => (wasOf.has(path) || !isShown(after, path) ? [] : [path])))
   const gone = new Set(before.view.parts.flatMap(({ path }) => (found.has(path) || !isShown(before, path) ? [] : [path])))
 
-  const details = new Map<string, { was: ScreenPart; list: string[]; words: readonly [string, string] | null; sizes: string[] }>()
-  const isSameWidth = before.doc.documentElement.clientWidth === after.doc.documentElement.clientWidth
+  const details = new Map<string, { was: ScreenPart; list: string[]; words: readonly [string, string] | null; sizes: string[]; rest?: ReturnType<typeof restOther> }>()
   /** What shows or is hidden now. What lies in it goes along. */
   const turned = new Set<string>()
   const pairOf = new Map(pairs.map((pair) => [pair.part.path, pair]))
@@ -139,6 +146,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     }
     const outer = partAround(now, part.path)
     const outerPair = outer && pairOf.get(outer.path)
+    const aroundIt = outerPair ? [styleOf(before, outerPair.was.path), styleOf(after, outerPair.part.path)] : outer ? [] : [ground, body]
     const given = outerPair ? passedOn(styleOf(before, outerPair.was.path), styleOf(after, outerPair.part.path)) : outer ? [] : around
     const mine = passedOn(style, next)
     const words = [wordsOn(from), wordsOn(to)] as const
@@ -153,10 +161,9 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     const isElsewhere = went('y', 'h') || (isSameWidth && went('x', 'w'))
     const list = [
       ...((moved.has(part.path) && !isInside(part.path, moved)) || isElsewhere ? ['moved'] : []),
-      ...looks(style, next),
+      ...looks(style, next, part.role === 'picture'),
       ...inherited.flatMap(([key, say], i) => (style[key] === next[key] || mine[i] === given[i] ? [] : [say(style[key], next[key])])),
       ...(from.getAttribute('src') !== to.getAttribute('src') ? ['a new picture'] : []),
-      ...(from.localName === 'svg' && to.localName === 'svg' && drawnIn(from, before.doc) !== drawnIn(to, after.doc) ? ['changed'] : []),
       ...(from.getAttribute('data-go') !== to.getAttribute('data-go') ? [to.getAttribute('data-go') ? `now links to “${cut(tidy(to.getAttribute('data-go') ?? ''))}”` : 'leads nowhere now'] : []),
     ]
     // Words and their font make it as big as it is, so that is said only of what has neither of its own.
@@ -165,10 +172,10 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
       ...(Math.abs(there.h - place.h) >= SEEN ? [there.h > place.h ? 'taller' : 'shorter'] : []),
       ...(Math.abs(there.w - place.w) >= SEEN && isSameWidth && words[0] === words[1] ? [there.w > place.w ? 'wider' : 'narrower'] : []),
     ]
-    details.set(part.path, { was, list, words: words[0] === words[1] ? null : words, sizes })
+    details.set(part.path, { was, list, words: words[0] === words[1] ? null : words, sizes, rest: restOther(from, to, style, next, aroundIt[0] && aroundIt[1] ? [aroundIt[0], aroundIt[1]] : null) })
   }
   // A box grows with what is in it. Only if nothing in it changed, its own size is news.
-  const busy = new Set([...details].flatMap(([path, { list, words, sizes }]) => (list.length + sizes.length > 0 || words ? [path] : [])).concat([...added]))
+  const busy = new Set([...details].flatMap(([path, { list, words, sizes, rest }]) => (list.length + sizes.length > 0 || words || rest?.looks ? [path] : [])).concat([...added]))
   const holds = (path: string) => [...busy].some((one) => one.startsWith(`${path}/`)) || [...gone].some((one) => one.startsWith(`${wasOf.get(path) ?? ''}/`))
   for (const part of after.view.parts) {
     if (added.has(part.path)) {
@@ -181,8 +188,11 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     const [was = '', is = ''] = its.words ?? []
     if (its.words && list.length === 0) add(was === '' ? `“${cut(is)}” is new.` : is === '' ? `“${cut(was)}” is gone.` : `“${cut(was)}” became “${cut(is)}”.`, its.was.path, part.path)
     else if (list.length > 0) add(`${titledPart(its.was)}: ${[...list, ...(its.words ? [is === '' ? 'text removed' : `now reads “${cut(is)}”`] : [])].join(', ')}.`, its.was.path, part.path)
+    // Something is drawn in another way, and it can still look the same: nobody claims either.
+    else if (its.rest?.looks || (its.rest?.places && !holds(part.path))) add(`${titledPart(its.was)} may have changed.`, its.was.path, part.path)
   }
   for (const part of before.view.parts) if (gone.has(part.path) && !isInside(part.path, gone)) add(`Removed: ${lower(titledPart(part))}.`, part.path, null)
+  if (all.length === 0 && whole?.places) add(mayBeOther, '', '')
   return all
 }
 
@@ -194,7 +204,7 @@ export interface ThingDifference {
   after: CanvasThing | undefined
 }
 const fields = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {}) as Record<string, unknown>
-const isOther = (one: CanvasThing, other: CanvasThing, key: string) => JSON.stringify(fields(one)[key]) !== JSON.stringify(fields(other)[key])
+const isOtherIn = (one: CanvasThing, other: CanvasThing, key: string) => JSON.stringify(fields(one)[key]) !== JSON.stringify(fields(other)[key])
 
 /** The same whatever the order of the fields. */
 const inOrderOfNames = (one: unknown): unknown => Array.isArray(one) ? one.map(inOrderOfNames)
@@ -233,16 +243,16 @@ export function thingDifferences(before: readonly CanvasThing[], after: readonly
     if (isSame(was, is) && said === says && labels.length === 0) return []
     const versions = [was.screen?.version, is.screen?.version]
     const list = [
-      ...(isOther(was, is, 'x') || isOther(was, is, 'y') ? ['moved'] : []),
-      ...(isOther(was, is, 'width') || isOther(was, is, 'height') ? ['another size'] : []),
+      ...(isOtherIn(was, is, 'x') || isOtherIn(was, is, 'y') ? ['moved'] : []),
+      ...(isOtherIn(was, is, 'width') || isOtherIn(was, is, 'height') ? ['another size'] : []),
       ...(versions[0] !== versions[1] ? [versions[1] ? `version ${String(versions[1])} now` : 'empty now'] : []),
       ...(was.name !== is.name ? [is.name ? `called “${cut(is.name)}” now` : 'no name now'] : []),
       ...(said !== says ? [says === '' ? 'text removed' : `now reads “${cut(tidy(says))}”`] : []),
-      ...(labels.some(([one, next]) => isOther(one, next, 'strokeColor')) ? ['label color changed'] : []),
-      ...(labels.some(([one, next]) => isOther(one, next, 'fontSize')) ? ['label font size changed'] : []),
-      ...(isOther(was, is, 'strokeColor') || isOther(was, is, 'backgroundColor') ? ['another color'] : []),
-      ...(isOther(was, is, 'fileId') ? ['another picture'] : []),
-      ...(typeOf(is) !== 'text' && isOther(was, is, 'points') ? ['another line'] : []),
+      ...(labels.some(([one, next]) => isOtherIn(one, next, 'strokeColor')) ? ['label color changed'] : []),
+      ...(labels.some(([one, next]) => isOtherIn(one, next, 'fontSize')) ? ['label font size changed'] : []),
+      ...(isOtherIn(was, is, 'strokeColor') || isOtherIn(was, is, 'backgroundColor') ? ['another color'] : []),
+      ...(isOtherIn(was, is, 'fileId') ? ['another picture'] : []),
+      ...(typeOf(is) !== 'text' && isOtherIn(was, is, 'points') ? ['another line'] : []),
     ]
     return row(`${titled(was, inOld.get(was.id))}: ${list.length === 0 ? 'changed' : list.join(', ')}.`)
   })

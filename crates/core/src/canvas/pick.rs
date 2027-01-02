@@ -299,37 +299,73 @@ fn is_redrawn(
 ) -> Result<bool, CoreError> {
     let (now, was) = undo::changed_since(conn, canvas, change)?;
     let before = was.get(&item.n).unwrap_or(item);
-    let lies_on = |one: &CanvasThing, on: &CanvasThing| {
-        let ([x, y, w, h], [left, top, wide, high]) = (place(one), place(on));
-        !one.gone
-            && (one.n == on.n
-                || one.body["frameId"] == on.id.as_str()
-                || one.body["containerId"] == on.id.as_str()
-                || on.body["type"] == "frame"
-                    && x >= left
-                    && y >= top
-                    && x + w <= left + wide
-                    && y + h <= top + high)
+    // Which frames were there then, and which are there now, as far as they were changed.
+    let frames = |all: &BTreeMap<u32, CanvasThing>| -> BTreeMap<String, bool> {
+        let frames = all.values().filter(|one| one.body["type"] == "frame");
+        frames.map(|one| (one.id.clone(), !one.gone)).collect()
     };
-    let is_other =
-        |old: &CanvasThing, one: &CanvasThing| match (lies_on(old, before), lies_on(one, item)) {
-            (false, false) => false,
-            (true, true) => {
-                let moved = |at: usize| {
-                    ((place(one)[at] - place(item)[at]) - (place(old)[at] - place(before)[at]))
-                        .abs()
-                        >= 1.
-                };
-                moved(0) || moved(1) || !looks_the_same(old, one)
+    let (then, today) = (frames(&was), frames(&now));
+    let mut others = BTreeMap::new();
+    let mut lies_on = |one: &CanvasThing, on: &CanvasThing, changed: &BTreeMap<String, bool>| {
+        if one.gone {
+            return Ok(false);
+        }
+        if one.n == on.n || one.body["containerId"] == on.id.as_str() {
+            return Ok(true);
+        }
+        // As in the window: the frame that it was drawn in, as long as that is there, and else the
+        // one that all of it lies on.
+        if let Some(frame) = one.body["frameId"].as_str() {
+            let is_there = match changed.get(frame).or_else(|| others.get(frame)) {
+                Some(is_there) => *is_there,
+                None => {
+                    let found = thing(conn, canvas, frame)?
+                        .is_some_and(|it| it.id == frame && !it.gone && it.body["type"] == "frame");
+                    others.insert(frame.to_owned(), found);
+                    found
+                }
+            };
+            if is_there || frame == on.id {
+                return Ok(frame == on.id);
             }
-            _ => true,
-        };
-    if now.iter().any(|(n, one)| is_other(&was[n], one)) {
-        return Ok(true);
+        }
+        let ([x, y, w, h], [left, top, wide, high]) = (place(one), place(on));
+        Ok::<_, CoreError>(
+            on.body["type"] == "frame"
+                && x >= left
+                && y >= top
+                && x + w <= left + wide
+                && y + h <= top + high,
+        )
+    };
+    let mut is_other = |old: &CanvasThing, one: &CanvasThing| {
+        Ok::<_, CoreError>(
+            match (lies_on(old, before, &then)?, lies_on(one, item, &today)?) {
+                (false, false) => false,
+                (true, true) => {
+                    let moved = |at: usize| {
+                        ((place(one)[at] - place(item)[at]) - (place(old)[at] - place(before)[at]))
+                            .abs()
+                            >= 1.
+                    };
+                    moved(0) || moved(1) || !looks_the_same(old, one)
+                }
+                _ => true,
+            },
+        )
+    };
+    for (n, one) in &now {
+        if is_other(&was[n], one)? {
+            return Ok(true);
+        }
     }
-    // Only a frame that went somewhere else can have left behind what nobody touched since.
+    // What nobody touched since can only be left behind by a frame that went somewhere else, or
+    // be taken over from one that was removed.
     let went = |at: usize| (place(item)[at] - place(before)[at]).abs() >= 1.;
-    if item.body["type"] != "frame" || !(went(0) || went(1)) {
+    let has_heirs = then
+        .iter()
+        .any(|(id, was_there)| *was_there && today.get(id) == Some(&false));
+    if item.body["type"] != "frame" || !(went(0) || went(1) || has_heirs) {
         return Ok(false);
     }
     let mut rest = conn.prepare_cached(
@@ -338,7 +374,7 @@ fn is_redrawn(
     for text in rest.query_map([canvas, change], |r| r.get::<_, String>(0))? {
         let one: CanvasThing = serde_json::from_str(&text?)?;
         // The words in a box go along with it, and the box is looked at itself.
-        if !one.body["containerId"].is_string() && is_other(&one, &one) {
+        if !one.body["containerId"].is_string() && is_other(&one, &one)? {
             return Ok(true);
         }
     }
@@ -381,20 +417,29 @@ fn tell(
         [],
         |r| r.get(0),
     )?;
-    // Who heard of a pick before this one, since the last time that nothing was picked.
+    // Who heard of a pick before this one, since the last time that nothing was picked. Each of
+    // them confirmed it, and can have given the issue back since.
     let mut heard = BTreeSet::new();
     if was.is_some() {
+        let mut picks = Vec::new();
         let mut earlier = tx.conn.prepare_cached(
-            "SELECT after FROM events WHERE kind='canvas.pick' AND after ->> 'canvas'=?1 AND id<?2
+            "SELECT id,after FROM events WHERE kind='canvas.pick' AND after ->> 'canvas'=?1 AND id<?2
              ORDER BY id DESC",
         )?;
         let mut rows = earlier.query([canvas, event])?;
         while let Some(row) = rows.next()? {
-            let after: Value = serde_json::from_str(&row.get::<_, String>(0)?)?;
-            let Some(pick) = object::<CanvasPick>(&after["fields"]["picked"]) else {
+            let after: Value = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            if after["fields"]["picked"].is_null() {
                 break;
-            };
-            heard.extend(makers(tx.conn, canvas, &pick)?);
+            }
+            picks.push(row.get::<_, i64>(0)?);
+        }
+        let mut confirmed = tx.conn.prepare_cached(
+            "SELECT DISTINCT 'crew:' || (after ->> 'crew') FROM events WHERE kind='canvas.heard'
+             AND after ->> 'pick' IN (SELECT value FROM json_each(?1))",
+        )?;
+        for name in confirmed.query_map([json!(picks).to_string()], |r| r.get::<_, String>(0))? {
+            heard.insert(name?);
         }
     }
     let mut works = tx.conn.prepare_cached(
@@ -415,6 +460,14 @@ fn tell(
         who.insert(name);
     }
     who.extend(heard.iter().cloned());
+    // For some an earlier pick still waits. They hear of this one instead.
+    let mut waits = tx
+        .conn
+        .prepare_cached("SELECT key FROM settings WHERE key GLOB 'pick:crew:*:' || ?1")?;
+    for key in waits.query_map([canvas], |r| r.get::<_, String>(0))? {
+        let key = key?;
+        who.extend(key.split(':').nth(2).map(|crew| format!("crew:{crew}")));
+    }
     for name in who.iter().filter(|name| name.starts_with("crew:")) {
         let key = format!("pick:{name}:{canvas}");
         let waiting: Option<String> = tx

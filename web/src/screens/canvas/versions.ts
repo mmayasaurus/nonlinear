@@ -62,7 +62,8 @@ export function shownChange(change: CanvasChange, before: CanvasView, after: Can
     if (!its?.screen?.version) return undefined
     // As the core says it (`stands`): how the frame stood at that change, and not as it stands today.
     const { width, height, customData } = its.body as { width?: unknown; height?: unknown; customData?: { dark?: unknown } }
-    const stood = typeof width === 'number' && typeof height === 'number' ? { size: [Math.round(width), Math.round(height)] as [number, number], dark: customData?.dark === true } : undefined
+    const side = (of: number) => Math.min(0xffffffff, Math.max(0, Math.round(of)))
+    const stood = typeof width === 'number' && typeof height === 'number' ? { size: [side(width), side(height)] as [number, number], dark: customData?.dark === true } : undefined
     return { thing: its.n, version: its.screen.version, ...(stood && { stood }) }
   }
   const [was, is] = [at(before), at(after)]

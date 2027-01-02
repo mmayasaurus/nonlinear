@@ -24,6 +24,7 @@ import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { changeSaid } from './changes.tsx'
 import { partsLeftOut, screenDifferences, signAt, thingDifferences, toRestore, type Difference, type Page } from './differences.ts'
+import { pageLooks } from './drawn.ts'
 import { areaOfPart, cssOf, fill } from './frames.ts'
 import { around } from './marks.ts'
 import { nameOf } from './said.ts'
@@ -290,7 +291,6 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLat
     fill(doc, view.html, `${css}html{scrollbar-width:none}html::-webkit-scrollbar{display:none}`, dark)
     const next = (then: () => void) => { requestAnimationFrame(() => { requestAnimationFrame(() => { if (!isOver) then() }) }) }
     const done = () => { waits.current?.(); tell({ key: id, doc, view }) }
-    const places = () => [...doc.body.querySelectorAll('*')].map((one) => one.getBoundingClientRect())
     Promise.all([doc.fonts.ready, ...[...doc.images].map((one) => one.decode().catch(() => undefined))]).then(() => {
       if (isOver) return
       setTall(undefined)
@@ -299,11 +299,10 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLat
         if (all === h) { done(); return }
         // All of a long page shows, so that no difference is out of sight. But one that goes by the height of its
         // window would be another design in a higher one: it keeps the height that it has, and scrolls.
-        const own = places()
+        const own = pageLooks(doc)
         setTall({ id, h: all, all })
         next(() => {
-          const isOther = places().some(({ x, y, width, height }, i) => { const was = own[i]; return !was || Math.max(Math.abs(was.x - x), Math.abs(was.y - y), Math.abs(was.width - width), Math.abs(was.height - height)) >= 1 })
-          if (!isOther) { done(); return }
+          if (pageLooks(doc) === own) { done(); return }
           setTall({ id, h, all })
           next(done)
         })

@@ -6,15 +6,17 @@ import { versionMarks, versionSaid, withMark } from './versions.ts'
 
 const at = { x: 0, y: 0, w: 0, h: 0 }
 interface Node { words?: string; size?: [number, number]; at?: [number, number]; style?: Record<string, string>; children?: Node[]; svg?: string }
+/** As a browser answers: by the name in CSS, and with nothing for what isn't set here. */
+const asked = (style: Record<string, string>) => ({ ...style, getPropertyValue: (name: string) => style[name.replace(/-(\w)/gu, (_, letter: string) => letter.toUpperCase())] ?? '' })
 const usual = { color: 'black', fontSize: '16px', fontWeight: '400', fontFamily: 'serif', backgroundColor: 'white', backgroundImage: 'none', borderTopLeftRadius: '0px', borderTopWidth: '0px', borderTopStyle: 'none', borderTopColor: 'black', boxShadow: 'none' }
 /** As much of a page as is read of one. Nothing lays anything out here, so each says how big it is. */
 function page(children: Node[], parts: Partial<ScreenPart>[], beside?: (string | null)[]): Page {
   const element = ({ words = '', size: [width, height] = [100, 20], at: [x, y] = [0, 0], style, children: inside = [], svg }: Node): object => ({
-    localName: svg === undefined ? 'div' : 'svg', innerHTML: svg ?? '', querySelectorAll: () => [],
-    children: inside.map(element), childNodes: words === '' ? [] : [{ nodeType: 3, nodeValue: words }], getAttribute: () => null,
-    getBoundingClientRect: () => ({ x, y, width, height }), style: { ...usual, ...style },
+    localName: svg === undefined ? 'div' : 'svg', attributes: [], ...(svg !== undefined && { children: [{ nodeType: 1, localName: 'path', childNodes: [], attributes: [{ name: 'd', value: svg }], style: asked({ fill: 'red', strokeWidth: '0px' }) }] }),
+    ...(svg === undefined && { children: inside.map(element) }), childNodes: words === '' ? [] : [{ nodeType: 3, nodeValue: words }], getAttribute: () => null,
+    getBoundingClientRect: () => ({ x, y, width, height }), style: asked({ ...usual, ...style }),
   })
-  const doc = { body: element({ children }), documentElement: { clientWidth: 390 }, defaultView: { getComputedStyle: (one: { style: object }) => one.style } }
+  const doc = { body: element({ children }), documentElement: { clientWidth: 390 }, defaultView: { getComputedStyle: (one: { style: object }, which?: string) => (which === undefined ? one.style : asked({})) } }
   const all = parts.map((part) => ({ name: null, id: null, role: 'button', text: '', path: '', at, hidden: false, ...part }))
   return { doc: doc as unknown as Document, view: { thing: 1, name: 'Big', change: 1, version: 1, html: '', parts: all, versions: [], ...(beside && { beside }) } }
 }
@@ -54,12 +56,13 @@ test('a part that went somewhere else is a difference, and what went along with 
   expect(says(at([0, 0], [10, 20], [120, 20]))).toEqual(['Button “Save”: wider.'])
 })
 
-test('another drawing in an SVG of the same size is a difference, and a new name in it isn’t', () => {
-  const before = page([{ svg: '<path d="M0 0h9" data-name="line"></path>' }], [{ path: '0', role: 'picture', name: 'clock' }])
-  const says = (svg: string, style = {}) => screenDifferences(before, page([{ svg, style }], [{ path: '0', role: 'picture', name: 'clock' }], ['0'])).map((one) => one.says)
-  expect(says('<path d="M0 0v9" data-name="line"></path>')).toEqual(['Picture clock: changed.'])
-  expect(says('<path d="M0 0h9" data-name="line"></path>', { fill: 'red' })).toEqual(['Picture clock: changed.'])
-  expect(says('<path d="M0 0h9" data-name="hand"></path>')).toEqual([])
+test('nobody claims that nothing changed where something is drawn in another way', () => {
+  const clock = [{ path: '0', role: 'picture', name: 'clock' }]
+  const says = (svg: string, style = {}) => screenDifferences(page([{ svg: 'M0 0h9' }], clock), page([{ svg, style }], clock, ['0'])).map((one) => one.says)
+  expect(says('M0 0v9')).toEqual(['Picture clock may have changed.'])
+  expect(says('M0 0h9', { filter: 'blur(2px)' })).toEqual(['Picture clock may have changed.'])
+  expect(says('M0 0v9', { borderLeftWidth: '1px', borderLeftStyle: 'solid', borderLeftColor: 'red' })).toEqual(['Picture clock: a new border.'])
+  expect(says('M0 0h9', { borderLeftWidth: '0px', borderLeftStyle: 'solid', borderLeftColor: 'red' })).toEqual([])
 })
 
 test('a list of parts that ends before its screen does says how much was compared', () => {

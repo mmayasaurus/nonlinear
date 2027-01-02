@@ -97,3 +97,44 @@ test('two ideas stand side by side, and an earlier canvas comes back without tak
   await expect(dialog).toBeHidden()
   expect(await page.evaluate(() => [...window.canvased.server.things.values()].filter(({ gone }) => !gone).map(({ name }) => name))).toEqual(['Two big buttons', 'Calm', 'First', 'Second'])
 })
+
+// What is drawn is looked at in a real page: only a browser knows what a style or a reference comes to.
+test('what somebody can see is a difference, and what nobody sees is none', async ({ page }) => {
+  const svg = (name: string, inside: string, more = 'viewBox="0 0 24 24"') => `<svg data-name="${name}" width="40" height="40" ${more}>${inside}</svg>`
+  const line = '<path d="M2 2h20v20" fill="none" stroke="#333" stroke-width="2"/>'
+  const shade = '<path class="shade" d="M2 2h20v20z"/>'
+  const fade = (id: string, color: string) => `<defs><linearGradient id="${id}"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#fff"/></linearGradient></defs><rect width="24" height="24" fill="url(#${id})"/>`
+  /** Its role, how it was, how it is, and what has to be said of it. */
+  const cases: readonly [role: string, was: string, is: string, says: string | null][] = [
+    ['picture', svg('ratio', line, 'viewBox="0 0 24 12"'), svg('ratio', line, 'viewBox="0 0 24 12" preserveAspectRatio="none"'), 'Picture ratio may have changed.'],
+    ['picture', svg('sprite', '<use href="#leaf"/>'), svg('sprite', '<use href="#leaf"/>'), 'Picture sprite may have changed.'],
+    ['picture', svg('shade', shade), svg('shade', shade), 'Picture shade may have changed.'],
+    ['picture', svg('used', fade('a', '#c00')), svg('used', fade('a', '#00c')), 'Picture used may have changed.'],
+    ['picture', svg('renamed', fade('b', '#c00')), svg('renamed', fade('c', '#c00')), null],
+    ['picture', svg('unused', `<defs><path id="d" d="M0 0h9"/></defs>${line}`), svg('unused', `<defs><path id="d" d="M0 0v9"/></defs>${line}`), null],
+    ['picture', svg('bare', `<path d="M0 0h24v24H0z" fill="none"/>${line}`), svg('bare', line), null],
+    ['button', '<button data-name="edge" style="border: 2px solid #c00"></button>', '<button data-name="edge" style="border: 2px solid #c00; border-bottom-color: #00c"></button>', 'Button edge: a new border.'],
+    ['button', '<button data-name="bare-edge" style="border: 0 solid #c00"></button>', '<button data-name="bare-edge" style="border: 0 solid #00c"></button>', null],
+    ['section', '<section data-name="card"><div style="height: 20px; background: #c00"></div></section>', '<section data-name="card"><div style="height: 20px; background: #00c"></div></section>', 'Area card may have changed.'],
+    ['section', '<section data-name="wrapped"><p></p></section>', '<section data-name="wrapped"><div><p></p></div></section>', null],
+    ['section', '<section data-name="dot" class="dot"></section>', '<section data-name="dot" class="dot"></section>', 'Area dot may have changed.'],
+  ]
+  const pageOf = (which: 1 | 2, css: string, leaf: string) => `<!DOCTYPE html><html><head><style>
+    section { height: 24px; } button { display: block; width: 80px; height: 30px; background: #fff; } ${css}
+    main { height: 1500px; } @media (min-height: 1000px) { main { background: #0c0; } }
+  </style></head><body>${cases.map((one) => one[which]).join('')}<main></main><svg style="display: none"><path id="leaf" d="${leaf}"/></svg></body></html>`
+  const parts = [...cases.map(([role, was], i) => ({ path: String(i), role, name: /data-name="([^"]*)"/.exec(was)?.[1] ?? '' })), { path: String(cases.length), role: 'main', name: 'long' }]
+  await open(page, { has: 'screens' })
+  for (const html of [
+    pageOf(1, '.shade { fill-opacity: 1; } .dot::before { content: ""; display: block; width: 9px; height: 9px; background: #c00; }', 'M2 2h20v20z'),
+    pageOf(2, '.shade { fill-opacity: .4; } .dot::before { content: ""; display: block; width: 9px; height: 9px; background: #00c; }', 'M2 2h9v9z'),
+  ]) await page.evaluate(([one, all]) => { window.canvased.server.putScreen('agent-a', 'Two big buttons', one, all) }, [html, parts] as const)
+  await page.getByRole('button', { name: 'More about Two big buttons' }).click()
+  await page.getByRole('menuitem', { name: 'Compare versions…' }).click()
+  const wanted = cases.flatMap(([, , , says]) => says ?? [])
+  await expect(beside(page).getByText(`${String(wanted.length)} differences`).first()).toBeAttached()
+  const rows = beside(page).locator('.canvas-differences [data-key]').filter({ has: page.locator('.canvas-difference') })
+  expect((await rows.allInnerTexts()).map((one) => one.replace(/^\d+\s*/, ''))).toEqual(wanted)
+  // In a higher window this page looks otherwise, although nothing in it moves. So it keeps its own height.
+  await expect(beside(page).locator('.canvas-compare-scroll')).toHaveCount(2)
+})
