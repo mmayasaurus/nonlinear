@@ -13,7 +13,6 @@ import { useSending } from '../panes/sending.tsx'
 import { useLiveChatSidebar } from '../../parts/side-tabs/live-chat-sidebar.tsx'
 import { ChatContext } from './context.tsx'
 import { useAnswer, useBasics, useDrafts, useLast, useNotNow, useSend, useStanding, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
-import { prefOf } from '../../store/ops.ts'
 import { same } from '../../store/shown.ts'
 import type { Store } from '../../store/store.ts'
 import type { ChatList } from '../../wire/ChatList.ts'
@@ -50,7 +49,7 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
 import { Chat } from './chat.tsx'
 import { saveMarkdown } from './transcript.tsx'
-import type { KeptPage } from './keeping.ts'
+import { useKeptChatsPage } from './kept-page.ts'
 import { NewChat } from './pick.tsx'
 import { useBringIn } from './bring-in.tsx'
 import { sizeInWords } from '../said/said.ts'
@@ -66,9 +65,6 @@ import { chatName, modelOf, withEarlier, type ChatAccount } from './words.ts'
 // - `ChatsScreen` (`/chats`): side-by-side panes, tabs, floating chats, picker, search, and empty state.
 // - `OwnChatScreen` (`/chat/:chat`): one chat in its own 620x640 window.
 
-const PAGE_PREF = 'chats.page'
-// Keep the unreadable layout for recovery if a later version can read it.
-const BROKEN_PREF = 'chats.page.broken'
 /** Draft name for files waiting to go with the next message. Ends in `.picks` so core keeps their blobs. */
 const PICKS = 'picks'
 
@@ -89,26 +85,6 @@ let activeCommands: (() => CommandGroup | undefined) | undefined
 export const chatCommandsNow = (): CommandGroup | undefined => activeCommands?.()
 
 // ---------------------------------------------------------------- Shared live data
-
-function useKeptChatsPage(off: string | undefined): KeptPage {
-  const store = useStore()
-  const page = useSyncExternalStore(store.subscribe, () => store.pref(PAGE_PREF))
-  const unsaved = useUnsaved()
-  const isWaiting = unsaved.some(({ op, needsYou }) => !needsYou && prefOf(op)?.key === PAGE_PREF)
-  return useMemo<KeptPage>(
-    () => ({
-      page,
-      isWaiting,
-      onKeep: (next) => {
-        if (off === undefined) store.setPref(PAGE_PREF, next)
-      },
-      onSetAside: (broken) => {
-        if (off === undefined) store.setPref(BROKEN_PREF, broken)
-      },
-    }),
-    [page, isWaiting, off, store],
-  )
-}
 
 function runsAtOf(mac: MacModelView, engine: EngineView | undefined): RunsAt | undefined {
   if (mac.runs === 'maybe_elsewhere') return { is: 'maybe_elsewhere' }

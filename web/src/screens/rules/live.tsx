@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { labelInFull } from '../issues/edits.ts'
 import { LabelDot, PriorityMark, ProjectMark, StatusMark, priorityName } from '../../icons/marks.tsx'
@@ -23,7 +23,7 @@ import { TextLink } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Refused } from '../../parts/refused.tsx'
 import { useAnswer, useBasics, useDrafts, useNotNow, useRow, useRows, useSend, useStore, useUnsaved } from '../../store/hooks.tsx'
-import { askAgain } from '../crew/live-asks.ts'
+import { useAskedEachDay } from '../crew/live-asks.ts'
 import type { Automation } from '../../wire/Automation.ts'
 import type { Effect as Action } from '../../wire/Effect.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
@@ -114,12 +114,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   const [draft, setDraft] = useState<RuleDraft>()
   const { answer: all, problem } = useAnswer({ automations: { team: team.prefix } }, { parts: ['teams', 'trash'] })
   const history = useAnswer({ window: { automation_runs: { team: team.prefix } } }, { parts: ['teams', 'trash'], anyIssue: true })
-  const day = useRef(today)
-  useEffect(() => {
-    if (day.current === today) return
-    day.current = today
-    askAgain(store, { window: { automation_runs: { team: team.prefix } } })
-  }, [store, team.prefix, today])
+  useAskedEachDay(useMemo(() => ({ window: { automation_runs: { team: team.prefix } } }), [team.prefix]))
   const unsaved = useUnsaved()
   const trial = useAnswer(draft?.then.length ? { window: { try_automation: saved(team, known, draft.id ?? 0, draft, all?.find((one) => one.id === draft.id)) } } : undefined, { parts: ['teams', 'fields'], anyIssue: true })
   const timed = all?.find((one) => one.id === editing?.id)

@@ -57,6 +57,21 @@ export function readTouched(customData: unknown): Touched | null {
   return { from: its.from, ...(typeof its.cut === 'string' && { cut: its.cut }), look: { ...plain, ...its.look }, steps: its.steps }
 }
 
+const LINES = 'image/svg+xml'
+/** How much bigger than its own size a picture opens here. One that is made of lines has no pixels to keep. */
+export const opensAt = (type: string | undefined, { w, h }: { w: number; h: number }) => (type === LINES ? Math.max(1, 1600 / Math.max(w, h)) : 1)
+
+/** Where touching up a picture begins. One that was cropped on the canvas is its whole self, and cropped: also
+    if that was done after it was touched up. `type`: of the file that it shows. */
+export function startOf(shape: Readonly<Record<string, unknown>>, type: string | undefined): Touched {
+  const was = readTouched(shape['customData']) ?? { from: String(shape['fileId']), look: plain, steps: [] }
+  const crop = shape['crop'] as Record<'x' | 'y' | 'width' | 'height' | 'naturalWidth' | 'naturalHeight', number> | null | undefined
+  if (!crop) return was
+  const all = { w: crop.naturalWidth, h: crop.naturalHeight }
+  const by = opensAt(type, all)
+  return { ...was, steps: [...was.steps, { crop: inside({ x: crop.x * by, y: crop.y * by, w: crop.width * by, h: crop.height * by }, { w: all.w * by, h: all.h * by }) }] }
+}
+
 export const isPlain = (look: Look) => (look.filter === 'none' || look.strength === 0) && look.brightness === 0 && look.contrast === 0 && look.saturation === 0 && look.warmth === 0 && look.blur === 0
 /** Whether it still is its original. */
 export const isUntouched = ({ cut, look, steps }: Touched) => cut === undefined && steps.length === 0 && isPlain(look)

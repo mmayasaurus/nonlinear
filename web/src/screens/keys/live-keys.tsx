@@ -13,7 +13,9 @@ import type { ModelView } from '../../wire/ModelView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { BY_CHATS, LIST_OP } from '../chats/props.ts'
 import { chatName } from '../chats/words.ts'
-import { bringUp, readPage, saves } from '../chats/layout.ts'
+import { useChatsPage } from '../chats/kept-page.ts'
+import { bringUp } from '../chats/layout.ts'
+import { useAskedEachDay } from '../crew/live-asks.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useGo } from '../shell/router.tsx'
 import { addressOf } from '../shell/screen.ts'
@@ -26,15 +28,16 @@ import { KeysSection } from './keys-section.tsx'
 export const COMPANY_KEYS_OP = { window: 'company_keys' } as const
 export const BY_KEYS = { parts: ['chats'] as const }
 const STARRED_PREF = 'keys.starred'
-const CHATS_PAGE_PREF = 'chats.page'
 
 const isStringArray = (value: JsonValue): value is string[] =>
   Array.isArray(value) && value.every((one) => typeof one === 'string')
 
 const errorOf = (why: unknown) => (why instanceof Error ? why.message : String(why))
 
-/** Reads the live company keys table and active/removed keys, updating whenever `chats` changes. */
+/** Reads the live company keys table and active/removed keys, updating whenever `chats` changes, and when
+    the day does: what was spent "today" and "this month" begins anew then. */
 export function useCompanyKeys() {
+  useAskedEachDay(COMPANY_KEYS_OP)
   return useAnswer(COMPANY_KEYS_OP, BY_KEYS)
 }
 
@@ -325,6 +328,7 @@ export function LiveKeysSection() {
   const isBuilt = useIsBuilt()
   const off = useNotNow()
   const { answer: data, problem } = useCompanyKeys()
+  const chats = useChatsPage()
   const [open, setOpen] = useState<OpenDialog | null>(null)
   const [pendingKeyId, setPendingKeyId] = useState<number | null>(null)
   const [inlineNote, setInlineNote] = useState<{ keyId: number; text: string; isError?: boolean }>()
@@ -388,8 +392,7 @@ export function LiveKeysSection() {
       .call({ window: { chats: { new: { model: model.id } } } })
       .then(
         (chatId) => {
-          const { page } = readPage(store.pref(CHATS_PAGE_PREF))
-          store.setPref(CHATS_PAGE_PREF, saves(bringUp(chatId, page.now)(page)))
+          chats.change((page) => bringUp(chatId, page.now)(page))
           close()
           if (isBuilt('/chats')) go.to(addressOf('/chats'))
         },

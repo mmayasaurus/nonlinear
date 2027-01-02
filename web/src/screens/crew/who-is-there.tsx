@@ -14,7 +14,7 @@ import type { Color } from '../../theme/palettes.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { AgentNow, NearlyUsed, PauseView, StoppedView, Talk } from '../rooms/made-of.ts'
 import { useNow } from '../rooms/use-now.ts'
-import { programs, runningAs } from './words.ts'
+import { fromNextStart, programs, runningAs } from './words.ts'
 import { atTime } from '../rooms/words.ts'
 import { Goes } from '../goes.tsx'
 import { FoldersCard } from './folders-page.tsx'
@@ -217,6 +217,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
   const isBeside = waits.length === 1
   const left = row.member.plan?.left
   const run = runningAs(row.member)
+  const next = group === 'ended' || group === 'asked' ? undefined : fromNextStart(row.member)
   const account = props.accounts.find((one) => one.label === run.account)
   const maker = account && programs[account.program].maker
   const info = left && 'out' in left && left.out.allowance === null
@@ -242,6 +243,7 @@ function Row(props: GroupsProps & { row: There; group: GroupId }) {
           {group === 'ended' ? 'Started by Nonlinear' : group === 'asked' ? <Words>{`In ${one?.where ?? 'another program'}`}</Words> : isPaid(run) ? (
             <span className="crew-costs"><Icon name="key" size={17} /><Words>{`${run.account ?? ''}, on a paid key`}</Words></span>
           ) : <Words>{run.account ?? 'No accounts yet'}</Words>}
+          {next && <small><Words>{next}</Words></small>}
           {info && <small><Words>{info}</Words></small>}
         </span>
         <span className="there-heard">{group !== 'ended' && <Right row={row} group={group} said={after?.right ?? null} since={one?.heard_at ?? null} />}</span>

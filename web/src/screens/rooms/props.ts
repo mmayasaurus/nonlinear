@@ -120,6 +120,10 @@ export interface RoomsProps {
   filter?: { name: string; unread: boolean; onName: (name: string) => void; onUnread: (only: boolean) => void }
   /** The issues that were found for what is typed at "Room for an issue…". `null` while it looks. */
   found: readonly { id: string; title: string; status_kind: string; outside: boolean }[] | null
+  /** How many more there are than `found` has. */
+  more?: number | undefined
+  /** What to say if nothing was found. */
+  nothing?: string | undefined
   onSearch: (typed: string) => void
   /** Brings the room of an issue into the list, and opens it. */
   onListRoom: (issue: string) => void

@@ -1,6 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
+import { callName } from '../src/store/calls.ts'
+import type { CompanyKeys } from '../src/wire/CompanyKeys.ts'
+import type { Op } from '../src/wire/Op.ts'
 import { expect, test, type Nonlinear } from './nonlinear.ts'
 
 // End-to-end API keys tests against the real `test_copy` server.
@@ -22,6 +25,9 @@ async function enableStandInKeys(nonlinear: Nonlinear) {
 
 test('add a company key with the Mac stand-in, pick model-a, chat, see the cost, and remove the key', async ({ nonlinear, openWindow }) => {
   await enableStandInKeys(nonlinear)
+  // As another version may have left it. Bringing up a chat from here mustn't be the end of it.
+  const scrambled = 'a layout of another version'
+  await nonlinear.call({ window: { set_pref: { key: 'chats.page', value: scrambled } } })
   const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
 
   await expect(page.getByRole('heading', { name: 'API keys' })).toBeVisible()
@@ -53,6 +59,7 @@ test('add a company key with the Mac stand-in, pick model-a, chat, see the cost,
 
   // Chat shows the real-money footer and streams a reply with its cost.
   await expect(page.getByText('Costs real money.')).toBeVisible()
+  expect((await nonlinear.call({ window: 'basics' })).prefs['chats.page.broken']).toBe(scrambled)
   await chatField(page).fill('Say hello')
   await button(page, 'Send').click()
   await expect(said(page).getByText('Say hello')).toBeVisible()
@@ -130,4 +137,32 @@ test('a local service tracks reply cost, stops when a daily spending limit is re
   await removeDialog.getByRole('button', { name: 'Remove key' }).click()
   await expect(removeDialog).toBeHidden()
   await expect(page.getByRole('heading', { name: 'Removed keys (kept for spending history)' })).toBeVisible()
+})
+
+test('what an API key cost “today” begins at nothing on a new day', { tag: '@clock' }, async ({ nonlinear, openWindow }) => {
+  // The page lives through a real midnight, so that it hears the server all the while. Anything else
+  // would connect it anew, and then it asks for everything.
+  test.setTimeout(180_000)
+  await nonlinear.call({ window: { save_company_key: { id: null, seen: null, settings: {
+    name: 'A key', company: 'openai', limits: { day: { cents: 500 }, month: 'no', month_day: 31 }, service: null, hosts: null, retry_seconds: 300,
+  } } } })
+  const page = await openWindow({ path: '/crew/accounts', mayComplain: true })
+  // What the server would say: it counts from the beginning of the day.
+  let today = 1_200_000
+  await page.route('**/v1/call', async (route) => {
+    if (callName((route.request().postDataJSON() as { op: Op }).op) !== 'company_keys') return route.fallback()
+    const response = await route.fetch()
+    const all = (await response.json()) as { ok: CompanyKeys }
+    return route.fulfill({ response, json: { ...all, ok: { ...all.ok, keys: all.ok.keys.map((one) => ({ ...one, today })) } } })
+  })
+  const late = new Date()
+  late.setHours(23, 59, 40, 0)
+  await page.clock.install({ time: late })
+  await page.reload()
+  const key = page.getByRole('list', { name: 'API keys' }).getByRole('listitem')
+  await expect(key).toContainText('$1.20 of $5 today')
+  today = 0
+  await expect.poll(() => page.evaluate(() => new Date().getHours()), { timeout: 60_000 }).toBe(0)
+  // The window looks again at what goes by the clock once a minute.
+  await expect(key).toContainText('$0.00 of $5 today', { timeout: 70_000 })
 })

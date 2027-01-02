@@ -29,6 +29,7 @@ import { FactInFull } from '../find/fact.tsx'
 import { toIssue } from '../files/live.ts'
 import { onTheirWay } from '../files/on-their-way.ts'
 import { useOlder, useOlderRows } from '../history/titles.ts'
+import { search } from '../issues/search.ts'
 import { Screen } from '../panes/panes.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { useIsBuilt } from '../shell/around.ts'
@@ -414,6 +415,29 @@ export function RoomDraft({ about }: { about: string }) {
   return <YouWereWriting {...writing} drop={(name) => { drop(withProject(name)) }} gone={(name) => name === WORDS || (name.startsWith('become ') && !name.endsWith(' project')) ? 'in a room that’s no longer available' : null} />
 }
 
+/** So many lines are drawn. Whoever looks for another one types more of it. */
+const MOST = 30
+
+/** The issues for which a room can be brought into the list. The window itself has only the open ones and
+    what was finished lately, so the server is asked for a number that somebody types. */
+function useIssuesFound(typed: string): Pick<RoomsProps, 'found' | 'nothing' | 'more'> {
+  const { teams } = useBasics()
+  const rows = useRows()
+  const store = useStore()
+  const words = typed.trim().replace(/^#(?=\d)/, '')
+  const ids = useMemo(() => anId.test(words) ? [words.toUpperCase()] : /^[1-9]\d{0,15}$/.test(words) ? teams.map(({ prefix }) => `${prefix}-${words}`) : [], [words, teams])
+  const older = useOlder(ids)
+  // An issue that was moved to another team answers to its old number, too.
+  const named = [...ids.flatMap((id) => store.row(id) ?? []), ...older.pages.flatMap((page) => page.rows)]
+  const hits = useMemo(() => search(rows, words), [rows, words])
+  const all = [...named, ...hits.filter(({ id }) => !named.some((one) => one.id === id))]
+  return {
+    found: all.length === 0 && older.isLoading ? null : all.slice(0, MOST),
+    more: Math.max(0, all.length - MOST),
+    nothing: older.problem ?? (ids.length > 0 ? 'No issue has this number.' : 'No open or recently finished issue matches. Type the number of an older one.'),
+  }
+}
+
 export function LiveRooms() {
   const isBuilt = useIsBuilt()
   const [key] = useWords('room')
@@ -429,15 +453,14 @@ export function LiveRooms() {
   const selected = listed ?? (issue && { room: { issue: issue.id }, name: `${issue.id}, ${issue.title}` })
   const current = selected ?? (key === '' ? answer?.[0] : undefined)
   const { crew, projects } = useBasics()
-  const rows = useRows()
   const store = useStore()
   const off = useNotNow()
   const go = useGo()
   const listing = useSend()
-  const [search, setSearch] = useState('')
+  const [typed, onSearch] = useState('')
   const [name, onName] = useState('')
   const [unread, onUnread] = useState(false)
-  const typed = search.trim().toLowerCase()
+  const issues = useIssuesFound(typed)
   if (!answer) return <Screen title="Rooms"><Problem>{problem}</Problem></Screen>
   const list: RoomsProps = {
     rooms: answer, open: selected?.room ?? null, crew, hrefOf: roomHref, off,
@@ -445,8 +468,7 @@ export function LiveRooms() {
     ...(isBuilt('/chats') && { chatsHref: addressOf('/chats') }),
     projectColor: (id) => projects.find((p) => p.id === id)?.color ?? null,
     statusOf: (id) => store.row(id)?.status_kind,
-    found: rows.filter((row) => `${row.id} ${row.title}`.toLowerCase().includes(typed)).slice(0, 30),
-    onSearch: setSearch,
+    ...issues, onSearch,
     onListRoom: (issue) => {
       const entry = entryNow()
       return listing.send({ window: { list_room: { issue, hide: false } } }, () => { if (entryNow() === entry) go.to(roomHref({ issue })) })

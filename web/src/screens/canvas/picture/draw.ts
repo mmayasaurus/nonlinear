@@ -1,5 +1,5 @@
 import { blur, fill, recolor, rgbOf } from './pixels.ts'
-import { isPlain, plain, sizeAfter, type Cut, type Look, type Step, type Touched, type Way } from './steps.ts'
+import { isPlain, opensAt, plain, sizeAfter, type Cut, type Look, type Step, type Touched, type Way } from './steps.ts'
 
 // Does the steps to a picture. The same code draws what somebody sees and what is saved.
 
@@ -39,7 +39,7 @@ export async function original(blob: Blob): Promise<HTMLCanvasElement> {
     picture.src = address
     await picture.decode()
     const [w, h] = [picture.naturalWidth || 300, picture.naturalHeight || 200]
-    const scale = blob.type === 'image/svg+xml' ? Math.max(1, 1600 / Math.max(w, h)) : 1
+    const scale = opensAt(blob.type, { w, h })
     const made = sheet(w * scale, h * scale)
     on(made).drawImage(picture, 0, 0, made.width, made.height)
     return made

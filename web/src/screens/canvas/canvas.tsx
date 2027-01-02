@@ -49,7 +49,7 @@ import { Links } from './links.tsx'
 import { areaOf, around, dragged, isWhole, liesOn, markAt, markNow, partAt, partOf, pathOf, placeOf, readPlace, storedMark, whereIs, within, type NotePlace, type PartAt } from './marks.ts'
 import { PictureEditor, type Result } from './picture/editor.tsx'
 import { asPicture, pictures } from './picture/kind.ts'
-import { plain, readTouched, type Touched } from './picture/steps.ts'
+import { readTouched, startOf } from './picture/steps.ts'
 import type { LinkRow } from './places.tsx'
 import { usePointing, type Points } from './pointing.ts'
 import { boxOf, nameOf, insideOf, titled } from './said.ts'
@@ -174,13 +174,6 @@ interface View {
 }
 /** A drawing of Excalidraw's, which this can take in and save. */
 const DRAWING = '.excalidraw'
-/** Where touching up a picture begins. One that was cropped by Excalidraw is its whole self, and cropped. */
-function startOf(shape: Shape): Touched {
-  const touched = readTouched(shape['customData'])
-  if (touched) return touched
-  const crop = shape['crop'] as { x: number; y: number; width: number; height: number } | null | undefined
-  return { from: String(shape['fileId']), look: plain, steps: crop ? [{ crop: { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.width), h: Math.round(crop.height) } }] : [] }
-}
 /** Around the spot, on the picture that goes along with a note. */
 const MARGIN = 24
 /** A picture is this wide at most when it comes. All of it is kept, and it can be pulled bigger. */
@@ -1857,7 +1850,7 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
             key={touching.id}
             id={touching.id}
             name={pictureName}
-            start={startOf(touching)}
+            start={startOf(touching, api?.getFiles()[String(touching['fileId'])]?.mimeType)}
             {...{ getPicture, keepPicture, drafting }}
             onCutOut={props.onCutOut}
             onSave={(result, asCopy) => saveTouched(touching, result, asCopy)}

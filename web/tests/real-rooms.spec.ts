@@ -1,4 +1,7 @@
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, test } from './nonlinear.ts'
+import { file, statusNamed } from './real-parts.ts'
 
 test.use({ issues: 5 })
 
@@ -56,4 +59,27 @@ test('an issue and its room share one draft and one saved comment across windows
   await expect(original).toBeVisible()
   await expect(original.locator('.reaction')).toHaveText('👍')
   await expect(replies).toContainText('An answer that must stay')
+})
+
+test('a room is found for any issue: by words in any order, and by its number also if it was finished long ago', async ({ nonlinear, openWindow }) => {
+  const [todo, done] = [await statusNamed(nonlinear, 'To do'), await statusNamed(nonlinear, 'Done')]
+  const open = await file(nonlinear.call, 'Card the fleece', { status: todo })
+  const old = await file(nonlinear.call, 'Dye the wool', { status: todo })
+  await nonlinear.call({ edit: [{ what: { issue: old }, changes: [{ field: 'status', from: todo, to: done }] }] })
+  await nonlinear.stop()
+  const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+  database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * 24 * 60 * 60_000)
+  database.close()
+  await nonlinear.startAgain()
+  const page = await openWindow({ path: '/rooms' })
+  await page.getByRole('button', { name: 'Room for an issue…' }).click()
+  const search = page.getByRole('searchbox', { name: 'Find an issue' })
+  await search.fill('fleece card')
+  await expect(page.getByRole('menuitem')).toHaveText([`${open}, Card the fleece`])
+  await search.fill('dye the')
+  await expect(page.getByText('Type the number of an older one.')).toBeVisible()
+  // The number alone is enough.
+  await search.fill(old.replace(/^.*-/, ''))
+  await page.getByRole('menuitem', { name: `${old}, Dye the wool` }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dye the wool')
 })
