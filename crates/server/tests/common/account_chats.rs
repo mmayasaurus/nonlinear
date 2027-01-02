@@ -513,6 +513,7 @@ async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile
             std::thread::sleep(Duration::from_millis(30));
         }
         Some(WorkAnswer {
+            suppress: false,
             choice: if asks { Once } else { Start },
             reason: String::new(),
         })
