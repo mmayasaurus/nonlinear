@@ -1729,6 +1729,22 @@ test.describe('hooks', () => {
     await expect(page.locator('.toast')).toContainText('The settings can’t be written now.')
   })
 
+  test('a page that the Mac’s menu asks for while something is being saved opens, and nothing says that the window stays', async ({ nonlinear, openWindow }) => {
+    settings(nonlinear)
+    const page = await openWindow({ path: '/settings/accounts', mayComplain: true })
+    await button(page, 'Enable activity updates for Codex').click()
+    const yes = dialog(page).getByRole('button', { name: /^Add the/ })
+    await expect(yes).toBeVisible()
+    const late = await hold(page, 'change_hooks')
+    await rested(page)
+    await yes.click()
+    await expect.poll(() => late.held.length).toBe(1)
+    await go(page, '/crew')
+    await expect(row(page, 'agent-a')).toBeVisible()
+    await expect(page.locator('.toast')).toHaveCount(0)
+    await late.endAll()
+  })
+
   test('a file that can’t be read is left alone, and looked at again', async ({ nonlinear, openWindow }) => {
     const it = settings(nonlinear, '{ "model": ')
     const page = await openWindow({ path: '/settings/accounts' })

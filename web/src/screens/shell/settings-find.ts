@@ -1,5 +1,4 @@
 import { matches, normalize } from '../../parts/find-words.ts'
-import { plain } from '../../parts/plain.ts'
 import type { Color } from '../../theme/palettes.ts'
 import type { CrewMember } from '../../wire/CrewMember.ts'
 import { doingFor } from '../crew/words.ts'
@@ -155,7 +154,7 @@ const choicesFor = (id: string) => `?${new URLSearchParams({ setting: id }).toSt
 /** What the window looks for on the page of a setting. */
 export function targetOf(id: string): SettingTarget | undefined {
   const setting: SettingEntry | undefined = settingById(id) ?? teamSettingById(id) ?? projectSettings.find((one) => one.id === id)
-  return setting && { id, name: setting.name, focusLabel: setting.focusLabel, ifMissing: setting.ifMissing }
+  return setting && { id, name: setting.name, ifMissing: setting.ifMissing }
 }
 
 /** Whether the window looks for the setting that an address names. `again`: somebody chose it just now.
@@ -268,9 +267,8 @@ function controlInside(root: HTMLElement): HTMLElement {
 
 /** What `bringSetting` looks for on a settings page. */
 export interface SettingTarget {
-  id?: string | undefined
+  id: string
   name: string
-  focusLabel?: string | undefined
   ifMissing?: string | undefined
 }
 
@@ -293,7 +291,7 @@ export function bringSetting(
 ): () => void {
   const blocked = () => frame.closest('[inert]') !== null
   if (!blocked()) {
-    if (focusSetting(frame, target)) return () => undefined
+    if (focusSetting(frame, target.id)) return () => undefined
     if (!frame.contains(document.activeElement)) frame.focus()
   }
 
@@ -321,7 +319,7 @@ export function bringSetting(
 
   const check = () => {
     if (stopped || blocked()) return
-    if (focusSetting(frame, target)) {
+    if (focusSetting(frame, target.id)) {
       stop()
       return
     }
@@ -354,44 +352,13 @@ export function bringSetting(
   return stop
 }
 
-/** Returns true only when the matched control or its row took focus. */
-export function focusSetting(
-  container: HTMLElement,
-  target: { id?: string | undefined; name: string; focusLabel?: string | undefined },
-): boolean {
-  const focus = (el: HTMLElement) => {
-    const dest = el.matches(FOCUSABLE) ? el : controlInside(el)
-    dest.focus()
-    dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    return document.activeElement === dest
-  }
-
-  if (target.id !== undefined) {
-    const explicit = container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(target.id)}"]`)
-    if (explicit) return focus(explicit)
-  }
-
-  const wanted = plain(target.focusLabel ?? target.name)
-  if (wanted === '') return false
-
-  // 1. Sections / regions / lists whose aria-label matches (each row and section).
-  for (const el of container.querySelectorAll<HTMLElement>('section[aria-label], ul[aria-label], div[aria-label]')) {
-    if (plain(el.getAttribute('aria-label') ?? '') === wanted) return focus(el)
-  }
-
-  // 2. Headings matching the setting name.
-  for (const heading of container.querySelectorAll<HTMLElement>('h2, h3')) {
-    if (plain(heading.textContent) === wanted) {
-      return focus(heading.closest<HTMLElement>('section, li') ?? heading)
-    }
-  }
-
-  // 3. Direct focusable controls whose label or visible text matches (e.g. "Back up now", "Add an agent").
-  for (const control of container.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    const label = plain(control.getAttribute('aria-label') ?? '')
-    const text = plain(control.textContent)
-    if (label === wanted || text === wanted) return focus(control)
-  }
-
-  return false
+/** Returns true only when the control of the setting, or its row, took the focus. It goes by `data-setting` and
+    never by a name: while the accounts are still asked for, "Refresh" would be that of a program further down. */
+export function focusSetting(container: HTMLElement, id: string): boolean {
+  const row = container.querySelector<HTMLElement>(`[data-setting="${CSS.escape(id)}"]`)
+  if (!row) return false
+  const dest = row.matches(FOCUSABLE) ? row : controlInside(row)
+  dest.focus()
+  dest.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  return document.activeElement === dest
 }

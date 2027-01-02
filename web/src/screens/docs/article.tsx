@@ -530,9 +530,10 @@ export function Article(props: ArticleProps) {
                   if (isShown) setReviews(false)
                 } : undefined}
                 onNext={nextPlace}
-                onRead={changed.isRead || !isShown ? undefined : markRead}
+                onRead={isShown ? markRead : undefined}
                 onTakeBack={since && !isShown ? undefined : takeBack}
                 isWritten={text.isWritten}
+                isWriting={edit.session !== undefined}
                 returnTo={toName}
                 noUndo={since?.noUndo}
                 off={textOff ?? notReady}

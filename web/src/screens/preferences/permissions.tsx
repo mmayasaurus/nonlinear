@@ -167,7 +167,7 @@ export function Permissions({ folders, saving, written }: { folders?: ReactNode;
   useEffect(() => {
     if (!group) focused.current = ''
     if (!group || focused.current === group || !panel.current || off === 'Loading…') return
-    if (focusSetting(panel.current, { id: base + group, name: '' })) focused.current = group
+    if (focusSetting(panel.current, base + group)) focused.current = group
   }, [group, off])
   const all = base + 'all'
   // Trash retains revoked settings for recovery. Match the server’s live snapshot.

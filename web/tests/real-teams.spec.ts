@@ -1718,7 +1718,7 @@ test.describe('teams', () => {
     // Its link offers nothing that would be refused, or would count for the whole team.
     await expect(requires).toHaveCount(0)
     await button(page, 'Remove project settings').click()
-    await expect(first).toContainText('Website isn’t on Test')
+    await expect(first).toContainText('Website doesn’t belong to Test.')
     await expect(requires).toHaveCount(0)
     await expect(first.getByRole('link', { name: 'Open review settings for Second' })).toHaveAttribute('href', new RegExp(`^/team/TST2/settings/reviews\\?project=${String(project)}`))
   })

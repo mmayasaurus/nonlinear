@@ -68,10 +68,11 @@ pub(super) fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
 }
 
-pub(super) fn check_reservation(tx: &Tx, item: &CanvasThing) -> Result<(), CoreError> {
+pub(super) fn check_reservation(tx: &Tx, canvas: i64, item: &CanvasThing) -> Result<(), CoreError> {
     if let Some(who) = waits_for(item)
         && tx.ctx.actor != Actor::Owner
         && who != tx.ctx.actor.author()?
+        && super::waits::is_kept_for(tx, canvas, item, who)?
     {
         return Err(CoreError::Invalid(format!(
             "Screen #{} is reserved for {}. Choose another screen.",
@@ -121,7 +122,7 @@ pub(super) fn keep_mark(
     body: &mut Value,
 ) -> Result<(), CoreError> {
     let sent = body["customData"]["screen"].clone();
-    for key in ["screen", "asked"] {
+    for key in ["screen"].into_iter().chain(super::waits::KEPT) {
         let its = old.map(|old| old.body["customData"][key].clone());
         let its = match its {
             Some(its) => its,
@@ -153,7 +154,13 @@ pub(super) fn keep_mark(
     Ok(())
 }
 
-pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<ScreenMark>, CoreError> {
+/// `until`: the last change of the canvas that counts, if it is shown as it was.
+pub(super) fn mark(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+    until: i64,
+) -> Result<Option<ScreenMark>, CoreError> {
     if let Some((id, version)) = html_of(item) {
         let by = match made_by(conn, item)? {
             Some(by) => Some(by),
@@ -167,16 +174,24 @@ pub(super) fn mark(conn: &Connection, item: &CanvasThing) -> Result<Option<Scree
             version,
             by: by.map(|by| shown(conn, by)).transpose()?,
             waits_for: None,
+            since: None,
+            request: None,
+            ended: None,
         }));
     }
-    let Some(who) = waits_for(item) else {
+    let ended = super::waits::ended(conn, item)?;
+    let who = waits_for(item);
+    if who.is_none() && ended.is_none() {
         return Ok(None);
-    };
+    }
     Ok(Some(ScreenMark {
         html: None,
         version: 0,
         by: None,
-        waits_for: Some(shown(conn, who.to_owned())?),
+        waits_for: who.map(|who| shown(conn, who.to_owned())).transpose()?,
+        since: super::waits::since(conn, canvas, item)?,
+        request: super::waits::request(conn, canvas, item.n, until)?.and_then(|last| last.note),
+        ended,
     }))
 }
 
@@ -220,17 +235,16 @@ pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, Cor
 /// Its number, with its width and height.
 pub(crate) type Empty = (u32, (u32, u32));
 
-/// The screens under a note that are still empty.
-pub(crate) fn to_fill(
-    conn: &Connection,
-    canvas: i64,
-    spot: &Spot,
-) -> Result<Vec<Empty>, CoreError> {
+/// The screens that are still empty, and for which this note is the request, wherever it is by now. Once
+/// they were given to somebody else, they are in the note of that one.
+pub(crate) fn to_fill(conn: &Connection, canvas: i64, note: i64) -> Result<Vec<Empty>, CoreError> {
     let mut empty = Vec::new();
-    for on in &spot.on {
-        if let Some(item) = thing(conn, canvas, &format!("#{}", on.thing))?
+    for n in super::waits::asked_for(conn, note)? {
+        if let Some(item) = thing(conn, canvas, &format!("#{n}"))?
             && !item.gone
             && waits_for(&item).is_some()
+            && super::waits::request(conn, canvas, item.n, i64::MAX)?
+                .is_some_and(|last| last.note == Some(note))
         {
             // Whole pixels, as `PutScreen::size` takes them.
             let side = |key: &str| item.body[key].as_f64().unwrap_or_default().round() as u32;
@@ -524,7 +538,9 @@ fn put(
         item.body["customData"] = json!({});
     }
     if let Some(own) = item.body["customData"].as_object_mut() {
-        own.remove("asked");
+        for key in super::waits::KEPT {
+            own.remove(key);
+        }
         own.remove("gone");
         own.insert(
             "screen".into(),
@@ -627,7 +643,7 @@ impl Store {
                         item.n
                     )));
                 }
-                check_reservation(tx, item)?;
+                check_reservation(tx, new.canvas, item)?;
                 if let Some((id, _)) = html_of(item)
                     && new.seen.is_none_or(|seen| seen < item.change)
                 {
@@ -1002,7 +1018,7 @@ impl Store {
                     ask.canvas,
                     &called,
                     size,
-                    json!({"type":"frame","customData":{"asked":author}}),
+                    json!({"type":"frame","customData":{"asked":author,"asked_at":tx.now}}),
                 )?;
                 let place = |key: &str| item.body[key].as_f64().unwrap_or_default();
                 areas.push((place("x"), place("y")));
@@ -1050,6 +1066,7 @@ impl Store {
                 None => ask.text.trim().to_owned(),
             };
             let mut notes = Vec::new();
+            // One note for each agent, in this order: `waits::request` goes by it.
             for (author, on) in asked {
                 let (left, top) = areas
                     .iter()

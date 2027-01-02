@@ -338,6 +338,26 @@ let latest: { one: Element | null; pop: Element | null } = { one: null, pop: nul
 let isHanding = false
 /** What the pointer is down on. It can go before the pointer comes up again. */
 let pressed: Element | null = null
+
+/** Each Esc closes one window, however fast they come. One that is closing keeps the focus until it
+    is gone, and then nothing has it until React Aria gives it back with the next picture. The next
+    Esc would be lost in both. So it goes to the window that is in front now, and what that does with
+    it is its own matter. */
+function handOnEscape(event: KeyboardEvent) {
+  const { key, code, repeat, target, metaKey, ctrlKey, altKey, shiftKey } = event
+  if (key !== 'Escape' || metaKey || ctrlKey || altKey || shiftKey || isComposing(event) || !(target instanceof Element)) return
+  if (target !== document.body && target !== document.documentElement && !target.closest('[data-exiting]')) return
+  const front = [...document.querySelectorAll(':is(.veil, .pop)[data-rac]:not([data-exiting])')].at(-1)
+  if (!front || front.contains(target)) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+  // The ground around a dialog doesn't listen, only the dialog does.
+  const its = front.matches('.veil') ? front.querySelector('[role=dialog], [role=alertdialog]') : null
+  ;(its ?? front).dispatchEvent(new KeyboardEvent('keydown', { key, code, repeat, bubbles: true, cancelable: true, composed: true }))
+}
+
+// Behind those at the window: a menu without a button takes this key there by itself.
+if (typeof document !== 'undefined') document.addEventListener('keydown', handOnEscape, true)
 if (typeof window !== 'undefined') {
   window.addEventListener('pointerdown', ({ target }) => { pressed = target instanceof Element ? target : null }, true)
   for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => { pressed = null }, true)

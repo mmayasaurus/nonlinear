@@ -23,6 +23,7 @@ const all = [
   { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review.' },
   { id: 'page_note', name: 'Page notes and replies', usual: false, about: 'An agent leaves a note on a page or replies to one.' },
   { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
+  { id: 'canvas_note', name: 'Replies on a canvas', usual: false, about: 'An agent replies to a canvas note you started, received or replied to, or can’t make a screen you requested.' },
   { id: 'opinions_ended', name: 'Opinion round ended', usual: false, about: 'The last round ended. Open the issue to see who answered.' },
   { id: 'page_suggested', name: 'Suggested changes', usual: false, about: 'An agent suggests changes to a page.' },
 ] as const satisfies readonly TellingShape[]
@@ -46,9 +47,9 @@ export const groupsOfTellings: readonly { name: string; about: string; first: re
   },
   {
     name: 'Everything else',
-    about: 'Help in Rooms, reactions, page notes and suggested changes',
+    about: 'Help in Rooms, reactions, page and canvas notes, suggested changes',
     first: ['from_nonlinear', 'named_you', 'automation'],
-    more: ['went_in_circles', 'reaction', 'page_note', 'page_suggested'],
+    more: ['went_in_circles', 'reaction', 'page_note', 'canvas_note', 'page_suggested'],
   },
 ]
 
@@ -102,6 +103,8 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return 'A vote on an estimate ended'
     case 'activity': return `${who} updated an issue`
     case 'in_view': return 'Issues added to a saved view'
+    case 'canvas_note':
+      return `${who} replied on a canvas`
     case 'page_suggested':
       return `${who} suggested changes to a page`
     case 'update_drafted':
