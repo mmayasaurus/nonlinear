@@ -180,25 +180,35 @@ fn linked(
     }))
 }
 
+pub(crate) enum SendDrawing {
+    Skip,
+    Styles,
+    Picture { styles_removed: bool },
+}
+
 impl Tx<'_> {
     /// Keep the picture only if it still belongs with this message. A newer change waits for the next one.
-    pub(crate) fn take_drawing(&self, chat: i64, drawing: &ChatDrawing) -> Result<bool, CoreError> {
+    pub(crate) fn take_drawing(
+        &self,
+        chat: i64,
+        drawing: &ChatDrawing,
+    ) -> Result<SendDrawing, CoreError> {
         let on = drawing.thing.unwrap_or(0);
         let saved = self.conn.prepare_cached(
             "SELECT sent,picture FROM canvas_links WHERE to_kind='chat' AND to_ref=?1 AND canvas_id=?2 AND thing=?3",
         )?.query_row(params![chat, drawing.canvas, on], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let Some((sent, picture)) = saved else {
-            return Ok(false);
+            return Ok(SendDrawing::Skip);
         };
         let Some(link) = linked(self.conn, drawing.canvas, on, sent, picture)? else {
-            return Ok(false);
+            return Ok(SendDrawing::Skip);
         };
         if link.pending.is_none()
             || drawing.change < sent
             || drawing.change > link.canvas.change
             || drawing.look != link.look
         {
-            return Ok(false);
+            return Ok(SendDrawing::Skip);
         }
         let picture = CanvasPicture {
             sha: drawing.file.sha.clone(),
@@ -207,9 +217,18 @@ impl Tx<'_> {
         };
         self.note_drawing(chat, drawing.canvas, on, drawing.change, Some(&picture))?;
         // Another window can have sent this very picture while it was being drawn.
-        Ok(!link
-            .last
-            .is_some_and(|last| last.sha == picture.sha && last.words == picture.words))
+        Ok(match link.last {
+            Some(last) if last.sha == picture.sha && last.words == picture.words => {
+                if last.look == picture.look {
+                    SendDrawing::Skip
+                } else {
+                    SendDrawing::Styles
+                }
+            }
+            last => SendDrawing::Picture {
+                styles_removed: picture.look.is_none() && last.is_some_and(|p| p.look.is_some()),
+            },
+        })
     }
 
     fn note_drawing(

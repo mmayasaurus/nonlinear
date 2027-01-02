@@ -995,6 +995,11 @@ pub enum WindowOp {
         path: String,
         anyway: bool,
     },
+    ReadStyles {
+        look: Option<crate::ProjectLook>,
+        css: String,
+        html: Option<String>,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.

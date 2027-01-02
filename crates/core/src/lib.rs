@@ -198,7 +198,7 @@ pub use account_notices::HeldChat;
 pub use backup_let_go::{LetGoStep, Meddle};
 pub use backup_needs::{CopyOf, Doubt};
 pub use cant_use::{CantUse, Lacking, Odd};
-pub use canvas::{CanvasTarget, find_again};
+pub use canvas::{CanvasTarget, find_again, read_styles};
 pub use chat_context::{ChatContext, MemoryAsk, permissions};
 pub use chats::ChatToRun;
 pub use clock::{Clock, GAP, Limits, QUIET, QUIET_UNSEEN, SystemClock};

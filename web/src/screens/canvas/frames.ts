@@ -3,6 +3,7 @@ import type { ProjectLook } from '../../wire/ProjectLook.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
 import type { Shown } from './screens.tsx'
 import { screenKey, type targetsOf } from './called.ts'
+import { entries, inDark, token } from './look-values.ts'
 import { inMode } from './mode.ts'
 
 // What is done with the page inside of a frame: writing a screen into it, finding the part below a spot, and
@@ -14,12 +15,11 @@ export const FRAME = '/frame'
 /** The mode and the look as CSS. Everything in the look was checked by the server when it was saved. */
 export function cssOf(look: ProjectLook | null | undefined, isDark: boolean): string {
   const lines = [`color-scheme:${isDark ? 'dark' : 'light'}`]
-  if (look) lines.push(
-    ...look.colors.map(({ name, light, dark }) => `--${name}:${isDark ? dark : light}`),
-    ...look.fonts.map(({ name, value }) => `--font-${name}:${value}`),
-    ...look.sizes.map(({ name, value }) => `--size-${name}:${value}`),
-    ...look.corners.map(({ name, value }) => `--corner-${name}:${value}`),
-  )
+  if (look) for (const one of entries(look)) {
+    if (one.kind === 'parts') continue
+    const value = inDark(one, isDark)
+    lines.push(`--${token(one)}:${one.kind === 'logos' ? `url("${value}")` : value}`)
+  }
   return `:root{${lines.join(';')}}`
 }
 

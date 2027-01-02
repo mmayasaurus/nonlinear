@@ -233,7 +233,7 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::SavedViews
             | WindowOp::Favorites
             | WindowOp::Snoozed => what_the_owner_is_told,
-            WindowOp::CanvasSince { .. }
+            WindowOp::ReadStyles { .. } | WindowOp::CanvasSince { .. }
             | WindowOp::WhoWaits { .. }
             | WindowOp::CanvasAsks
             | WindowOp::AnswerCanvasAsk { .. }
@@ -3120,6 +3120,21 @@ async fn a_drawing_in_two_places() {
         NotesOf,
     };
     let (s, window, _) = with_a_window(CopyKind::Test);
+    let read: nonlinear_wire::StylesRead = ask(
+        &s,
+        &window,
+        Op::Window(WindowOp::ReadStyles {
+            look: None,
+            css: ":root { --accent: #abc; }".into(),
+            html: Some("<button>Save</button><script>no()</script>".into()),
+        }),
+    )
+    .await;
+    assert_eq!(
+        read.values,
+        [("--accent".to_owned(), "#abc".to_owned(), false)]
+    );
+    assert_eq!(read.left_out, ["<script>"]);
     let of = CanvasOf::Issue(create(&s, plain("Sketch")).await);
     let a = s.agent("agent-a").await;
     let canvas: i64 = ask(
