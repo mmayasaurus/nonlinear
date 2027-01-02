@@ -223,6 +223,8 @@ test('with reviews before pull requests, each exception has its own number of th
   await expect(sent(page).last()).toHaveText(reviews({ ...list, numbers: [chore] }, both))
   await pick(page, 'Reviews before pull requests: Docs', 'Default · 1 review, from the team')
   await expect(sent(page).last()).toHaveText(reviews(both, { ...list, numbers: [chore] }))
+  // The made-up server answers a moment later, and until then the page still has both numbers.
+  await expect(picker(page, 'Reviews before pull requests: Docs')).toContainText('Default · 1 review, from the team')
   // A line that is only about its number goes with it.
   await button(page, 'Remove: Chores').click()
   await expect(sent(page).last()).toHaveText(reviews({ ...list, numbers: [chore] }, list))
@@ -234,7 +236,8 @@ test('with reviews before pull requests, each exception has its own number of th
   await page.getByRole('dialog', { name: ELSE }).getByRole('button', { name: 'Add exception' }).click()
   await expect(sent(page).last()).toHaveText(reviews(list, { ...list, numbers: [{ project: 3, type: null, count: 2 }] }))
   await expect(picker(page, 'Who checks: Look and feel')).toContainText('Default · Different model if available, from the team')
-  await expectNoBarriers(page)
+  // Without the list of what was sent: it is longer than its box by now, and only these tests have it.
+  await expectNoBarriers(page, '.screen')
   await expectNothingCutOff(page, 'with reviews')
 })
 
