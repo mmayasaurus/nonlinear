@@ -48,8 +48,9 @@ use crate::{Desk, WorkChoice, WorkPane};
 /// So much of what a program prints is kept.
 const BYTES: usize = 200 * 1024;
 const LINES: usize = 5000;
-/// The rest of a longer line is left out.
+/// The rest of a longer line is left out, and the line says so, also in what goes to an issue.
 const LINE: usize = 4000;
+const LINE_CUT: &str = " … [the rest of this line wasn’t kept]";
 /// So many lines go to an issue.
 const LAST: usize = 200;
 /// What has no end of its own is taken for text again after so many characters, or a program could
@@ -68,6 +69,9 @@ const GRACE_AT_THE_END: Duration = Duration::from_secs(2);
 /// And how long it is ended by force after that, as long as somebody new appears.
 const FORCE: Duration = Duration::from_secs(4);
 const FORCE_AT_THE_END: Duration = Duration::from_millis(1500);
+/// So often is asked who is there before nobody counts on an answer, and so long at the very end.
+const ASKS: u32 = 3;
+const LAST_LOOK: Duration = Duration::from_millis(500);
 /// How long the owner's shell may take to set itself up.
 const SETTINGS: Duration = Duration::from_secs(30);
 
@@ -96,16 +100,20 @@ exec 3<&0 4>&1 5>&2 </dev/null >/dev/null 2>&1
 exec "$@"
 "#;
 /// The second is the owner's own shell, or a plain one. All that it runs is the third.
-const LINE_OF: &str = r#"exec /bin/sh -c "$1" sh "$2""#;
+const LINE_OF: &str = r#"exec /bin/sh -c "$1" sh "$2" "$3""#;
 /// The third begins after the owner's settings. So what could cost money goes out here once more,
-/// and so does `CDPATH`, by which `cd web` can lead elsewhere. It says that it is ready, and waits for
-/// the word. If we are gone by then, it ends. A watcher holds the same pipe from there on: when it
-/// closes, the watcher ends the group. It is nobody's child, so that no program waits for it, and it
-/// has none of the program's output open.
+/// and so does `CDPATH`, by which `cd web` can lead elsewhere. The settings can also have gone to
+/// another folder, so it goes back to the one that the question named. It says that it is ready, and
+/// waits for the word. If we are gone by then, it ends, and also if it isn't in that folder: we have
+/// looked meanwhile whether the one of that name is still the same. A watcher holds the same pipe
+/// from there on: when it closes, the watcher ends the group. It is nobody's child, so that no
+/// program waits for it, and it has none of the program's output open.
 const READY: &str = r#"
 unset CDPATH
+command cd -P -- "$2" || exit 125
 echo ready >&5
 read -r go <&3 || exit 125
+[ . -ef "$2" ] || exit 125
 ( ( trap : TERM HUP INT; exec 4>&- 5>&-; read -r gone <&3; kill -TERM 0; sleep 3; kill -KILL 0 ) & )
 exec /bin/sh -c "$1" >&4 2>&1 3<&- 4>&- 5>&-
 "#;
@@ -159,6 +167,8 @@ struct Now {
     ended: Option<Ms>,
     folder_gone: bool,
     left: Vec<String>,
+    /// Nobody could tell in the end who was still there.
+    left_unknown: bool,
     screen: Screen,
     /// What the owner was last shown before sending it, by its name.
     shown: Option<CodeRunLast>,
@@ -188,6 +198,7 @@ impl Run {
             port_taken: now.screen.port_taken,
             folder_gone: now.folder_gone,
             left: now.left.clone(),
+            left_unknown: now.left_unknown,
         }
     }
 }
@@ -244,8 +255,17 @@ impl Runs {
 
     /// Waits until nothing runs, but not for ever: what is left then hears the pipe close.
     pub(crate) fn wait_for_the_end(&self) {
-        let until = Instant::now() + GRACE_AT_THE_END + FORCE_AT_THE_END + LAST_WORDS;
-        while !self.names().is_empty() && Instant::now() < until {
+        self.left_after(GRACE_AT_THE_END + FORCE_AT_THE_END + LAST_LOOK + LAST_WORDS);
+    }
+
+    /// Waits until nothing runs, so long at most. Gives back what still does.
+    pub(crate) fn left_after(&self, most: Duration) -> Vec<String> {
+        let until = Instant::now() + most;
+        loop {
+            let left = self.names();
+            if left.is_empty() || Instant::now() >= until {
+                return left;
+            }
             thread::sleep(PAUSE);
         }
     }
@@ -277,6 +297,12 @@ fn place(app: &App, id: &str, n: &str) -> Result<(Fenced, String), Refusal> {
     }
 }
 
+/// Whether it is still this folder of this repository that the issue has.
+fn is_still(app: &App, (id, n): (&str, &str), root: &Fenced, repository: &str) -> bool {
+    let now = place(app, id, n);
+    now.is_ok_and(|(now, of)| now.path() == root.path() && of == repository) && root.check().is_ok()
+}
+
 pub(crate) fn look(app: &App, id: &str, n: &str) -> Result<CodeRuns, Refusal> {
     let mut answer = CodeRuns {
         offered: desk(app).is_some(),
@@ -288,8 +314,11 @@ pub(crate) fn look(app: &App, id: &str, n: &str) -> Result<CodeRuns, Refusal> {
     if !answer.offered {
         return Ok(answer);
     }
-    for run in runs(app)?.all().iter() {
-        if run.folder != n {
+    // Without the lock, because the database is asked too.
+    let all = runs(app)?.all().clone();
+    for run in &all {
+        // Another issue can have the same folder. What it ran is its own.
+        if run.folder != n || !app.store.is_one_issue(&run.issue, id)? {
             if run.runs() {
                 answer.elsewhere.push(run.view());
             }
@@ -365,6 +394,12 @@ pub(crate) fn send(
     say: &str,
 ) -> Result<i64, Refusal> {
     let run = runs(app)?.named(run)?;
+    if !app.store.is_one_issue(&run.issue, id)? {
+        return Err(Refusal::invalid(format!(
+            "This output is from {}. Open that issue to send it.",
+            run.issue
+        )));
+    }
     let seen = run.now().shown.clone().filter(|seen| seen.shown == shown);
     let CodeRunLast { words, file, .. } = seen.ok_or_else(|| {
         Refusal::invalid(
@@ -469,7 +504,7 @@ pub(crate) fn pane(
             Some(_) => {}
         }
         // The question can have been open for hours.
-        let same = root.check().is_ok()
+        let same = is_still(app, (id, n), &root, &repository)
             && leads::follow(&root, asked) == trail
             && commands::kept(app, &repository, kind)? == old;
         if app.store.work_stopped() {
@@ -495,8 +530,9 @@ pub(crate) fn pane(
         if old.as_ref() != Some(&next) {
             commands::keep(app, &repository, kind, next)?;
         }
-        runs.written().remove(&(repository, kind));
-        return start(app, runs, &root, (id, n, kind), (asked, &trail), ends);
+        runs.written().remove(&(repository.clone(), kind));
+        let place = (&root, &*repository);
+        return start(app, runs, place, (id, n, kind), (asked, &trail), ends);
     }
 }
 
@@ -579,7 +615,7 @@ fn write_it(
 fn start(
     app: &App,
     runs: &Arc<Runs>,
-    root: &Fenced,
+    (root, repository): (&Fenced, &str),
     (issue, folder, kind): (&str, &str, CodeRunKind),
     (line, trail): (&str, &Trail),
     ends: u64,
@@ -604,6 +640,7 @@ fn start(
     let third = ready();
     command.arg(shell).args([how, LINE_OF, "sh", &third, line]);
     command
+        .arg(root.path())
         .current_dir(root.path())
         .env("TERM", "dumb")
         .env_remove("CDPATH");
@@ -646,6 +683,7 @@ fn start(
             ended: None,
             folder_gone: false,
             left: Vec::new(),
+            left_unknown: false,
             screen: Screen::default(),
             shown: None,
         }),
@@ -668,30 +706,36 @@ fn start(
         .map_err(refused)?;
     all.push(Arc::clone(&run));
     drop(all);
-    app.live.name(Part::Running);
+    begins_or_ends(&app.live);
     // The owner's settings run now, which can take seconds. Only then does the command read its
     // files. So they are compared once more here, right before its word.
     let begins = said.recv().unwrap_or(Begins::Never);
     let same = match begins {
         Begins::Ready => {
-            root.check().is_ok() && leads::follow(root, line) == *trail && same_folder(&info, root)
+            is_still(app, (issue, folder), root, repository)
+                && leads::follow(root, line) == *trail
+                && same_folder(&info, root)
         }
         Begins::Stopped | Begins::Never => false,
     };
     let mut all = runs.all();
     let mut may = match begins {
-        // Somebody has stopped it meanwhile, and sees that.
-        Begins::Stopped => return Ok(()),
+        // Somebody has stopped it meanwhile, and sees that. It waits for no word.
+        Begins::Stopped => Ok(()),
+        // The third shell didn't get into its folder.
+        Begins::Never if root.check().is_err() => Err(Refusal::invalid(CHANGED)),
         Begins::Never => Err(Refusal::invalid(SLOW)),
         Begins::Ready if same => may(),
         Begins::Ready => Err(Refusal::invalid(CHANGED)),
     };
-    if may.is_ok() && answer.send(()).is_err() {
+    if matches!(begins, Begins::Ready) && may.is_ok() && answer.send(()).is_err() {
         may = Err(Refusal::invalid(CHANGED));
     }
     if may.is_ok() {
-        // The last one in this folder makes room. Its output can be sent until then.
-        all.retain(|one| one.id == run.id || one.folder != folder || one.kind != kind);
+        // The last one of this issue in this folder makes room. Its output can be sent until then.
+        all.retain(|one| {
+            one.id == run.id || one.folder != folder || one.kind != kind || one.issue != issue
+        });
     } else {
         // Its thread ends it. It never was the command.
         run.stop.store(true, Ordering::Release);
@@ -700,6 +744,13 @@ fn start(
     drop(all);
     app.live.name(Part::Running);
     may
+}
+
+/// The Worktrees page hears this by the crew: a folder in which something runs can't go. What
+/// runs changes with each step of an agent, and that page asks Git about every folder.
+fn begins_or_ends(live: &Live) {
+    live.name(Part::Running);
+    live.name(Part::Crew);
 }
 
 fn same_folder(then: &fs::Metadata, root: &Fenced) -> bool {
@@ -802,7 +853,8 @@ impl AtWork {
         let mut now = self.run.now();
         now.screen.finish();
         now.folder_gone = folder_gone;
-        now.left = left;
+        now.left_unknown = left.is_none();
+        now.left = left.unwrap_or_default();
         now.code = code.filter(|_| by_itself);
         now.state = match (by_itself, code) {
             (true, Some(0)) => CodeRunState::Passed,
@@ -813,7 +865,7 @@ impl AtWork {
         let long = Ms::try_from(self.began.elapsed().as_millis()).unwrap_or_default();
         now.ended = Some(self.run.since + long);
         drop(now);
-        self.live.name(Part::Running);
+        begins_or_ends(&self.live);
     }
 
     /// Waits until the owner's shell is through with its settings.
@@ -852,8 +904,8 @@ impl AtWork {
         family
     }
 
-    /// Ends the group and everybody who left it, and says what is left.
-    fn end(&mut self) -> (Option<i32>, Vec<String>) {
+    /// Ends the group and everybody who left it, and says what is left, if anybody can tell.
+    fn end(&mut self) -> (Option<i32>, Option<Vec<String>>) {
         let group = Pid::from_child(&self.program.program);
         let is_over = Arc::clone(&self.is_over);
         let (family, left) = end_all(
@@ -878,7 +930,7 @@ impl AtWork {
         );
         self.family = family;
         let code = self.program.code();
-        if left.is_empty() {
+        if left.as_ref().is_some_and(Vec::is_empty) {
             take_note(&self.data, self.run.id);
         }
         (code, left)
@@ -887,19 +939,20 @@ impl AtWork {
 
 /// Ends these and whoever they start meanwhile, first kindly and then by force, and looks again
 /// until nobody new appears. It ends after the two times of `most`. Gives back who was there last,
-/// and what is left by its name and number.
+/// and what is left by its name and number. That is nothing if the system doesn't say who is there:
+/// somebody can be, so the note has to stay.
 fn end_all(
     mut family: Vec<Process>,
     group: impl Fn(Signal),
     find: impl Fn(&[ChildProcess], &[Process]) -> Vec<ChildProcess>,
     has_ended: impl Fn() -> bool,
     most: impl Fn() -> (Duration, Duration),
-) -> (Vec<Process>, Vec<String>) {
+) -> (Vec<Process>, Option<Vec<String>>) {
     let since = Instant::now();
     let mut told: Vec<Process> = Vec::new();
     group(Signal::TERM);
-    let mut left = Vec::new();
     let mut quiet = 0;
+    let mut unanswered = 0;
     loop {
         let (kindly, force) = most();
         let by_force = since.elapsed() >= kindly;
@@ -912,7 +965,8 @@ fn end_all(
         }
         let Some(tree) = within(rest, Process::tree).flatten() else {
             // Nobody says who is there. Then the group is all that can be ended.
-            if has_ended() || by_force {
+            unanswered += 1;
+            if unanswered >= ASKS && (has_ended() || by_force) {
                 break;
             }
             thread::sleep(PAUSE * 3);
@@ -920,10 +974,7 @@ fn end_all(
         };
         let found = find(&tree, &family);
         family = of(&found);
-        left = found
-            .iter()
-            .map(|one| format!("{} ({})", one.name, one.process.pid))
-            .collect();
+        unanswered = 0;
         for one in &family {
             if by_force {
                 tell(one, Signal::KILL);
@@ -945,7 +996,20 @@ fn end_all(
     }
     // Also the watcher, and whoever is in the group without having been seen.
     group(Signal::KILL);
-    (family, left)
+    if quiet == 2 {
+        return (family, Some(Vec::new()));
+    }
+    // The last of them got their signal after the last look.
+    thread::sleep(PAUSE);
+    let Some(tree) = within(LAST_LOOK, Process::tree).flatten() else {
+        return (family, None);
+    };
+    let found = find(&tree, &family);
+    let left = found
+        .iter()
+        .map(|one| format!("{} ({})", one.name, one.process.pid))
+        .collect();
+    (of(&found), Some(left))
 }
 
 fn of(all: &[ChildProcess]) -> Vec<Process> {
@@ -1065,10 +1129,12 @@ pub(crate) fn end_leftovers(data: &Path, log: &Log) {
                 || true,
                 || (GRACE, FORCE),
             );
-            if left.is_empty() {
-                let _ = unlinkat(&dir, run.to_string(), AtFlags::empty());
-            } else {
-                log.line(format!("{STILL} Still there: {}.", left.join(", ")));
+            match left {
+                Some(left) if left.is_empty() => {
+                    let _ = unlinkat(&dir, run.to_string(), AtFlags::empty());
+                }
+                Some(left) => log.line(format!("{STILL} Still there: {}.", left.join(", "))),
+                None => log.line(STILL),
             }
         }
     });
@@ -1087,6 +1153,7 @@ struct Screen {
     bytes: usize,
     cut: bool,
     line: String,
+    line_cut: bool,
     /// The next character begins this line anew, as a bar that fills up does it.
     anew: bool,
     asks: Asks,
@@ -1171,9 +1238,12 @@ impl Screen {
             c => {
                 if std::mem::take(&mut self.anew) {
                     self.line.clear();
+                    self.line_cut = false;
                 }
                 if self.line.len() < LINE {
                     self.line.push(c);
+                } else {
+                    self.line_cut = true;
                 }
             }
         }
@@ -1181,12 +1251,15 @@ impl Screen {
 
     fn ends_line(&mut self) {
         self.anew = false;
-        let line = std::mem::take(&mut self.line);
+        let mut line = std::mem::take(&mut self.line);
         let low = line.to_ascii_lowercase();
         self.port_taken |= ["eaddrinuse", "address already in use"]
             .iter()
             .any(|said| low.contains(said))
             || (low.contains("port ") && low.contains("already in use"));
+        if std::mem::take(&mut self.line_cut) {
+            line.push_str(LINE_CUT);
+        }
         self.bytes += line.len() + 1;
         self.lines.push_back(line);
         while self.lines.len() > LINES || self.bytes > BYTES {
@@ -1205,8 +1278,9 @@ impl Screen {
 
     /// The last lines, so many at most.
     fn text(&self, most: usize) -> String {
-        let open = (!self.line.is_empty()).then_some(&self.line);
-        let all = self.lines.iter().chain(open);
+        let end = if self.line_cut { LINE_CUT } else { "" };
+        let open = (!self.line.is_empty()).then(|| format!("{}{end}", self.line));
+        let all = self.lines.iter().chain(&open);
         let many = self.lines.len() + usize::from(open.is_some());
         let lines = all.skip(many.saturating_sub(most)).map(String::as_str);
         lines.collect::<Vec<_>>().join("\n")
@@ -1239,7 +1313,10 @@ mod tests {
     #[test]
     fn a_program_ends_when_nonlinear_is_gone() {
         let line = "trap '' TERM; (trap '' TERM; sleep 60) & echo $!; sleep 60";
-        let mut program = started(&["/bin/sh", "-c", LINE_OF, "sh", &ready(), line], |_| ());
+        let mut program = started(
+            &["/bin/sh", "-c", LINE_OF, "sh", &ready(), line, "/"],
+            |_| (),
+        );
         is_ready(&mut program);
         let mut pipe = program.program.stdin.take().unwrap();
         pipe.write_all(b"go\n").unwrap();
@@ -1287,6 +1364,7 @@ mod tests {
             "sh",
             &ready(),
             "/usr/bin/env; exit 7",
+            "/",
         ];
         let mut program = started(&words, |_| ());
         is_ready(&mut program);
@@ -1308,6 +1386,44 @@ mod tests {
             assert!(!has(gone), "{gone}");
         }
         assert!(said.contains(&format!("ANTHROPIC_CONFIG_DIR={NO_PROFILES}\n")));
+    }
+
+    /// The question names a folder, and the settings of a shell can go to another one.
+    #[test]
+    fn a_command_runs_in_its_folder_wherever_the_settings_went() {
+        let own = tempfile::tempdir().unwrap();
+        let own = own.path().canonicalize().unwrap();
+        let (folder, aside) = (own.join("work"), own.join("aside"));
+        fs::create_dir(&folder).unwrap();
+        let settings = format!("cd /; {LINE_OF}");
+        let place = folder.to_str().unwrap();
+        for is_swapped in [false, true] {
+            let third = ready();
+            let line = "pwd -P; touch made";
+            let words = ["/bin/sh", "-c", &settings, "sh", &third, line, place];
+            let mut program = started(&words, |command| {
+                command.current_dir(&folder);
+            });
+            is_ready(&mut program);
+            if is_swapped {
+                fs::rename(&folder, &aside).unwrap();
+                fs::create_dir(&folder).unwrap();
+            }
+            let mut pipe = program.program.stdin.take().unwrap();
+            pipe.write_all(b"go\n").unwrap();
+            let code = program.program.wait().unwrap().code();
+            let mut said = String::new();
+            let mut out = program.program.stdout.take().unwrap();
+            out.read_to_string(&mut said).unwrap();
+            drop(std::mem::ManuallyDrop::into_inner(program));
+            if is_swapped {
+                assert_eq!((code, &*said), (Some(125), ""));
+                assert!(!folder.join("made").exists() && !aside.join("made").exists());
+            } else {
+                assert_eq!((code, said.trim_end()), (Some(0), place));
+                fs::remove_file(folder.join("made")).unwrap();
+            }
+        }
     }
 
     /// Whatever comes, in whatever pieces, is lines without a character that does something.
@@ -1335,5 +1451,10 @@ mod tests {
             screen.take("y\n".repeat(LINES).as_bytes());
         }
         assert!(screen.cut && screen.text(LINES).len() <= BYTES);
+        // A line that was cut says so, also before it ends. One that begins anew is whole again.
+        screen.take(&[b'z'; LINE + 1]);
+        assert!(screen.text(1).ends_with(LINE_CUT));
+        screen.take(b"\rshort");
+        assert_eq!(screen.text(1), "short");
     }
 }

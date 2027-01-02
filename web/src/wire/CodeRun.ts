@@ -22,4 +22,8 @@ folder_gone: boolean,
 /**
  * What it had started, and what couldn’t be ended: the name and the number of each.
  */
-left: Array<string>, };
+left: Array<string>, 
+/**
+ * The Mac didn’t say what was still there in the end, so something can be.
+ */
+left_unknown: boolean, };

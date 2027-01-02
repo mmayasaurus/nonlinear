@@ -143,6 +143,35 @@ fn has_rule(text: &str, name: &str) -> bool {
     })
 }
 
+/// Whether `cargo run` surely finds the one program that it is to start: the package names it, or
+/// there is only `src/main.rs`. `bins`: whether there is a folder for more of them. A text that
+/// isn't taken apart here line by line says nothing for sure.
+fn cargo_runs(text: &str, main: bool, bins: bool) -> bool {
+    if text.contains("\"\"\"") || text.contains("'''") {
+        return false;
+    }
+    let (mut table, mut is_package, mut names_one) = ("", false, false);
+    // Another program, or other packages than this one.
+    let mut has_more = bins;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            let head = line.split_once('#').map_or(line, |(head, _)| head);
+            table = head.trim_matches(['[', ']', ' ', '\t']);
+            is_package |= table == "package";
+            has_more |= table == "bin";
+        } else if let Some((key, _)) = line.split_once('=') {
+            match (table, key.trim().trim_matches('"')) {
+                ("package", "default-run") => names_one = true,
+                ("", "bin") | ("package", "autobins") | ("workspace", "default-members") => {
+                    has_more = true;
+                }
+                _ => {}
+            }
+        }
+    }
+    is_package && (names_one || (main && !has_more))
+}
+
 /// What the project's own files offer, the likeliest first. Nothing of it is ever run without the
 /// pane. The words of these commands are ours: a file only decides which of them are offered.
 pub(crate) fn found(root: &Fenced, kind: CodeRunKind) -> Vec<CodeRunFound> {
@@ -218,7 +247,11 @@ fn found_in(root: &Fenced, dir: &str, kind: CodeRunKind, found: &mut Vec<CodeRun
         if is_test {
             let all = if many { " --workspace" } else { "" };
             add(format!("cargo test{all}"), "Cargo.toml");
-        } else if there("src/main.rs") || text.contains("default-run") {
+        } else if cargo_runs(
+            &text,
+            there("src/main.rs"),
+            root.directory(&below(dir, "src/bin")).is_ok(),
+        ) {
             add("cargo run".into(), "Cargo.toml");
         }
     }
@@ -357,5 +390,50 @@ mod tests {
         assert!(!shown("npm run test").contains("Contains"));
         assert!(has_rule("build:\n\ttest: no\ntest: build\n", "test"));
         assert!(!has_rule("test := 1\ntests: a\n", "test"));
+    }
+
+    #[test]
+    fn cargo_run_is_only_offered_where_it_surely_runs() {
+        let package = "[package] # ours\nname = \"a\"\n";
+        let named = format!("{package}default-run = \"a\"\n[dependencies]\n");
+        assert!(cargo_runs(package, true, false) && cargo_runs(&named, false, true));
+        for (text, main, bins) in [
+            (package.to_owned(), false, false),
+            (package.to_owned(), true, true),
+            (format!("{package}[[bin]]\nname = \"b\"\n"), true, false),
+            (
+                format!("bin = [{{ name = \"b\" }}]\n{package}"),
+                true,
+                false,
+            ),
+            (format!("{package}# default-run = \"a\"\n"), false, false),
+            (
+                format!("{package}description = \"default-run = 1\"\n"),
+                false,
+                false,
+            ),
+            (
+                format!("{package}[package.metadata.a]\ndefault-run = \"a\"\n"),
+                false,
+                false,
+            ),
+            (
+                format!("{package}about = \"\"\"\ndefault-run = 1\n\"\"\"\n"),
+                false,
+                false,
+            ),
+            (
+                "[workspace]\nmembers = [\"a\"]\n# default-run\n".into(),
+                true,
+                false,
+            ),
+            (
+                "[workspace.metadata]\ndefault-run = \"a\"\n".into(),
+                false,
+                false,
+            ),
+        ] {
+            assert!(!cargo_runs(&text, main, bins), "{text}");
+        }
     }
 }

@@ -17,6 +17,6 @@ offered: boolean,
  */
 why_not: string | null, run: CodeRunSlot, test: CodeRunSlot, 
 /**
- * What runs for other folders, also of other issues.
+ * What runs in other folders, and for other issues, also in this folder.
  */
 elsewhere: Array<CodeRun>, };

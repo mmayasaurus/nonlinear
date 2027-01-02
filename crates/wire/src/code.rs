@@ -235,7 +235,7 @@ pub struct CodeRuns {
     pub why_not: Option<String>,
     pub run: CodeRunSlot,
     pub test: CodeRunSlot,
-    /// What runs for other folders, also of other issues.
+    /// What runs in other folders, and for other issues, also in this folder.
     pub elsewhere: Vec<CodeRun>,
 }
 
@@ -278,6 +278,8 @@ pub struct CodeRun {
     pub folder_gone: bool,
     /// What it had started, and what couldn’t be ended: the name and the number of each.
     pub left: Vec<String>,
+    /// The Mac didn’t say what was still there in the end, so something can be.
+    pub left_unknown: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -290,8 +292,8 @@ pub enum CodeRunState {
     Stopped,
 }
 
-/// Words of a program, and never Nonlinear's own. They have no control characters but line ends
-/// and tabs.
+/// Words of a program, and never Nonlinear's own, but for the end of a line that was too long to
+/// keep. They have no control characters but line ends and tabs.
 #[derive(Debug, Serialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct CodeRunText {

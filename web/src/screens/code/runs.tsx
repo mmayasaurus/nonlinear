@@ -5,11 +5,13 @@ import { useClock, When } from '../../parts/ago.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Empty } from '../../parts/empty.tsx'
+import { letGoOfNo, OUTPUT_COMMENT, textOf } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
+import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Segments } from '../../parts/segments.tsx'
 import { formatDuration } from '../../parts/side-tabs/running.ts'
 import { toast } from '../../parts/toast.tsx'
-import { useAnswer, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
+import { useAnswer, useDrafts, useNotNow, useSend, useStore } from '../../store/hooks.tsx'
 import type { CodeRun } from '../../wire/CodeRun.ts'
 import type { CodeRunKind } from '../../wire/CodeRunKind.ts'
 import type { CodeRunLast } from '../../wire/CodeRunLast.ts'
@@ -35,6 +37,8 @@ export function stateOf(run: CodeRun): string {
   return run.code === null ? 'Failed' : `Failed with code ${String(run.code)}`
 }
 
+const spokenOf = (kind: CodeRunKind, last: CodeRun | null) => (last ? `${names[kind]}, ${stateOf(last)}` : names[kind])
+
 function Mark({ run, silent = false }: { run: CodeRun; silent?: boolean }) {
   const mark = run.state === 'running' ? <StatusMark kind="progress" size={14} silent />
     : run.state === 'passed' ? <StatusMark kind="done" size={14} silent />
@@ -58,10 +62,13 @@ export interface RunPanelProps {
   onStop: (run: CodeRun) => void
   onSend: (run: CodeRun) => void
   onClose: () => void
+  /** What has the focus after the panel closes: the button that opens it again. */
+  returnTo?: ReturnTo
 }
 
 /** What the panel shows, whoever gives it. */
-export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsking, onAsk, onStop, onSend, onClose }: RunPanelProps) {
+export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsking, onAsk, onStop, onSend, onClose, returnTo }: RunPanelProps) {
+  const box = useGoesAway<HTMLElement>(returnTo)
   const slot = runs[kind]
   const run = slot.last
   const isRunning = run?.state === 'running'
@@ -75,11 +82,11 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
   }, [text?.words])
   const start = kind === 'test' ? 'Run tests' : 'Run app'
   return (
-    <section className="run-panel" aria-label="Run and test">
+    <section ref={box} className="run-panel" aria-label="Run and test">
       <div className="run-head">
         <Segments label="App or tests" value={kind} onChange={onKind} choices={(['run', 'test'] as const).map((id) => {
           const last = runs[id].last
-          return { id, name: names[id], icon: last ? <Mark run={last} silent /> : id === 'run' ? 'play' as const : 'proof' as const }
+          return { id, name: names[id], spoken: spokenOf(id, last), icon: last ? <Mark run={last} silent /> : id === 'run' ? 'play' as const : 'proof' as const }
         })} />
         <div className="code-folder"><FolderPath>{folder}</FolderPath></div>
         <span className="run-acts">
@@ -92,7 +99,7 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
       </div>
       {problem !== undefined && <p className="code-message" role="alert">{problem}</p>}
       {runs.elsewhere.length > 0 && (
-        <ul className="run-others" aria-label="Running in other work folders">
+        <ul className="run-others" aria-label="Other running commands">
           {runs.elsewhere.map((other) => (
             <li key={other.id}>
               <Mark run={other} />
@@ -114,8 +121,9 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
         </p>
         {run.folder_gone && <p className="code-message">Nonlinear stopped the command because it could no longer access the original work folder.</p>}
         {run.left.length > 0 && <p className="code-message" role="alert">Nonlinear couldn’t stop everything this command started. Still running: <AsNamed>{run.left.join(', ')}</AsNamed>. Stop {run.left.length === 1 ? 'it' : 'them'} in Activity Monitor.</p>}
+        {run.left_unknown && <p className="code-message" role="alert">Nonlinear couldn’t check whether everything this command started has stopped. If something is still running, stop it in Activity Monitor.</p>}
         {run.port_taken && <p className="code-message">{runs.elsewhere.length > 0
-          ? 'The port is already in use. A command in another work folder may be using it. Stop that command or choose a different port here.'
+          ? 'The port is already in use. Another running command may be using it. Stop that command or choose a different port here.'
           : 'Another program is using this port. Stop that program or choose a different port in this command.'}</p>}
         {text?.cut && <p className="code-message">Only the newest output is kept.</p>}
         <pre className="run-output" ref={output} role="region" aria-label="Output from the command" tabIndex={0}
@@ -186,8 +194,11 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
   const asking = useSend()
   const stopping = useSend()
   const sending = useSend()
-  const [say, write] = useKept('code-runs-say', ASK)
+  const writing = useDrafts(id)
+  const say = textOf(writing, OUTPUT_COMMENT, ASK)
+  // Each opening is another one. An answer to one that was closed, or came before this one, is late.
   const [send, setSend] = useState<{ run: string; shown?: CodeRunLast; problem?: string }>()
+  const buttons = useRef<Partial<Record<CodeRunKind, HTMLButtonElement | null>>>({})
   const run = open && runs?.[open].last
   const what = run ? { window: { code_run_text: { run: run.id } } } as const : undefined
   const { answer: text, problem: unread } = useAnswer(what, { parts: ['running'] })
@@ -214,8 +225,8 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
     buttons: (['run', 'test'] as const).map((kind) => {
       const last = runs[kind].last
       return (
-        <Button key={kind} size="snug" icon={last ? <Mark run={last} silent /> : kind === 'run' ? 'play' : 'proof'} aria-expanded={open === kind}
-          label={last ? `${names[kind]}, ${stateOf(last)}` : names[kind]} onPress={() => { show(open === kind ? undefined : kind) }}>
+        <Button key={kind} ref={(button) => { buttons.current[kind] = button }} size="snug" icon={last ? <Mark run={last} silent /> : kind === 'run' ? 'play' : 'proof'} aria-expanded={open === kind}
+          label={spokenOf(kind, last)} onPress={() => { show(open === kind ? undefined : kind) }}>
           {names[kind]}{last && <span className="run-word">{stateOf(last)}</span>}
         </Button>
       )
@@ -227,21 +238,24 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
         onAsk={(write) => { asking.send({ window: { code_run_pane: { id, folder, kind: open, write } } }) }}
         onStop={(one) => { stopping.send({ window: { code_run_stop: { run: one.id } } }) }}
         onSend={(one) => {
-          setSend({ run: one.id })
+          const asked = { run: one.id }
+          const answered = (more: { shown: CodeRunLast } | { problem: string }) => { setSend((now) => now === asked ? { ...asked, ...more } : now) }
+          letGoOfNo(sending)
+          setSend(asked)
           store.call({ window: { code_run_last: { run: one.id } } }).then(
-            (shown) => { setSend({ run: one.id, shown }) },
-            (why: unknown) => { setSend({ run: one.id, problem: why instanceof Error ? why.message : String(why) }) },
+            (shown) => { answered({ shown }) },
+            (why: unknown) => { answered({ problem: why instanceof Error ? why.message : String(why) }) },
           )
         }}
-        onClose={() => { show(undefined) }} />
-      {send && <SendOutput issue={id} claimed={issue?.claim?.crew} {...{ say, off }} shown={send.shown} onSay={write}
+        onClose={() => { show(undefined) }} returnTo={() => buttons.current[open]} />
+      {send && <SendOutput issue={id} claimed={issue?.claim?.crew} {...{ say, off }} shown={send.shown} onSay={(text) => { writing.write(OUTPUT_COMMENT, text) }}
         isSending={sending.isSaving} problem={send.problem ?? sending.refused}
         onClose={() => { setSend(undefined) }}
         onSend={() => {
           if (!send.shown) return
           sending.send({ window: { code_run_send: { id, run: send.run, shown: send.shown.shown, say } } }, () => {
-            setSend(undefined)
-            write(ASK)
+            setSend((now) => now === send ? undefined : now)
+            writing.putAway(OUTPUT_COMMENT, say)
             toast({ text: `Output sent to ${id}` })
           })
         }} />}

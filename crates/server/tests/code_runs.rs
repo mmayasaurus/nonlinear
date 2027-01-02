@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use common::{Agent, Server, talking};
 use nonlinear_server::{StandIn, Window, WorkAnswer, WorkChoice};
-use nonlinear_wire::{CopyKind, Process};
+use nonlinear_wire::{CopyKind, Process, TrashKind};
 use rustix::process::{Pid, test_kill_process};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -634,18 +634,75 @@ async fn a_yes_counts_only_for_what_was_there_when_it_was_asked() {
         assert_eq!(code.runs().await["test"]["last"], Value::Null, "{what}");
     }
     assert!(!code.tree.join("made").exists());
+
+    // The issue has the folder no longer.
+    let code = Code::new().await;
+    let free = json!({"unclaim": {"id": code.id}});
+    code.s.call(&code.agent, free).await.ok();
+    let (store, id) = (Arc::clone(&code.s.store), code.id.clone());
+    *code.person.meanwhile.lock().unwrap() = Some(Box::new(move || {
+        let ctx = nonlinear_core::testing::owner_ctx();
+        store.trash(&ctx, TrashKind::Issue, &id).unwrap();
+    }));
+    code.person.will(&[(Written, "touch made"), (RunTests, "")]);
+    let why = code.test().await.refused(400);
+    assert!(why.contains("after you confirmed it"), "{why}");
+    assert_eq!(code.person.saw().len(), 2);
+    assert!(!code.tree.join("made").exists());
 }
 
 #[tokio::test]
 async fn stop_everything_ends_what_runs_and_names_it_before() {
     let code = Code::new().await;
-    code.person.will(&[(Written, "sleep 100"), (RunTests, "")]);
+    // It takes a moment to end.
+    let script = "trap 'sleep 1; exit' TERM\ntouch made\nwhile true; do sleep 0.1; done\n";
+    fs::write(code.tree.join("long.sh"), script).unwrap();
+    code.person.will(&[(Written, "sh long.sh"), (RunTests, "")]);
     code.test().await.ok();
+    while !code.tree.join("made").exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let ask = json!({"window": "work_stop"});
-    let named = code.s.call(&code.window, ask).await.ok()["commands"].clone();
-    assert_eq!(named, json!(["sleep 100"]));
+    let named = code.s.call(&code.window, ask.clone()).await.ok()["commands"].clone();
+    assert_eq!(named, json!(["sh long.sh"]));
     let stop = json!({"window": {"stop_all": {"after_step": false}}});
     code.s.call(&code.window, stop).await.ok();
-    assert_eq!(code.ended().await["state"], "stopped");
     code.test().await.refused(400);
+    let event = code.s.call(&code.window, ask).await.ok()["event"].clone();
+    assert_eq!(code.runs().await["test"]["last"]["state"], "running");
+    // Whoever resumes right then waits for it.
+    let resume = json!({"window": {"resume_all": {"event": event}}});
+    code.s.call(&code.window, resume).await.ok();
+    assert_eq!(code.runs().await["test"]["last"]["state"], "stopped");
+}
+
+/// Two issues can have the same folder, one after the other or at once.
+#[tokio::test]
+async fn what_ran_for_one_issue_is_not_another_ones_output() {
+    let code = Code::new().await;
+    code.person.will(&[(Written, "sleep 100"), (RunTests, "")]);
+    code.test().await.ok();
+    let run = code.runs().await["test"]["last"]["id"].clone();
+    let free = json!({"unclaim": {"id": code.id}});
+    code.s.call(&code.agent, free).await.ok();
+    let other = code.s.issue("Another one in there").await;
+    let claim = json!({"claim": {"id": other}});
+    code.s.call(&code.agent, claim).await.ok();
+    let of_other = json!({"window": {"code_runs": {"id": other, "folder": code.folder}}});
+    let seen = code.s.call(&code.window, of_other.clone()).await.ok();
+    assert_eq!(seen["test"]["last"], Value::Null);
+    assert_eq!(
+        (&seen["elsewhere"][0]["id"], &seen["elsewhere"][0]["issue"]),
+        (&run, &json!(code.id))
+    );
+    let shown = code.of("code_run_last").await["shown"].clone();
+    let send = json!({"id": other, "run": run, "shown": shown, "say": "Look."});
+    let send = json!({"window": {"code_run_send": send}});
+    let why = code.s.call(&code.window, send).await.refused(400);
+    assert!(why.contains(&code.id), "{why}");
+    let stop = json!({"window": {"code_run_stop": {"run": run}}});
+    code.s.call(&code.window, stop).await.ok();
+    assert_eq!(code.ended().await["state"], "stopped");
+    let seen = code.s.call(&code.window, of_other).await.ok();
+    assert_eq!(seen["elsewhere"], json!([]));
 }

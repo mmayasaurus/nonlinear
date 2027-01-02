@@ -152,6 +152,15 @@ impl App {
         }
         if self.store.work_stopped() {
             self.own.runs.wait_for_the_end();
+            // While everything is stopped no new one begins.
+            let window = self.settings.window.as_ref();
+            let left = window.map(|window| window.runs.left_after(Duration::from_secs(10)));
+            if let Some(left) = left.filter(|left| !left.is_empty()) {
+                return Err(Refusal::invalid(format!(
+                    "Some commands are still stopping: {}. Try again once they’ve stopped.",
+                    left.join(", ")
+                )));
+            }
         }
         self.store.resume_all(ctx, event)?;
         self.live.name(Part::Crew);

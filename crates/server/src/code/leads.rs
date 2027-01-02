@@ -72,7 +72,7 @@ impl Trail {
 }
 
 /// Files in which the programs here keep keys, or can. `holds_passwords` has the others.
-const KEYS: [&str; 14] = [
+const KEYS: [&str; 13] = [
     ".yarnrc.yml",
     ".yarnrc",
     "bunfig.toml",
@@ -84,14 +84,30 @@ const KEYS: [&str; 14] = [
     "settings.xml",
     "nuget.config",
     "auth.json",
-    ".htpasswd",
     ".docker/config.json",
     ".vault-token",
+];
+/// Words in the name of a file. Here they are enough not to show it, as they are for a quotation in
+/// `code-quote.ts`: all that is known there is known here. `holds_passwords` doesn't go by them,
+/// because it also hides files in the Code tab, and `password-field.tsx` is an ordinary one.
+const TELLING: [&str; 7] = [
+    "secret",
+    "credential",
+    "password",
+    "passwd",
+    "private_key",
+    "private-key",
+    "privatekey",
 ];
 
 fn may_hold_keys(path: &str) -> bool {
     let low = format!("/{}", path.to_lowercase());
+    let (folders, name) = low.rsplit_once('/').unwrap_or_default();
     holds_passwords(path, &[])
+        || TELLING.iter().any(|word| name.contains(word))
+        || folders
+            .split('/')
+            .any(|one| matches!(one, "secrets" | "credentials"))
         || low.contains("/.cargo/")
         || KEYS.iter().any(|name| low.ends_with(&format!("/{name}")))
 }
@@ -369,7 +385,7 @@ pub(super) fn follow(root: &Fenced, command: &str) -> Trail {
 
 impl Follows<'_> {
     /// Gives back in which folder the next line begins. Nothing if nobody can say that, or what
-    /// the words of the next line mean by then.
+    /// the words of the next line mean by then. Whoever has a next line then says that it is lost.
     fn line(&mut self, line: &str, dir: &str) -> Option<String> {
         self.steps += 1;
         if self.deep >= DEEP || self.steps > STEPS {
@@ -407,7 +423,8 @@ impl Follows<'_> {
         if !is_whole {
             return self.lose(Lost::Command);
         }
-        Some(dir)
+        // Behind an `&&` nobody knows whether it went there.
+        (went != Some(false)).then_some(dir)
     }
 
     fn lose<T>(&mut self, what: Lost) -> Option<T> {
@@ -419,16 +436,20 @@ impl Follows<'_> {
     /// all if nobody can say what comes after it.
     fn command(&mut self, words: &[String], dir: &str) -> Option<Option<String>> {
         let mut words: Vec<&str> = words.iter().map(String::as_str).collect();
+        // Something else than `command` stands in front. Then `cd` can be a program of its own,
+        // which leads nobody anywhere.
+        let mut in_front = false;
         loop {
             match *words.first()? {
                 "exec" | "time" | "nohup" | "command" | "env"
                     if words.get(1).is_some_and(|next| !next.starts_with('-')) =>
                 {
-                    words.remove(0);
+                    in_front |= words.remove(0) != "command";
                 }
                 word => match is_set(word) {
                     Some(true) if words.len() > 1 => {
                         words.remove(0);
+                        in_front = true;
                     }
                     Some(_) => return self.lose(Lost::Command),
                     None => break,
@@ -437,6 +458,7 @@ impl Follows<'_> {
         }
         let (program, args) = words.split_first()?;
         match *program {
+            "cd" if in_front => return self.lose(Lost::Command),
             "cd" => return self.cd(args, dir).map(Some),
             // Whatever stands in there can change what every word after it means.
             "source" | "." => {
@@ -567,17 +589,20 @@ impl Follows<'_> {
 
     fn lines(&mut self, text: &str, dir: &str) {
         self.inside(|it| {
-            let mut dir = dir.to_owned();
-            for line in text.lines().map(str::trim) {
+            let mut at = Some(dir.to_owned());
+            // Only these two are nothing for the shell. Any other space, and the end of a line from
+            // Windows, belongs to a word, and then a `cd` goes nowhere.
+            for line in text.split('\n').map(|line| line.trim_matches([' ', '\t'])) {
                 let words = line.split_whitespace().collect::<Vec<_>>();
                 let sets = matches!(words[..], ["set", flags] if is_flags(flags, "eux"));
                 if line.is_empty() || line.starts_with('#') || sets {
                     continue;
                 }
-                match it.line(line, &dir) {
-                    Some(next) => dir = next,
-                    None => return,
-                }
+                let Some(dir) = &at else {
+                    it.lost.insert(Lost::Command);
+                    return;
+                };
+                at = it.line(line, dir);
             }
         });
     }
@@ -697,6 +722,10 @@ impl Follows<'_> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use std::fs;
+
+    use nonlinear_core::code::CodeRoot;
+
     use super::*;
 
     /// Each text that the shell would take apart in another way is a line that runs unseen.
@@ -750,9 +779,119 @@ mod tests {
             ".env.local",
             "a.pem",
             "a.key",
+            // All that `SECRET_NAME` in `code-quote.ts` knows.
+            ".env",
+            ".npmrc",
+            ".pgpass",
+            "db/.PgPass",
+            ".htpasswd",
+            "htpasswd",
+            "id_rsa",
+            "id_ed25519.pub",
+            "id_ecdsa",
+            "id_dsa",
+            "a.p12",
+            "a.pfx",
+            "a.jks",
+            "a.keystore",
+            "my-secret.txt",
+            "secrets/dev.sh",
+            "aws_credentials",
+            "db-password",
+            "passwd",
+            "private_key.txt",
+            "private-key",
+            "PrivateKey.json",
         ] {
             assert!(may_hold_keys(path), "{path}");
         }
-        assert!(!may_hold_keys("package.json") && !may_hold_keys("scripts/check.sh"));
+        for path in [
+            "package.json",
+            "scripts/check.sh",
+            "packages/password-field/package.json",
+        ] {
+            assert!(!may_hold_keys(path), "{path}");
+        }
+    }
+
+    /// A script of the folder that somebody didn't go to is a wrong line that they say yes to.
+    #[test]
+    fn a_script_is_only_shown_from_a_folder_that_is_sure() {
+        let own = tempfile::tempdir().unwrap();
+        let top = own.path().canonicalize().unwrap();
+        for dir in [".git", "web"] {
+            fs::create_dir(top.join(dir)).unwrap();
+        }
+        fs::write(top.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        for (dir, line) in [("", "top"), ("web", "web")] {
+            let package = format!(r#"{{"scripts":{{"test":"echo {line}"}}}}"#);
+            fs::write(top.join(dir).join("package.json"), package).unwrap();
+        }
+        let root = CodeRoot::picked(top.clone()).open(None).unwrap();
+        let said = |script: &str| {
+            fs::write(top.join("go.sh"), script).unwrap();
+            let trail = follow(&root, "sh go.sh");
+            let files = trail.files.iter().filter(|one| one.file != "go.sh");
+            let files: Vec<_> = files.map(|one| one.file.clone()).collect();
+            (files.join(" "), trail.lost.is_empty())
+        };
+        let (at_top, in_web) = ("package.json", "web/package.json");
+        for (first, file) in [
+            ("true", at_top),
+            ("cd web", in_web),
+            ("command cd web", in_web),
+            ("cd web && true", in_web),
+            ("cd web; cd ..", at_top),
+            ("sh -c 'cd web'", at_top),
+            ("sh -c 'true && cd web'", at_top),
+        ] {
+            let script = format!("{first}\nnpm run test\ntrue && cd .\n# The end\n");
+            assert_eq!(said(&script), (file.into(), true), "{first:?}");
+        }
+        for first in [
+            "true && cd web",
+            "cd web && true && cd ..",
+            "true && cd web; true",
+            "test -d web && cd web",
+            "[ -d web ] && cd web",
+            "false || cd web",
+            "cd web || true",
+            "if true; then cd web; fi",
+            "if true\nthen cd web\nfi",
+            "for a in 1; do cd web; done",
+            "while false; do cd web; done",
+            "case a in b) cd web;; esac",
+            "(cd web)",
+            "{ cd web; }",
+            "go() { cd web; }",
+            "go() {\ncd web\n}",
+            "function go { cd web; }",
+            "pushd web",
+            "popd",
+            "cd -",
+            "cd",
+            "cd ~",
+            "cd gone",
+            "cd web gone",
+            "cd web &",
+            "cd web | true",
+            "true | cd web",
+            "env cd web",
+            "nohup cd web",
+            "exec cd web",
+            "time cd web",
+            "CI=1 cd web",
+            "'CI=1' cd web",
+            "CDPATH=/ cd web",
+            "eval 'cd web'",
+            "alias npm='cd web'",
+            ". ./gone.sh",
+            "true && \\\ncd web",
+            "cd web\r",
+            "\u{a0}cd web",
+        ] {
+            let script = format!("{first}\nnpm run test\n");
+            assert_eq!(said(&script), (String::new(), false), "{first:?}");
+        }
     }
 }

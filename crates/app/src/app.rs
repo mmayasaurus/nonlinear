@@ -773,14 +773,17 @@ impl Nonlinear {
     }
 
     /// Nobody can see any more what Run and Test have started, so it ends. One that is minimized
-    /// is still there, and so is everything while the whole app is hidden.
+    /// is still there, and so is everything while the whole app is hidden. A window that outlived
+    /// its server shows nothing of what runs now.
     fn no_window_is_left(&self, gone: &str) {
         let going = self.about_to_hide().clone();
+        let number = self.life().number;
+        let first = format!("{PAGE}{number}");
         let is_left = self.app.webview_windows().iter().any(|(label, window)| {
             label != gone
                 && !going.contains(label)
-                && pages::is_ours(label)
-                && !label.starts_with(QUICK)
+                && (*label == first
+                    || pages::more_window(label).is_some_and(|(life, _)| life == number))
                 && (window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(true))
         });
         if !is_left && let Now::Running(running) = &self.life().now {
