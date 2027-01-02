@@ -10,9 +10,10 @@ import { inOrder, isSamePlace, type Place } from './who-checks.ts'
 
 export const reviewsName = (count: number) => (count === 0 ? 'No review' : count === 1 ? '1 review' : `${String(count)} reviews`)
 
+type Lists = Pick<TeamView, 'reviewers'>
 type OfTeam = Pick<TeamView, 'reviewers' | 'who_checks'>
 
-const ruleOf = ({ reviewers }: OfTeam, project: number | null) => reviewers?.rules.find((one) => one.project === project)
+const ruleOf = ({ reviewers }: Lists, project: number | null) => reviewers?.rules.find((one) => one.project === project)
 const asks = (rule: { on: boolean; count: number } | undefined) => (rule?.on ? rule.count : 0)
 
 /** Whether anything is reviewed before its pull request here. With reviews off, no number counts. */
@@ -20,12 +21,13 @@ export const areOn = (team: OfTeam, project: number | null): boolean =>
   (ruleOf(team, null)?.on ?? false) || (project !== null && (ruleOf(team, project)?.on ?? false))
 
 /** Whether a project has a list of its own. Its number stands there then. */
-export const hasOwnList = (team: OfTeam, { project, type }: Place): boolean => project !== null && type === null && ruleOf(team, project) !== undefined
+export const hasOwnList = (team: Lists, { project, type }: Place): boolean => project !== null && type === null && ruleOf(team, project) !== undefined
 
 const written = ({ reviewers }: OfTeam, place: Place) => reviewers?.numbers?.find((one) => isSamePlace(one, place))?.count
 
 /** The number that is set in a place itself. Nothing if it goes by what is above it. */
 export function numberAt(team: OfTeam, place: Place): number | undefined {
+  if (!areOn(team, place.project)) return undefined
   const own = hasOwnList(team, place) ? asks(ruleOf(team, place.project)) : undefined
   // "No review" for pull requests, chosen before there were numbers, still means none.
   return written(team, place) ?? own ?? (isLine(place) && team.who_checks.some((one) => isSamePlace(one, place) && one.pulls === 'nobody') ? 0 : undefined)
@@ -35,12 +37,13 @@ const isLine = ({ project, type }: Place) => project !== null || type !== null
 
 /** The number that a place would have without one of its own. */
 export function numberAbove(team: OfTeam, { project, type }: Place): number {
+  if (!areOn(team, project)) return 0
   return (project !== null && type !== null ? numberAt(team, { project, type: null }) ?? numberAt(team, { project: null, type }) : undefined)
     ?? asks(ruleOf(team, null))
 }
 
 /** The setting with another number in one place, or with none of its own there. */
-export function withNumber(team: OfTeam, { project, type }: Place, count: number | undefined): Reviewers | null {
+export function withNumber(team: Lists, { project, type }: Place, count: number | undefined): Reviewers | null {
   const { rules, numbers = [] } = team.reviewers ?? { rules: [] }
   const rest = numbers.filter((one) => !isSamePlace(one, { project, type }))
   if (count !== undefined && hasOwnList(team, { project, type })) {

@@ -91,7 +91,7 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
   return (
     <Section name={heading} setting="team-review-first" end={
       <Picker label="Review settings for" none="Whole team" caret side="bottom end" value={scope} onChange={choose}
-        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : inherited })), ...missing]} />
+        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : numberAt(team, { project: id, type: null }) !== undefined ? 'From Exceptions' : inherited })), ...missing]} />
     }>
       {!gone && <Setting name={REQUIRE} hint="Each review uses the reviewer’s AI plan or API key.">
         <Switch label={REQUIRE} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
@@ -140,17 +140,21 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
   const selected = chosen && find(chosen)
   const isSameAi = (one: Reviewer, other: Reviewer) => same(aiOf(one), aiOf(other))
   /** What a line does: the number of reviews counts lines from the top. */
-  const does = (who: Reviewer, id: number) => {
+  const does = (id: number, before: number | undefined) => {
     const main = id < count ? `${shortOrdinal(id + 1)} review`
       : rule.take_next ? 'Only if one above isn’t available' : 'Not used while “Use the next available reviewer” is off'
-    const before = order.slice(0, Math.min(id, count)).findIndex((one) => isSameAi(one, who))
-    return before < 0 ? main : `${main} · Also does the ${shortOrdinal(before + 1)} review`
+    return before === undefined || before >= count ? main : `${main} · Also does the ${shortOrdinal(before + 1)} review`
   }
+  const seen = new Map<string, { first: number; times: number }>()
   const rows = order.map((who, id) => {
     const one = find(who)
     // The same AI can stand on two lines, and each line is one of its own.
-    const key = JSON.stringify([aiOf(who), order.slice(0, id).filter((other) => isSameAi(other, who)).length])
-    const line = { id, key, who, model: one?.model, does: does(who, id) }
+    const ai = JSON.stringify(aiOf(who))
+    const before = seen.get(ai)
+    const times = before?.times ?? 0
+    seen.set(ai, { first: before?.first ?? id, times: times + 1 })
+    const key = `${ai}:${String(times)}`
+    const line = { id, key, who, model: one?.model, does: does(id, before?.first) }
     const past = 'agent' in who && retired.find(({ id }) => id === who.agent)
     if (past) return { ...line, name: past.name, group: past.family, note: 'Retired', detail: undefined }
     return { ...line, name: one?.name ?? ('model' in who ? who.model.name : 'Reviewer'), group: one?.runsOn ?? one?.group, note: one?.note ?? (isLoading ? 'Loading…' : modelProblem ? 'Couldn’t check' : 'Not connected'), detail: one?.detail }
@@ -202,13 +206,13 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
           const label = group ? `${name} · ${group}` : name
           return (
             <GridListItem key={key} id={key} textValue={label} className="team-line">
-              <MoveGrip name={label} className="team-grip" />
+              <MoveGrip name={`Reviewer ${String(id + 1)}, ${label}`} className="team-grip" />
               <span className="review-number">{id + 1}.</span>
               <Button look="quiet" label={`Edit reviewer ${String(id + 1)}, ${label}`} off={off} onPress={() => { open(id) }}>
                 <span><strong><Words>{name}</Words></strong>{group && <> <Words>{group}</Words></>}</span>
               </Button>
               <span className="review-price"><Words>{note}</Words></span>
-              <IconButton size={28} icon="close" label={`Remove ${label}`} off={off} onPress={() => { set({ order: order.filter((_, i) => i !== id) }) }} />
+              <IconButton size={28} icon="close" label={`Remove reviewer ${String(id + 1)}, ${label}`} off={off} onPress={() => { set({ order: order.filter((_, i) => i !== id) }) }} />
               <div className="review-detail review-does">
                 <span>{does}</span>
                 {'model' in who
@@ -227,7 +231,9 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
       </div>
       <p>{rule.same_maker
         ? 'A model can review work by the same company’s AI. The agent that wrote it still can’t review it.'
-        : 'This goes by the company that makes the model, whichever account or service it comes through.'}</p>
+        : rule.same_maker === false
+          ? 'Only another AI company can review this work. If nobody is available, the review waits and you’ll see it in Waiting on you.'
+          : 'Nonlinear tries another AI company first. If nobody else is available, an AI from the writer’s company can review the work.'}</p>
       <div className="review-line">
         <Switch label="Use the next available reviewer" isSelected={rule.take_next} off={off} onChange={(take_next) => { set({ take_next }) }} />
       </div>
@@ -258,8 +264,8 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
           {selected && <p><Words>{selected.group}</Words> · <Words>{selected.note}</Words></p>}
           {selected?.detail}
           {stale && <p role="alert">The reviewer list changed. Close this dialog and choose again.</p>}
-          {!stale && again >= 0 && <p>This AI is also reviewer {again + 1}. Each review starts fresh, without what it found in the other one.</p>}
-          <p>Reviewers receive the change, the issue and its requirements. A paid reviewer can spend up to the API key’s limit.</p>
+          {!stale && selected && again >= 0 && <p>This AI is also reviewer {again + 1}. {'model' in selected.who ? 'Each review starts in a new chat.' : 'If the same shift reviews twice, it sees the whole change again and may remember the first review.'}</p>}
+          <p>Reviewers receive the change, the issue and its requirements. Each paid review uses the API key’s limit. Checking an explanation can cost extra, even without a new commit.</p>
         </div>
       </Dialog>}
       {keyDialog}

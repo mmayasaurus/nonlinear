@@ -56,9 +56,10 @@ pub struct ReviewRule {
     pub take_next: bool,
     pub order: Vec<Reviewer>,
     /// The owner lets an AI review what the same maker's AI wrote. Otherwise it is skipped.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
-    pub same_maker: bool,
+    // Missing means prefer another maker, but use this one if nobody else can read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub same_maker: Option<bool>,
 }
 
 /// How many reviews a project or a type of work has if that is another number than its team's.

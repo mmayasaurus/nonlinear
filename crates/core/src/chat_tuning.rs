@@ -218,7 +218,8 @@ pub(crate) fn of_effort(effort: &nonlinear_wire::ReviewEffort) -> Tuning {
 pub(crate) fn fits_effort(effort: &nonlinear_wire::ReviewEffort) -> bool {
     let tuning = of_effort(effort);
     let all = [&effort.setting, &effort.value, &effort.label];
-    all.iter().all(|text| !text.trim().is_empty())
+    matches!(effort.setting.as_str(), "effort" | "reasoning_effort")
+        && all.iter().all(|text| !text.trim().is_empty())
         && effort.label.len() <= crate::sizes::NAME
         && never_by_itself(&tuning).is_ok()
         && as_text(&tuning).is_ok()

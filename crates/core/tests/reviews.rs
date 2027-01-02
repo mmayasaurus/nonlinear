@@ -373,6 +373,33 @@ fn the_builder_answers_and_the_next_one_judges() {
     assert_eq!(end.rounds.len(), 1);
     assert_eq!(end.rounds[0].answers, ["Doesn’t apply"]);
     assert_eq!(end.rounds[0].verdicts, [ReviewVerdict::StillThere]);
+
+    // Asking again after moving the reviewer must not erase the unresolved finding.
+    relist(
+        &b,
+        list(1, json!([{"agent":a.id},{"agent":other.id}])),
+        list(1, json!([{"agent":other.id}])),
+    );
+    b.store
+        .review(
+            &a.ctx(),
+            &id,
+            &ReviewAction::Retry {
+                revision: end.revision,
+            },
+        )
+        .unwrap();
+    b.store
+        .review(&a.ctx(), &id, &ask(end.target.as_ref().unwrap()))
+        .unwrap();
+    let revision = b.store.reviews(&other.ctx(), &id).unwrap().revision;
+    b.store
+        .review(&other.ctx(), &id, &nothing_found(revision))
+        .unwrap();
+    assert_eq!(
+        b.store.reviews(&a.ctx(), &id).unwrap().state,
+        ReviewState::Open
+    );
 }
 
 #[test]
@@ -745,6 +772,20 @@ fn one_without_allowance_is_skipped_and_named() {
             .task
             .is_some()
     );
+    let revision = b.store.reviews(&on_shift.ctx(), &id).unwrap().revision;
+    ask_with(100.0);
+    assert!(
+        b.store
+            .reviews(&on_shift.ctx(), &id)
+            .unwrap()
+            .task
+            .is_none()
+    );
+    assert!(
+        b.store
+            .review(&on_shift.ctx(), &id, &nothing_found(revision))
+            .is_err()
+    );
 }
 
 fn test_key(b: &Bench) -> i64 {
@@ -968,6 +1009,15 @@ fn each_line_reviews_with_its_own_effort() {
     assert_eq!(page().effort.as_deref(), Some("Extra high"));
     assert_eq!(page().next.len(), 1);
     let (first, _) = model_answers(&b, &id, nothing_found);
+    // Adding a standby after a paid pass keeps the pass, not a second bill for it.
+    let both = list(2, json!([line(Some("xhigh")), line(None)]));
+    let extra = list(
+        2,
+        json!([line(Some("xhigh")), line(None), {"agent":other.id}]),
+    );
+    relist(&b, both, extra.clone());
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    assert_eq!(page().number, 2);
     let (second, _) = model_answers(&b, &id, nothing_found);
     let tuning = |chat| b.store.chat(chat, None).unwrap().tuning;
     assert_eq!(tuning(first).0["effort"], "xhigh");
@@ -990,6 +1040,21 @@ fn each_line_reviews_with_its_own_effort() {
                 .as_deref()
                 .is_some_and(|words| words.contains("Effort: Extra high")))
     );
+    // On a new commit only the high effort line has been sent when the two swap places.
+    let next = ReviewTarget {
+        commit: "b".repeat(40),
+        ..target
+    };
+    b.store.review(&a.ctx(), &id, &ask(&next)).unwrap();
+    let (_, said, _) = b.store.review_message(&id).unwrap().unwrap();
+    b.store.chat_take(said).unwrap().unwrap();
+    b.store.chats_were_cut_off().unwrap();
+    relist(&b, extra, list(2, json!([line(None), line(Some("xhigh"))])));
+    b.store.review(&a.ctx(), &id, &ask(&next)).unwrap();
+    assert_eq!(page().effort.as_deref(), Some("As in the account"));
+    model_answers(&b, &id, nothing_found);
+    assert_eq!(page().state, nonlinear_wire::ReviewState::Waiting);
+    assert!(b.store.review_message(&id).unwrap().is_none());
 }
 
 #[test]
@@ -1088,7 +1153,7 @@ fn a_line_after_the_count_only_steps_in() {
 }
 
 #[test]
-fn whoever_shares_the_writers_maker_is_skipped_until_the_owner_allows_it() {
+fn another_maker_is_preferred_until_the_owner_decides() {
     use nonlinear_wire::ReviewState;
     let (b, id, a, other, target) = example(1);
     let key = test_key(&b);
@@ -1108,20 +1173,48 @@ fn whoever_shares_the_writers_maker_is_skipped_until_the_owner_allows_it() {
         {"model":{"place":{"mac":{"model":1}},"name":"Gemma 27B"}},
         {"agent":other.id}
     ]);
-    let strict = list(1, order);
+    let default = list(1, order);
     relist(
         &b,
         list(1, json!([{"agent":a.id},{"agent":other.id}])),
-        strict.clone(),
+        default.clone(),
     );
     let page = || b.store.reviews(&a.ctx(), &id).unwrap();
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
     assert_eq!(page().by.as_deref(), Some("agent-b"));
     assert_eq!(page().skipped.len(), 2);
-    assert!(page().skipped[0].contains("the same AI wrote this"));
+    assert!(page().skipped[0].contains("same company"));
+    // The preferred reviewer leaves. The default lets the first model step in.
+    b.store.sign_off(&other.ctx()).unwrap();
+    b.store.tick().unwrap();
+    assert!(
+        b.store
+            .open_asks()
+            .unwrap()
+            .iter()
+            .any(|one| one.question.contains("reviewer is no longer available"))
+    );
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    assert_eq!(page().by.as_deref(), Some("google/gemini-test"));
+    assert!(
+        page()
+            .skipped
+            .iter()
+            .any(|note| note.contains("From the same AI company as the writer"))
+    );
+    assert!(b.store.open_asks().unwrap().is_empty());
+    // An explicit on survives a save and a read even though it looks just like the default.
+    let mut strict = default.clone();
+    strict["rules"][0]["same_maker"] = json!(false);
+    relist(&b, default, strict.clone());
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    assert_eq!(page().state, ReviewState::Waiting);
+    assert_eq!(b.store.open_asks().unwrap().len(), 1);
     let mut allowed = strict.clone();
     allowed["rules"][0]["same_maker"] = json!(true);
     relist(&b, strict, allowed);
+    b.store.tick().unwrap();
+    assert!(b.store.open_asks().unwrap().is_empty());
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
     assert_eq!(page().by.as_deref(), Some("google/gemini-test"));
     assert_eq!(page().state, ReviewState::Reading);
@@ -1227,6 +1320,11 @@ fn nobody_left_asks() {
         .unwrap();
     common::asked::undo(&b, trashed.event).unwrap();
     b.store.view_issue(&id).unwrap();
+    b.store.tick().unwrap();
+    assert_eq!(notices().len(), 1);
+    b.store.set_status(&owner_ctx(), &id, "canceled").unwrap();
+    b.store.tick().unwrap();
+    assert!(notices().is_empty());
 }
 
 #[test]

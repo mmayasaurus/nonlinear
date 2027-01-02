@@ -55,7 +55,7 @@ function Now({ page }: { page: ReviewPage }) {
     {now && <p className="review-now"><strong><Words>{now}</Words></strong>{effort && state !== 'mending' && <> · Effort: <Words>{effort}</Words></>}</p>}
     {isGoing && <p>Next: {next.length > 0
       ? next.map((one, i) => <Fragment key={i}>{i > 0 && ', then '}<Words>{one.name}</Words>{one.effort && <> (effort: <Words>{one.effort}</Words>)</>}</Fragment>)
-      : 'the pull request'}.</p>}
+      : page.number < required ? 'another reviewer is needed' : 'the pull request if the review passes'}.</p>}
   </>
 }
 
@@ -78,7 +78,7 @@ function Round({ round, current }: { round: ReviewRound; current: string | undef
             <p><Words>{finding.why}</Words></p>
             {finding.example && <p>Example · <Words>{finding.example}</Words></p>}
             {answer && <p>Writer’s answer · <Words>{answer}</Words></p>}
-            {verdict ? <p><strong>{result(verdict)}</strong></p> : <p className="review-unanswered">Not answered yet</p>}
+            {verdict ? <p><strong>{result(verdict)}</strong></p> : <p className="review-unanswered">{answer ? 'Waiting for the reviewer’s verdict' : 'Not answered yet'}</p>}
           </div>
         ))}
       </LongList> : <p>No findings</p>}
@@ -119,7 +119,7 @@ export function CommitReviews({ id }: { id: string }) {
           <UnreadableFiles names={answer.unreadable} protectedFiles={answer.protected} nothingShown={answer.nothing_shown} />
           {waiting && <p>The writer can’t open or update the pull request until the review passes or you skip it.</p>}
         </>}
-        {!!skipped.length && <LongList label="Unavailable reviewers" rows={skipped.map((line, id) => ({ line, id }))}>
+        {!!skipped.length && <LongList label="Reviewer notes" rows={skipped.map((line, id) => ({ line, id }))}>
           {(shown) => shown.map((row) => <p key={row.id} data-key={row.id}><Words>{row.line}</Words></p>)}
         </LongList>}
         {!!history.length && <LongList label="Review history" rows={history} chosen={({ round }) => isOpen(round)}>

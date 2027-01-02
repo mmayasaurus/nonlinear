@@ -64,7 +64,7 @@ function reminder(question: string): string | undefined {
 }
 
 /** As `tell_owner` in the core's reviews.rs begins it. */
-const NO_REVIEWER = /^No reviewer is available for (\S+)\. /
+const NO_REVIEWER = /^(?:No reviewer is available|The reviewer is no longer available) for (\S+)\. /
 
 /** "Waiting on you", of all teams, with what the store has. */
 export function WaitingOnYou() {

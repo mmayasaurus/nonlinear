@@ -1064,13 +1064,15 @@ pub(crate) fn who_checks(
     Ok((who, from))
 }
 
+type ReviewScope = (Option<i64>, Option<String>);
+
 /// Where a team's exceptions say "No review" for pull requests, each as its project and type.
 /// Somebody chose that before reviews came before a pull request, and it still means none.
 /// A line that only goes by its finished issues says nothing about pull requests here.
 pub(crate) fn pulls_without_review(
     conn: &Connection,
     team: i64,
-) -> Result<Vec<(Option<i64>, Option<String>)>, CoreError> {
+) -> Result<Vec<ReviewScope>, CoreError> {
     let sql = format!(
         "SELECT nullif(project_id, {WHOLE_TEAM}), nullif(type, '{EVERY_TYPE}') FROM who_checks
          WHERE team_id = ?1 AND pulls = '{}' AND (project_id <> {WHOLE_TEAM} OR type <> '{EVERY_TYPE}')",

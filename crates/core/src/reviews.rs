@@ -29,6 +29,13 @@ impl Shift {
         ctx.actor == Actor::Crew(self.crew) && ctx.session.as_ref() == Some(&self.session)
     }
 
+    fn out_of_plan(&self, conn: &Connection, now: Ms) -> Result<bool, CoreError> {
+        Ok(matches!(
+            crate::resting::for_session(conn, self.crew, &self.session, now, None)?,
+            nonlinear_wire::PlanLeft::Out { .. }
+        ))
+    }
+
     fn still_here(&self, conn: &Connection, now: Ms) -> Result<bool, CoreError> {
         Ok(conn.query_row(
             &format!(
@@ -90,6 +97,13 @@ impl Identity {
         }
     }
 
+    // Old records grouped an agent and a model on one account for counting, but only
+    // one of those lines could have produced this particular answer.
+    fn fits_line(&self, who: &Reviewer) -> bool {
+        self.model.is_some() == matches!(who, Reviewer::Model { .. })
+            && Self::of(who).overlaps(self)
+    }
+
     fn overlaps(&self, other: &Self) -> bool {
         if self.model.is_some() && other.model.is_some() {
             return self.account == other.account && self.model == other.model;
@@ -132,7 +146,9 @@ struct Record {
     assigned: Identity,
     credits: Vec<Credit>,
     // Recorded when Chats actually takes a key request, never just on queueing.
+    // Older records only named the model. Keep those receipts too.
     sent: Vec<(String, String)>,
+    paid: Vec<(String, Reviewer)>,
     checking_change: i64,
     page: ReviewPage,
     rule: Option<ReviewRule>,
@@ -146,7 +162,7 @@ struct Record {
     #[serde(skip_serializing)]
     tried: usize,
     // The lines that were asked since the list was begun from the top, and whose turn it is.
-    asked: Vec<usize>,
+    asked: std::collections::BTreeSet<usize>,
     line: Option<usize>,
     // No line is left that could read this commit, and what the owner was told of it.
     nobody: bool,
@@ -311,6 +327,9 @@ fn still_reading(
     record: &Record,
 ) -> Result<bool, CoreError> {
     if let Some(model) = &record.model {
+        if !allowed_maker(conn, issue, record, model)? {
+            return Ok(false);
+        }
         if let Some(chat) = record.chat {
             match same_chat(conn, record, chat) {
                 Err(CoreError::NotFound(_) | CoreError::Forbidden(_) | CoreError::Invalid(_)) => {
@@ -324,7 +343,19 @@ fn still_reading(
     let Some(shift) = &record.reader else {
         return Ok(false);
     };
-    if !shift.still_here(conn, now)? || !crate::claims::may_work_in(conn, shift.crew, issue.team)? {
+    if !shift.still_here(conn, now)?
+        || shift.out_of_plan(conn, now)?
+        || !crate::claims::may_work_in(conn, shift.crew, issue.team)?
+    {
+        return Ok(false);
+    }
+    if record
+        .rule
+        .as_ref()
+        .is_some_and(|rule| rule.same_maker == Some(false))
+        && let Some(maker) = crate::proof::maker_of(conn, shift.crew, Some(&shift.session))?
+        && crate::proof::makers(conn, issue.id)?.contains(maker)
+    {
         return Ok(false);
     }
     match crate::proof::may_review(conn, issue, shift.crew) {
@@ -360,7 +391,7 @@ fn connected(conn: &Connection, place: crate::ChatPlace, name: &str) -> Result<b
 
 impl Record {
     fn by_line(mut self) -> Self {
-        let Some(rule) = self.rule.clone() else {
+        let Some(rule) = &self.rule else {
             return self;
         };
         let lines = rule.order.len();
@@ -371,18 +402,20 @@ impl Record {
             self.asked = (self.next.saturating_sub(self.tried)..self.next)
                 .map(|at| at % lines)
                 .collect();
-            self.line = self.asked.last().copied();
+            self.line = self.next.checked_sub(1).map(|at| at % lines);
             self.tried = 0;
         }
         if self.line.is_none() && self.assigned != Identity::default() {
-            self.line =
-                (rule.order.iter()).position(|who| Identity::of(who).overlaps(&self.assigned));
+            self.line = rule
+                .order
+                .iter()
+                .position(|who| self.assigned.fits_line(who));
         }
         for at in 0..self.credits.len() {
             if self.credits[at].line.is_none() {
                 let line = (0..lines).find(|line| {
                     self.credits.iter().all(|one| one.line != Some(*line))
-                        && Identity::of(&rule.order[*line]).overlaps(&self.credits[at].who)
+                        && self.credits[at].who.fits_line(&rule.order[*line])
                 });
                 self.credits[at].line = line;
             }
@@ -430,31 +463,34 @@ impl Record {
         its.peek().is_some() && its.all(|one| one.line != Some(line))
     }
 
-    /// How many lines above this one ask a paid model of the same name. Each line pays for a
-    /// review of its own, and never twice for the same one.
-    fn turn(&self, line: Option<usize>) -> usize {
-        let (Some(rule), Some(line)) = (&self.rule, line) else {
-            return 0;
-        };
-        let paid = |one: &Reviewer| match one {
-            Reviewer::Model {
-                place: crate::ChatPlace::Key { .. },
-                name,
-                ..
-            } => Some(name.clone()),
-            _ => None,
-        };
-        let Some(name) = rule.order.get(line).and_then(paid) else {
-            return 0;
-        };
-        rule.order[..line]
-            .iter()
-            .filter(|one| paid(one).as_ref() == Some(&name))
-            .count()
-    }
-
     fn choice(&self, conn: &Connection, id: i64) -> Result<Option<ReviewRule>, CoreError> {
         Ok(stricter(self.floor.clone(), configured(conn, id)?))
+    }
+
+    // Keep completed reviews only for an unchanged beginning of the list. A reviewer
+    // after a replacement must see whatever that replacement asks the writer to fix.
+    fn keep_reads(&mut self, choice: &ReviewRule, target: &ReviewTarget) {
+        let prefix = self
+            .rule
+            .as_ref()
+            .filter(|old| old.same_maker == choice.same_maker)
+            .map_or(0, |old| {
+                old.order
+                    .iter()
+                    .zip(&choice.order)
+                    .take(choice.count as usize)
+                    .take_while(|(a, b)| a == b)
+                    .count()
+            });
+        self.credits
+            .retain(|one| one.target == *target && one.line.is_some_and(|line| line < prefix));
+    }
+
+    fn completed(&self) -> u32 {
+        self.credits
+            .iter()
+            .filter(|one| one.line.is_some() && self.is_read(one))
+            .count() as u32
     }
 
     fn counted(&self, line: usize) -> bool {
@@ -466,23 +502,22 @@ impl Record {
     // The first read and a verdict on an explanation are different calls.
     // A verdict that also reads a new commit is that commit’s first read.
     // Keep the original key for reads so retries and undo still recognize them.
-    fn paid_step(&self, line: Option<usize>, checking: bool) -> Option<String> {
+    fn paid_step(&self, checking: bool) -> Option<String> {
         let target = self.page.target.as_ref()?;
         let reply = checking
             && self.page.rounds.last().is_some_and(|last| {
                 last.target == *target && last.checked.as_ref() == Some(target)
             });
-        let step = if reply {
+        Some(if reply {
             format!("reply:{}", target.commit)
         } else {
             target.commit.clone()
-        };
-        Some(match self.turn(line) {
-            0 => step,
-            turn => format!("{turn}:{step}"),
         })
     }
 
+    // Match receipts to their lines before using position. Moving two lines of the same
+    // model with different effort must not bill the first one again. A changed setting or
+    // key by itself never buys another read. Identical lines consume one receipt apiece.
     fn sent_already(
         &self,
         place: crate::ChatPlace,
@@ -490,12 +525,44 @@ impl Record {
         line: Option<usize>,
         checking: bool,
     ) -> bool {
-        matches!(place, crate::ChatPlace::Key { .. })
-            && self.paid_step(line, checking).is_some_and(|step| {
-                self.sent
-                    .iter()
-                    .any(|(sent, model)| sent == &step && model == name)
-            })
+        if !matches!(place, crate::ChatPlace::Key { .. }) {
+            return false;
+        }
+        let (Some(rule), Some(line), Some(step)) = (&self.rule, line, self.paid_step(checking))
+        else {
+            return true;
+        };
+        let same_model = |who: &Reviewer| {
+            matches!(who,
+            Reviewer::Model {place: crate::ChatPlace::Key { .. }, name: model, ..} if model == name)
+        };
+        let mut lines: Vec<_> = rule
+            .order
+            .iter()
+            .enumerate()
+            .filter(|(_, who)| same_model(who))
+            .collect();
+        let mut unmatched = 0;
+        for (at, who) in &self.paid {
+            if at == &step && same_model(who) {
+                if let Some(index) = lines.iter().position(|(_, one)| *one == who) {
+                    lines.remove(index);
+                } else {
+                    unmatched += 1;
+                }
+            }
+        }
+        for (at, model) in &self.sent {
+            if model == name
+                && (at == &step
+                    || at
+                        .split_once(':')
+                        .is_some_and(|(turn, rest)| turn.parse::<usize>().is_ok() && rest == step))
+            {
+                unmatched += 1;
+            }
+        }
+        !lines.iter().skip(unmatched).any(|(at, _)| *at == line)
     }
 }
 
@@ -515,18 +582,26 @@ fn label(conn: &Connection, who: &Reviewer) -> Result<Option<String>, CoreError>
     })
 }
 
-/// Whose model a line asks, if the line itself says it.
-fn maker(conn: &Connection, who: &Reviewer) -> Result<Option<&'static str>, CoreError> {
-    Ok(match who {
-        Reviewer::Agent(id) => crate::proof::maker_of(conn, *id, None)?,
-        Reviewer::Account(_) => None,
-        Reviewer::Model {
-            place: crate::ChatPlace::Mac { .. },
-            name,
-            ..
-        } => crate::permissions::maker(name),
-        Reviewer::Model { place, name, .. } => crate::permissions::family(*place, name),
-    })
+fn model_maker(place: crate::ChatPlace, name: &str) -> Option<&'static str> {
+    crate::permissions::maker(name).or_else(|| crate::permissions::family(place, name))
+}
+
+// The writer or the model reported by its program may change while a review is queued.
+fn allowed_maker(
+    conn: &Connection,
+    issue: &Found,
+    record: &Record,
+    model: &crate::NewChat,
+) -> Result<bool, CoreError> {
+    if record
+        .rule
+        .as_ref()
+        .is_some_and(|rule| rule.same_maker == Some(false))
+        && let Some(maker) = model_maker(model.place, &model.model)
+    {
+        return Ok(!crate::proof::makers(conn, issue.id)?.contains(maker));
+    }
+    Ok(true)
 }
 
 /// What the history says of a model's effort: the step of its line, or what a new chat with it
@@ -560,7 +635,18 @@ fn assign(
     record: &mut Record,
     first: Option<usize>,
 ) -> Result<(), CoreError> {
-    let rule = record.rule.clone().ok_or_else(invalid)?;
+    select(tx.conn, tx.now, issue, record, first)
+}
+
+// Used for assignment and for the preview. Only assignment saves the result.
+fn select(
+    conn: &Connection,
+    now: Ms,
+    issue: &Found,
+    record: &mut Record,
+    first: Option<usize>,
+) -> Result<(), CoreError> {
+    let rule = record.rule.as_ref().ok_or_else(invalid)?;
     record.reader = None;
     record.chat = None;
     record.model = None;
@@ -569,20 +655,27 @@ fn assign(
     record.page.by = None;
     record.page.effort = None;
     record.page.state = ReviewState::Waiting;
-    record.recipient = writer(tx.conn, issue)?;
-    let wrote = if rule.same_maker {
+    record.recipient = writer(conn, issue)?;
+    let wrote = if rule.same_maker == Some(true) {
         std::collections::BTreeSet::new()
     } else {
-        crate::proof::makers(tx.conn, issue.id)?
+        crate::proof::makers(conn, issue.id)?
     };
     let mut shifts =
-        tx.conn.prepare(&format!(
+        conn.prepare(&format!(
         "SELECT crew.id,crew.name,sessions.id,sessions.account FROM sessions JOIN crew ON crew.id=sessions.crew_id
          WHERE {} AND crew.trashed_at IS NULL AND (crew.id=:id OR sessions.account=:account)
          ORDER BY sessions.last_heard DESC, sessions.id", crate::claims::ON_SHIFT))?;
+    let mut fallback = None;
+    let mut deferred = Vec::new();
+    let end = if rule.take_next {
+        rule.order.len()
+    } else {
+        rule.order.len().min(rule.count as usize)
+    };
     let lines = first
         .into_iter()
-        .chain((0..rule.order.len()).filter(|line| Some(*line) != first));
+        .chain((0..end).filter(|line| Some(*line) != first));
     for line in lines {
         if record.asked.contains(&line) || record.counted(line) {
             continue;
@@ -590,8 +683,8 @@ fn assign(
         let Some(which) = rule.order.get(line) else {
             continue;
         };
-        record.asked.push(line);
-        let Some(label) = label(tx.conn, which)? else {
+        let Some(label) = label(conn, which)? else {
+            record.asked.insert(line);
             record
                 .page
                 .skipped
@@ -604,54 +697,42 @@ fn assign(
         let (id, account) = match which {
             Reviewer::Agent(id) => (Some(*id), None),
             Reviewer::Account(account) => (None, Some(crate::accounts::key(*account))),
-            Reviewer::Model {
-                place,
-                name,
-                effort,
-            } => {
-                // Skipping whoever wrote it is the owner's choice, so the list always goes on.
-                if Some(line) != first
-                    && maker(tx.conn, which)?.is_some_and(|one| wrote.contains(one))
-                {
+            Reviewer::Model { place, name, .. } => {
+                let same = model_maker(*place, name).is_some_and(|one| wrote.contains(one));
+                if same && rule.same_maker == Some(false) {
+                    record.asked.insert(line);
                     record.page.skipped.push(format!(
-                        "{name} was skipped because the same AI wrote this."
+                        "{name} was skipped because the writer’s AI comes from the same company."
                     ));
                     continue;
                 }
-                if record.sent_already(*place, name, Some(line), Some(line) == first) {
-                    record
-                        .page
-                        .skipped
-                        .push(format!("{name} was already asked to review this commit."));
+                let why = if record.sent_already(*place, name, Some(line), Some(line) == first) {
+                    Some("was already asked to review this commit")
+                } else if !connected(conn, *place, name)? {
+                    Some("isn’t connected")
+                } else {
+                    None
+                };
+                if let Some(why) = why {
+                    record.asked.insert(line);
+                    record.page.skipped.push(format!("{name} {why}."));
                     if rule.take_next {
                         continue;
                     }
                     break;
                 }
-                if !connected(tx.conn, *place, name)? {
-                    record.page.skipped.push(format!("{name} isn’t connected."));
-                    if rule.take_next {
-                        continue;
-                    }
-                    break;
+                if same && Some(line) != first {
+                    fallback.get_or_insert((line, None));
+                    deferred.push(label);
+                    continue;
                 }
-                record.line = Some(line);
-                record.assigned = Identity::model(*place, name);
-                record.page.state = ReviewState::Reading;
-                record.page.by = Some(name.clone());
-                record.page.effort = Some(effort_said(tx.conn, *place, name, effort.as_ref())?);
-                record.model = Some(crate::NewChat {
-                    place: *place,
-                    model: name.clone(),
-                });
-                record.recipient = None;
-                return Ok(());
+                return choose(conn, record, line, None, deferred);
             }
         };
         let mut reason = "isn’t on shift";
         let mut same_ai = false;
         let mut chosen: Option<(Shift, Identity)> = None;
-        let mut rows = shifts.query(named_params! {":now":tx.now,":id":id,":account":account})?;
+        let mut rows = shifts.query(named_params! {":now":now,":id":id,":account":account})?;
         while let Some(row) = rows.next()? {
             let candidate = Shift {
                 crew: row.get(0)?,
@@ -667,36 +748,30 @@ fn assign(
                 reason = "already reviewed this commit";
                 continue;
             }
-            if !crate::claims::may_work_in(tx.conn, candidate.crew, issue.team)? {
+            if !crate::claims::may_work_in(conn, candidate.crew, issue.team)? {
                 reason = "isn’t on this team";
                 continue;
             }
-            match crate::proof::may_review(tx.conn, issue, candidate.crew) {
+            match crate::proof::may_review(conn, issue, candidate.crew) {
                 Err(CoreError::StandDown { .. }) => {
                     reason = "worked on this issue";
                     continue;
                 }
                 other => other?,
             }
-            if Some(line) != first
-                && crate::proof::maker_of(tx.conn, candidate.crew, Some(&candidate.session))?
-                    .is_some_and(|one| wrote.contains(one))
-            {
-                reason = "was skipped because the same AI wrote this";
-                same_ai = true;
+            if candidate.out_of_plan(conn, now)? {
+                reason = "has reached the plan limit";
                 continue;
             }
-            if matches!(
-                crate::resting::for_session(
-                    tx.conn,
-                    candidate.crew,
-                    &candidate.session,
-                    tx.now,
-                    None
-                )?,
-                nonlinear_wire::PlanLeft::Out { .. }
-            ) {
-                reason = "has reached the plan limit";
+            if crate::proof::maker_of(conn, candidate.crew, Some(&candidate.session))?
+                .is_some_and(|one| wrote.contains(one))
+                && (rule.same_maker == Some(false) || Some(line) != first || who != record.assigned)
+            {
+                reason = "was skipped because the writer’s AI comes from the same company";
+                same_ai = true;
+                if rule.same_maker.is_none() {
+                    fallback.get_or_insert((line, Some((candidate, who))));
+                }
                 continue;
             }
             // A second review begins fresh, so a shift that didn't do the first one goes first.
@@ -710,20 +785,25 @@ fn assign(
             }
         }
         drop(rows);
-        if let Some((shift, who)) = chosen {
-            record.line = Some(line);
-            record.page.state = ReviewState::Reading;
-            record.page.by = Some(shift.name.clone());
-            record.page.effort = crate::resting::effort_of(tx.conn, &shift.session)?;
-            record.assigned = who;
-            record.reader = Some(shift.clone());
-            record.recipient = Some(shift);
-            return Ok(());
+        if chosen.is_some() {
+            return choose(conn, record, line, chosen, deferred);
         }
+        if same_ai && rule.same_maker.is_none() {
+            deferred.push(label);
+            continue;
+        }
+        record.asked.insert(line);
         record.page.skipped.push(format!("{label} {reason}."));
         if !rule.take_next && !same_ai {
             break;
         }
+    }
+    // A preference can defer a line, but must not consume it. It may be needed for the
+    // next round, or if a different company's reviewer fails after taking the job.
+    if let Some((line, shift)) = fallback {
+        choose(conn, record, line, shift, vec![])?;
+        note_same_maker(record);
+        return Ok(());
     }
     record.nobody = true;
     let all =
@@ -734,91 +814,179 @@ fn assign(
     Ok(())
 }
 
-/// Who reads after the one that has it now, from the top of the list. Whoever turned out not to be
-/// there isn't named, and neither is somebody who would be skipped.
+fn note_same_maker(record: &mut Record) {
+    if let Some(name) = &record.page.by {
+        record.page.skipped.insert(
+            0,
+            format!(
+                "Review {} · {name} · From the same AI company as the writer",
+                record.page.number
+            ),
+        );
+    }
+}
+
+fn choose(
+    conn: &Connection,
+    record: &mut Record,
+    line: usize,
+    shift: Option<(Shift, Identity)>,
+    deferred: Vec<String>,
+) -> Result<(), CoreError> {
+    for name in deferred {
+        record.page.skipped.push(format!("{name} was skipped for this review because the writer’s AI comes from the same company."));
+    }
+    record.asked.insert(line);
+    record.line = Some(line);
+    record.page.state = ReviewState::Reading;
+    if let Some((shift, who)) = shift {
+        record.page.by = Some(shift.name.clone());
+        record.page.effort = crate::resting::effort_of(conn, &shift.session)?;
+        record.assigned = who;
+        record.reader = Some(shift.clone());
+        record.recipient = Some(shift);
+    } else {
+        let Some(Reviewer::Model {
+            place,
+            name,
+            effort,
+        }) = record.rule.as_ref().and_then(|r| r.order.get(line))
+        else {
+            return Err(invalid());
+        };
+        record.assigned = Identity::model(*place, name);
+        record.page.by = Some(name.clone());
+        record.page.effort = Some(effort_said(conn, *place, name, effort.as_ref())?);
+        record.model = Some(crate::NewChat {
+            place: *place,
+            model: name.clone(),
+        });
+        record.recipient = None;
+    }
+    Ok(())
+}
+
+/// Follow the same choices as clean hand-ins, without queueing chats or changing the issue.
 fn upcoming(
     conn: &Connection,
+    now: Ms,
     issue: &Found,
     record: &Record,
 ) -> Result<Vec<ReviewNext>, CoreError> {
-    let Some(rule) = &record.rule else {
-        return Ok(vec![]);
-    };
-    let has_it = matches!(
+    if !matches!(
         record.page.state,
         ReviewState::Reading | ReviewState::Mending | ReviewState::Checking
-    );
-    let done = (0..rule.order.len())
-        .filter(|line| record.counted(*line))
-        .count();
-    let left = (rule.count as usize).saturating_sub(done + usize::from(has_it));
-    let most = if rule.take_next {
-        rule.order.len()
-    } else {
-        rule.count as usize
-    };
-    let wrote = if rule.same_maker {
-        std::collections::BTreeSet::new()
-    } else {
-        crate::proof::makers(conn, issue.id)?
-    };
+    ) || record.page.number >= record.page.required
+    {
+        return Ok(vec![]);
+    }
+    let mut preview = record.clone();
     let mut next = vec![];
-    for (line, who) in rule.order.iter().enumerate().take(most) {
-        if next.len() >= left {
+    while preview.page.number < preview.page.required {
+        credit(&mut preview)?;
+        if preview.page.number >= preview.page.required {
             break;
         }
-        if record.asked.contains(&line)
-            || record.counted(line)
-            || has_it && record.line == Some(line)
-            || maker(conn, who)?.is_some_and(|one| wrote.contains(one))
-        {
-            continue;
-        }
-        if let Reviewer::Agent(id) = who {
-            match crate::proof::may_review(conn, issue, *id) {
-                Err(CoreError::StandDown { .. }) => continue,
-                other => other?,
-            }
-        }
-        let Some(name) = label(conn, who)? else {
-            continue;
+        preview.page.number += 1;
+        select(conn, now, issue, &mut preview, None)?;
+        let Some(name) = preview.page.by.take() else {
+            break;
         };
-        next.push(match who {
-            Reviewer::Account(_) => ReviewNext {
-                name: format!("Any agent on shift · {name}"),
-                effort: None,
-            },
-            Reviewer::Agent(_) => ReviewNext { name, effort: None },
-            Reviewer::Model { place, effort, .. } => ReviewNext {
-                effort: match effort {
-                    Some(effort) => Some(effort.label.clone()),
-                    None if connected(conn, *place, &name)? => {
-                        Some(effort_said(conn, *place, &name, None)?)
-                    }
-                    None => None,
-                },
-                name,
-            },
+        next.push(ReviewNext {
+            name,
+            effort: preview.page.effort.take(),
         });
     }
     Ok(next)
 }
 
+impl Store {
+    /// Only on the regular clock, never on each write. A shift can go quiet without a
+    /// sign-off. A notice can also outlive a change of rules, a cancel or a trip to Trash.
+    pub(crate) fn check_review_notices(&self) -> Result<(), CoreError> {
+        let changes = self.read(|conn| {
+            let mut changes = Vec::new();
+            if crate::put_back::skip_claims_through(conn)?.is_some() {
+                return Ok(changes);
+            }
+            let mut query = conn.prepare(
+                "SELECT i.id FROM issues i JOIN teams t ON t.id=i.team_id
+                 WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND i.commit_reviews IS NOT NULL
+                 AND (i.commit_reviews->>'$.notice[0]' IS NOT NULL OR i.commit_reviews->>'$.nobody'
+                      OR i.commit_reviews->>'$.page.state' IN ('reading','checking'))"
+            )?;
+            for id in query.query_map([], |row| row.get::<_, i64>(0))? {
+                let id = id?;
+                if notice_change(conn, self.now(), id)?.is_some() {
+                    changes.push(id);
+                }
+            }
+            Ok(changes)
+        })?;
+        for id in changes {
+            self.write(&SYSTEM, "review", &id, |tx| {
+                // Recheck after taking the writer. Neither a new review nor an answer
+                // from the owner can be overtaken by what the clock read.
+                if let Some((mut record, needed)) = notice_change(tx.conn, tx.now, id)? {
+                    update_notice(tx, id, &mut record, needed)?;
+                    tx.conn.execute(
+                        "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.notice',json(?1)) WHERE id=?2",
+                        params![serde_json::to_string(&record.notice)?, id],
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+}
+
+fn notice_change(conn: &Connection, now: Ms, id: i64) -> Result<Option<(Record, bool)>, CoreError> {
+    let issue = match find_issue(conn, &issue_name(conn, id)?) {
+        Err(CoreError::NotFound(_)) => return Ok(None),
+        result => result?,
+    };
+    let record = current(conn, id)?;
+    let waiting = match record.page.state {
+        ReviewState::Waiting | ReviewState::Open => record.nobody,
+        ReviewState::Reading | ReviewState::Checking => !still_reading(conn, now, &issue, &record)?,
+        _ => false,
+    };
+    if !waiting && record.notice.is_none() {
+        return Ok(None);
+    }
+    let needed = waiting
+        && !crate::teams::finishes(&crate::claims::status_kind(conn, id)?)
+        && record.rule == record.choice(conn, id)?
+        && valid_target(conn, &SYSTEM, &issue, &record)?;
+    match record.notice.as_ref() {
+        None if needed => Ok(Some((record, true))),
+        Some((ask, _)) if !needed && notice_is_open(conn, *ask)? => Ok(Some((record, false))),
+        _ => Ok(None),
+    }
+}
+
 /// Nobody asks for a review again by itself. So the owner hears once for each commit that no
 /// reviewer is left, and the notice goes as soon as that is over.
 fn tell_owner(tx: &Tx, issue: i64, record: &mut Record) -> Result<(), CoreError> {
+    let needed = record.nobody
+        && matches!(record.page.state, ReviewState::Waiting | ReviewState::Open)
+        && !crate::teams::finishes(&crate::claims::status_kind(tx.conn, issue)?)
+        && record.rule == record.choice(tx.conn, issue)?;
+    update_notice(tx, issue, record, needed)
+}
+
+fn update_notice(tx: &Tx, issue: i64, record: &mut Record, needed: bool) -> Result<(), CoreError> {
     let told = record.notice.take();
     let open = match &told {
         Some((ask, _)) => notice_is_open(tx.conn, *ask)?,
         None => false,
     };
-    let left_alone =
-        record.nobody && matches!(record.page.state, ReviewState::Waiting | ReviewState::Open);
     let commit = record
         .page
         .target
         .as_ref()
-        .filter(|_| left_alone)
+        .filter(|_| needed)
         .map(|target| target.commit.clone());
     let Some(commit) = commit else {
         if let Some((ask, _)) = told
@@ -834,8 +1002,13 @@ fn tell_owner(tx: &Tx, issue: i64, record: &mut Record) -> Result<(), CoreError>
         Some((ask, about)) if about == commit => Some((ask, about)),
         _ => {
             let name = issue_name(tx.conn, issue)?;
+            let why = if record.nobody {
+                "No reviewer is available"
+            } else {
+                "The reviewer is no longer available"
+            };
             let text = format!(
-                "No reviewer is available for {name}. Its pull request waits. Open the issue to see \
+                "{why} for {name}. Its pull request waits. Open the issue to see \
                  why and ask again, or skip the remaining reviews. You can change the reviewers in \
                  Team settings > Reviews."
             );
@@ -878,7 +1051,7 @@ fn patch(conn: &Connection, record: &Record) -> Result<String, CoreError> {
         one.line == record.line
             && one.who == record.assigned
             && !one.changes.is_empty()
-            && one.session.as_ref().is_none_or(|session| {
+            && one.session.as_ref().is_some_and(|session| {
                 record
                     .reader
                     .as_ref()
@@ -1084,6 +1257,7 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     let mut was = was.by_line();
     was.told = false;
     was.sent = before.sent.clone();
+    was.paid = before.paid.clone();
     was.notice = before.notice.clone();
     // A later move or merge still counts when undoing a review or a skip.
     was.floor = before.floor.clone();
@@ -1105,6 +1279,7 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
         && was.page.target.is_none()
         && was.floor.is_none()
         && was.sent.is_empty()
+        && was.paid.is_empty()
     {
         None
     } else {
@@ -1130,7 +1305,7 @@ fn reader(tx: &Tx, issue: &Found, record: &Record, revision: i64) -> Result<(), 
     }
     if let Some(shift) = &record.reader
         && shift.is(tx.ctx)
-        && shift.still_here(tx.conn, tx.now)?
+        && still_reading(tx.conn, tx.now, issue, record)?
     {
         return Ok(());
     }
@@ -1172,7 +1347,9 @@ impl Store {
             let mine = writes.as_ref().is_some_and(|s| s.is(ctx));
             page.writer = writes.map(|shift| shift.name);
             if record.rule != choice || !valid_target(conn, ctx, &issue, &record)? {
-                if page.target.is_some() && choice.is_some() {
+                if choice.is_none() {
+                    page.skipped.clear();
+                } else if page.target.is_some() {
                     page.skipped = vec![
                         "The review changed. Ask the writer to request a review on the current branch.".into(),
                     ];
@@ -1197,9 +1374,10 @@ impl Store {
             }
             if page.target.is_some()
                 && (ctx.actor == Actor::Owner || mine)
-                && !matches!(page.state, ReviewState::Passed | ReviewState::Bypassed)
+                && page.state == record.page.state
+                && matches!(page.state, ReviewState::Reading | ReviewState::Checking | ReviewState::Mending)
             {
-                page.next = upcoming(conn, &issue, &record)?;
+                page.next = upcoming(conn, self.now(), &issue, &record)?;
             }
             if let Some(choice) = choice
                 && page.target.is_some()
@@ -1355,6 +1533,11 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
                     }
                     check_patch(delta)?;
                     difference = Some(delta.as_str());
+                } else if !record.credits.is_empty()
+                    && record.patch != 0
+                    && patch_at(tx.conn, record.patch)? == *patch
+                {
+                    record.keep_reads(&choice, target);
                 } else {
                     record.credits.clear();
                 }
@@ -1362,11 +1545,26 @@ fn apply(tx: &Tx, id: &str, change: &ReviewAction) -> Result<Vec<i64>, CoreError
                 record.page.target = Some(target.clone());
                 record.page.required = choice.count;
                 record.page.skipped.clear();
-                record.first = record.page.rounds.len();
-                record.page.number = 1;
+                // Retry clears a stale target while the writer gets the patch. A new
+                // list must not erase an unresolved finding on that same change.
+                let previous = before.page.target.as_ref().or_else(|| {
+                    before
+                        .page
+                        .rounds
+                        .last()
+                        .map(|round| round.checked.as_ref().unwrap_or(&round.target))
+                });
+                if previous != Some(target) {
+                    record.first = record.page.rounds.len();
+                }
+                record.page.number = record.completed();
                 record.asked.clear();
+                record.nobody = false;
+                record.message = None;
+                record.page.by = None;
+                record.page.effort = None;
                 new_patch = Some(patch.as_str());
-                assign(tx, &issue, &mut record, None)?;
+                after_read(tx, &issue, &mut record)?;
             }
         }
         ReviewAction::HandIn { revision, findings } => {
@@ -1687,7 +1885,7 @@ pub(crate) fn removing(tx: &Tx, kind: crate::TrashKind, id: i64) -> Result<(), C
         .query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
         .collect::<Result<Vec<_>, _>>()?;
     for (issue, text) in rows {
-        let mut record: Record = serde_json::from_str(&text)?;
+        let mut record = serde_json::from_str::<Record>(&text)?.by_line();
         pause_model(&mut record);
         record.recipient = None;
         tx.conn.execute(
@@ -1763,23 +1961,27 @@ fn pause_model(record: &mut Record) {
     record.asked.clear();
 }
 
-fn advance(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> {
-    let line = record.line;
-    record.credits.retain(|one| one.line != line);
+fn credit(record: &mut Record) -> Result<(), CoreError> {
+    let line = record.line.ok_or_else(invalid)?;
+    record.credits.retain(|one| one.line != Some(line));
     record.credits.push(Credit {
         who: record.assigned.clone(),
         target: record.page.target.clone().ok_or_else(invalid)?,
         changes: vec![],
-        line,
+        line: Some(line),
         session: record.reader.as_ref().map(|shift| shift.session.clone()),
     });
-    let count = record
-        .credits
-        .iter()
-        .filter(|one| record.is_read(one))
-        .count() as u32;
-    record.page.number = count;
-    if count < record.page.required {
+    record.page.number = record.completed();
+    Ok(())
+}
+
+fn advance(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> {
+    credit(record)?;
+    after_read(tx, issue, record)
+}
+
+fn after_read(tx: &Tx, issue: &Found, record: &mut Record) -> Result<(), CoreError> {
+    if record.page.number < record.page.required {
         record.page.number += 1;
         return assign(tx, issue, record, None);
     }
@@ -1838,7 +2040,8 @@ pub(crate) fn before_sending(conn: &Connection, said: i64) -> Result<(), CoreErr
         )?;
         same_chat(conn, &record, chat)?;
         let model = record.model.as_ref().ok_or_else(invalid)?;
-        if !connected(conn, model.place, &model.model)?
+        if !allowed_maker(conn, &issue, &record, model)?
+            || !connected(conn, model.place, &model.model)?
             || record.sent_already(
                 model.place,
                 &model.model,
@@ -1850,13 +2053,19 @@ pub(crate) fn before_sending(conn: &Connection, said: i64) -> Result<(), CoreErr
         }
         if matches!(model.place, crate::ChatPlace::Key { .. }) {
             let step = record
-                .paid_step(record.line, record.page.state == ReviewState::Checking)
+                .paid_step(record.page.state == ReviewState::Checking)
                 .ok_or_else(invalid)?;
-            let mut sent = record.sent.clone();
-            sent.push((step, model.model.clone()));
+            let line = record.line.ok_or_else(invalid)?;
+            let who = record
+                .rule
+                .as_ref()
+                .and_then(|rule| rule.order.get(line))
+                .ok_or_else(invalid)?;
+            let mut paid = record.paid;
+            paid.push((step, who.clone()));
             conn.execute(
-                "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.sent',json(?1)) WHERE id=?2",
-                params![serde_json::to_string(&sent)?,id],
+                "UPDATE issues SET commit_reviews=json_set(commit_reviews,'$.paid',json(?1)) WHERE id=?2",
+                params![serde_json::to_string(&paid)?,id],
             )?;
         }
     }
@@ -1920,7 +2129,8 @@ impl Store {
                     return Ok(None);
                 }
                 let model = record.model.as_ref().ok_or_else(invalid)?;
-                if !connected(tx.conn, model.place, &model.model)?
+                if !allowed_maker(tx.conn, &issue, &record, model)?
+                    || !connected(tx.conn, model.place, &model.model)?
                     || record.sent_already(
                         model.place,
                         &model.model,
@@ -1994,6 +2204,12 @@ impl Store {
             }
             if before.rule != before.choice(tx.conn, issue.id)?
                 || !valid_target(tx.conn, tx.ctx, &issue, &before)?
+                || !allowed_maker(
+                    tx.conn,
+                    &issue,
+                    &before,
+                    before.model.as_ref().ok_or_else(invalid)?,
+                )?
             {
                 return paused(tx, &issue, &before);
             }

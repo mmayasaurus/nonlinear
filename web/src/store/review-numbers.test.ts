@@ -14,6 +14,15 @@ test('the page says the number of reviews that the core asks for', () => {
   const needs = (project: number | null, type: string | null) => numberAt(team, { project, type }) ?? numberAbove(team, { project, type })
   expect([needs(null, null), needs(null, 'docs'), needs(null, 'chore'), needs(7, null), needs(7, 'docs')]).toEqual([1, 0, 0, 2, 2])
   expect(exceptionsOf(team, new Map([[7, 'Other']])).map(({ project, type }) => [project, type])).toEqual([[null, 'chore'], [null, 'docs'], [7, null]])
+  const off = { ...team, reviewers: { ...team.reviewers, rules: team.reviewers.rules.map((rule) => ({ ...rule, on: false })) } }
+  const place = { project: 7, type: 'docs' }
+  expect(numberAt(off, place) ?? numberAbove(off, place)).toBe(0)
+  expect(numberAt(off, { ...place, type: null })).toBeUndefined()
+  const reviewers = withNumber(team, place, 3)
+  if (!reviewers) throw new Error('Missing project exception')
+  const more = { ...team, reviewers }
+  expect(numberAt(more, place)).toBe(3)
+  expect(numberAbove(more, place)).toBe(2)
   // A project with a list of its own has its number there, and loses nothing of the list.
   const own = { ...team, reviewers: { rules: [...team.reviewers.rules, { project: 7, on: true, count: 3, take_next: false, order: [{ agent: 1 }] }] } }
   expect(withNumber(own, { project: 7, type: null }, 0)).toEqual({ rules: [own.reviewers.rules[0], { project: 7, on: false, count: 3, take_next: false, order: [{ agent: 1 }] }] })
