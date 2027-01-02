@@ -686,7 +686,7 @@ test.describe('the list and the board', () => {
 
 test.describe('the page of an issue', () => {
   /** An issue with three lines of "Done means", and its page. */
-  async function opened({ nonlinear, openWindow }: { nonlinear: Nonlinear; openWindow: (how?: { path?: string; mayComplain?: boolean; causes?: readonly RegExp[] }) => Promise<Page> }, more: Partial<NewIssue> = {}, mayComplain = false) {
+  async function opened({ nonlinear, openWindow }: { nonlinear: Nonlinear; openWindow: (how?: { path?: string; mayComplain?: boolean; causes?: RegExp[] }) => Promise<Page> }, more: Partial<NewIssue> = {}, mayComplain = false) {
     const status = await statusNamed(nonlinear, 'To do')
     const id = await file(nonlinear.call, 'Dye the wool', { status, description: 'With indigo.', done_means: ['It is blue', 'It is dry', 'It is packed'], ...more })
     const page = await openWindow({ path: `/issue/${id}`, mayComplain, causes: [/ResizeObserver loop completed with undelivered notifications/] })
