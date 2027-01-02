@@ -945,7 +945,7 @@ impl Work {
         let decision = Self::for_program(model.place, rights.decision.clone());
         let mut words = format!("{} · {}", decision.description(), visible(&decision.source));
         if decision.mode == Permission::Go {
-            words.push_str(". It can delete files and send data out without asking.");
+            words.push_str(". It can delete files and send data outside this Mac without asking.");
         }
         if Self::is_codex(model.place) {
             words.push('\n');
@@ -1031,7 +1031,7 @@ pub(crate) fn switch(
     };
     if !available(app, model.place) {
         return Err(Refusal::invalid(
-            "This AI can’t work in a folder yet. Choose Just talk first.",
+            "This AI can’t work in a folder yet. Open Project access… and choose Just talk first.",
         ));
     }
     let check = || {
@@ -1084,9 +1084,9 @@ pub(crate) fn switch(
             .ok_or_else(|| Refusal::invalid(MOVED))?
             .desk;
         let pane = WorkPane {
-            title: "Let another AI work in this folder?",
+            title: "Allow this AI and account to access this folder?",
             text: format!(
-                "{}\nAccount · {}\n\nIt gets the conversation so far, or a handoff for a long chat.\n{}\n{}\n\nThe checkbox applies to all project chats on this Mac.",
+                "{}\nAccount · {}\n\nThe new model receives the conversation so far, or a handoff if the chat is long.\n{}\n{}\n\nIf you select “Don’t ask again,” your choice applies to all project chats on this Mac.",
                 next.description(),
                 visible(&rights.account),
                 summary,
@@ -1095,7 +1095,7 @@ pub(crate) fn switch(
             choices: vec![WorkChoice::Switch],
         };
         pane.show(desk.as_ref())?
-            .ok_or_else(|| Refusal::invalid("The switch was cancelled. Choose again to switch."))?
+            .ok_or_else(|| Refusal::invalid("Switch canceled. Choose a model again to switch."))?
             .suppress
     } else {
         false

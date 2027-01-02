@@ -259,7 +259,7 @@ fn question(
 ) -> Result<Option<String>, CoreError> {
     if key == ASK_SWITCH {
         return Ok((to == false && from != to).then(|| {
-            "Stop asking before another AI works in a chat’s folder? When you switch AIs or accounts, the new one will get the conversation and access to that folder under its permissions. This applies to all project chats on this Mac.".into()
+            "Stop asking before you switch AIs or accounts? The new AI or account will receive the conversation and have access to the project folder according to its permissions. This applies to all project chats on this Mac.".into()
         }));
     }
     if key.starts_with(PREFIX) {
@@ -521,7 +521,7 @@ pub struct Switch {
 pub(crate) fn switch_off(conn: &Connection, chat: i64) -> Result<Option<&'static str>, CoreError> {
     if !crate::handoff::between_replies(conn, chat)? {
         return Ok(Some(
-            "Finish the reply or answer the open question before switching.",
+            "Wait for the reply to finish or answer the open question before switching.",
         ));
     }
     if crate::handoff::pending(conn, chat)?
@@ -564,7 +564,7 @@ impl Switch {
             }
             _ => {
                 return Err(CoreError::Invalid(
-                    "This model can only talk. Choose Just talk first.".into(),
+                    "This model can’t work in a folder. Choose Just talk first.".into(),
                 ));
             }
         };

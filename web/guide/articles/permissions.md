@@ -13,16 +13,16 @@ Open `screen:/preferences/permissions` to choose what agents can do in a project
 
 ## Good to know
 
-- Under **All chats**, choose `button:Ask me before anything` or `button:Ask me for the risky things`. The second lets agents read and edit existing files in their project copy. New commands need your permission.
-- Override defaults beside projects or chats, or under `button:More options` for teams and agents. Defaults show their source.
+- Under **All chats**, choose `button:Ask me before anything` or `button:Ask me for the risky things`. **Ask me for the risky things** lets agents read and edit existing files in their project copy. They ask before running new commands.
+- Choose different permissions beside projects or chats. For teams and agents, open `button:More options`. Defaults show their source.
 - Below the chat, choose a permission for **This chat** or **All chats**. For `button:Go ahead`, try `key:command` and search for “Bypass permissions” or “Full Access”.
 - Choose **1 hour**, **Custom…** or **Always**. For **Custom…**, enter minutes, hours, days or a stop time. Press `button:Turn on`. Confirm wider access on your Mac.
 - **Go ahead** lets agents delete files and send data outside this Mac without asking. It stays visible. When time runs out, the current step can finish. **Ask me before anything** applies even if the default allows more. Nonlinear restarts the program in the same chat for your next request.
 - Chat permissions come first, then the agent’s. **By AI** groups models across accounts. For exceptions, choose `button:Set permissions by AI…` beside a project.
-- Projects inherit their teams’ strictest setting. Assigned teams can only tighten it. Outside projects, their strictest setting applies. **Every team** adds no team permissions.
+- Projects inherit their teams’ strictest setting. An agent’s teams can only make permissions stricter. Outside projects, the strictest team applies. **Every team** adds no team permissions.
 - The stricter project or AI setting normally wins, including for memory and rule files. See **By AI**.
-- **Ask before another AI works in a chat’s folder** starts on. To switch AIs or accounts without asking, turn it off and confirm on your Mac. Or tick **Don’t ask me again when I switch AIs** and choose **Switch AI**. Cancelling changes nothing.
-- This applies to all project chats on this Mac. The picker still shows the folder and permissions. Restoring a backup turns the question back on.
+- **Ask before switching AIs or accounts in project chats** is on by default. To stop these prompts, turn it off and confirm. Or select **Don’t ask again when I switch AIs or accounts**, then **Switch AI**. Canceling changes nothing.
+- It applies to the whole Mac. The picker still shows the folder and permissions. Restoring a backup turns these prompts back on.
 - Changing **All chats** leaves exceptions in place. Choose `button:Apply to all…` to review the exceptions before replacing them. Press `key:undo` once to restore them all.
 - With folder access, Codex can edit files and run commands there even after **Go ahead** ends. It can read outside the folder. Extra access needs approval. Your Mac still asks about sign-ins, closing accounts, first folder access, spending and GitHub.
 - Restoring a backup resets permissions to **Ask me before anything**. Only you can grant access.

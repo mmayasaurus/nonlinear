@@ -167,7 +167,7 @@ test('a project chat shows the next AI’s rights, keeps the draft and marks the
   const find = settings.getByRole('searchbox', { name: 'Find a setting' })
   await find.fill('switch AIs')
   await find.press('Enter')
-  const ask = settings.getByRole('switch', { name: 'Ask before another AI works in a chat’s folder' })
+  const ask = settings.getByRole('switch', { name: 'Ask before switching AIs or accounts in project chats' })
   await expect(ask).toBeChecked()
   await expect(ask).toBeEnabled()
   await ask.press('Space')

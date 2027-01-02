@@ -602,7 +602,9 @@ pub fn work_pane(
     let suppress = if pane.choices == [WorkChoice::Switch] {
         alert.setShowsSuppressionButton(true);
         let button = alert.suppressionButton().ok_or(CANNOT_OPEN)?;
-        button.setTitle(&NSString::from_str("Don’t ask me again when I switch AIs"));
+        button.setTitle(&NSString::from_str(
+            "Don’t ask again when I switch AIs or accounts",
+        ));
         Some(button)
     } else {
         None

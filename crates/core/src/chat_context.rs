@@ -470,9 +470,9 @@ pub(crate) fn describe(side: &Value) -> String {
     let value = &side["value"];
     if side["key"] == permissions::ASK_SWITCH {
         return if value == false {
-            "Switch AIs in a chat’s folder without asking".into()
+            "Switch AIs or accounts in project chats without asking".into()
         } else {
-            "Ask before another AI works in a chat’s folder".into()
+            "Ask before switching AIs or accounts in project chats".into()
         };
     }
     if let ["chat-context", "agent", chat] = parts.as_slice() {

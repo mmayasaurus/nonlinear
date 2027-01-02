@@ -188,8 +188,8 @@ export function OtherModel({ what, current, isChosen = false, along, onPick, ...
   const off = pick.off ?? (!work ? undefined
     : work.asking || page.chat.has_open_ask ? 'Answer the open question before switching.'
     : page.chat.state === 'writes' || page.chat.state === 'starts' ? 'Wait for the reply to finish before switching.'
-    : page.switch_off ?? (current?.saving?.model?.isSaving ? 'Waiting for the switch…' : undefined))
-  const talkOnly = 'This AI can’t work in a folder yet. Choose Just talk in Project access.'
+    : page.switch_off ?? (current?.saving?.model?.isSaving ? 'A switch is already in progress.' : undefined))
+  const talkOnly = 'This AI can’t work in a folder yet. Open Project access… and choose Just talk.'
   const unavailable = (model: ModelView) => !work ? undefined : !model.can_work ? talkOnly
     : !page.switches?.[model.id] ? 'The model list changed. Reopen the chat and choose again.' : undefined
   return (
@@ -222,7 +222,7 @@ export function OtherModel({ what, current, isChosen = false, along, onPick, ...
       above={(model) => (
         <div className="pick-says">
           <h2>{name}</h2>
-          <p>{work ? 'The model gets the conversation so far, or a handoff for a long chat.' : says}{along !== undefined && ` ${along}`}</p>
+          <p>{work ? 'The new model receives the conversation so far, or a handoff if the chat is long.' : says}{along !== undefined && ` ${along}`}</p>
           {work && (off ? <p role="status"><Words>{off}</Words></p> : model && (
             unavailable(model) ? <>
               <p role="status">{unavailable(model)}</p>

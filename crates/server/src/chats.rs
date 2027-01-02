@@ -646,7 +646,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         let different = run.place != new.place || run.model != new.model;
         if different && talks.book().work.contains_key(&chat) {
             return Err(Refusal::invalid(
-                "This chat works in a folder. Open the chat, click the model name and choose the model there.",
+                "This chat has folder access. Open the chat and click the model name to choose another model.",
             ));
         }
         Ok(different)

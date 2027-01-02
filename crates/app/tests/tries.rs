@@ -3409,7 +3409,7 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
         );
         thread::sleep(A_MOMENT);
         if tick {
-            app.press("Don’t ask me again when I switch AIs");
+            app.press("Don’t ask again when I switch AIs or accounts");
         }
         if button == Some("Escape") {
             assert_eq!(app.does("escape"), true);
