@@ -1011,7 +1011,7 @@ const windowKinds = {
   code_run_pane: 'once',
   code_run_stop: 'once',
   code_run_last: 'once',
-  code_run_send: 'once',
+  code_run_send: 'changes',
   tools: 'looks',
   same_tool: 'changes',
   set_chat_context: 'changes',

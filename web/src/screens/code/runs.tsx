@@ -186,8 +186,13 @@ const ASK = 'Can you check the output and tell me what went wrong?'
 /** How often the output is read while something runs, in milliseconds. */
 const EVERY = 1000
 
+/** Only a run leads to the comment on its output, and none outlives the app. */
+export function KeptOutputComment({ id, drop, isGone = true }: { id: string; drop: (name: string) => void; isGone?: boolean }) {
+  return <YouWereWriting {...useDrafts(id)} drop={drop} gone={(name) => (isGone && name === OUTPUT_COMMENT ? placeInWords(name) : null)} />
+}
+
 /** Both in one work folder, with what the store has. Nothing at all in an app without the pane. */
-export function useRuns({ id, folder, path, issue }: { id: string; folder: string; path: string; issue: Pick<IssueView, 'claim'> | undefined }) {
+export function useRuns({ id, folder, path, issue, drop }: { id: string; folder: string; path: string; issue: Pick<IssueView, 'claim'> | undefined; drop: (name: string) => void }) {
   const store = useStore()
   const off = useNotNow()
   const look = { window: { code_runs: { id, folder } } } as const
@@ -222,10 +227,8 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
     next = setTimeout(read, EVERY)
     return () => { closed = true; clearTimeout(next) }
   }, [store, number, live])
-  // Only a run leads to the comment on its output, and none outlives the app.
-  const lost = runs && !runs.run.last && !runs.test.last && writing.drafts[OUTPUT_COMMENT]
-    && <YouWereWriting {...writing} gone={(name) => (name === OUTPUT_COMMENT ? placeInWords(name) : null)} />
-  if (!runs?.offered) return { buttons: null, panel: lost }
+  const kept = <KeptOutputComment {...{ id, drop }} isGone={!!runs && !runs.run.last && !runs.test.last} />
+  if (!runs?.offered) return { buttons: null, panel: null, kept }
   return {
     buttons: (['run', 'test'] as const).map((kind) => {
       const last = runs[kind].last
@@ -236,7 +239,8 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
         </Button>
       )
     }),
-    panel: (lost || open) && <>{lost}{open && <>
+    kept,
+    panel: open && <>
       <RunPanel {...{ runs, text, off }} kind={open} onKind={show} folder={path}
         problem={asking.refused ?? stopping.refused ?? runs.why_not ?? unseen ?? unread}
         isAsking={asking.isSaving}
@@ -264,6 +268,6 @@ export function useRuns({ id, folder, path, issue }: { id: string; folder: strin
             toast({ text: `Output sent to ${id}` })
           })
         }} />}
-    </>}</>,
+    </>,
   }
 }

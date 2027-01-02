@@ -22,7 +22,7 @@ import type { Side } from './changes.tsx'
 import { CodeTab, NoFolder, OpenFile, type OpenFileProps } from './code.tsx'
 import { first, inOrder } from './files.ts'
 import { useCodeNotes, type CodeNotes } from './use-notes.tsx'
-import { useRuns } from './runs.tsx'
+import { KeptOutputComment, useRuns } from './runs.tsx'
 
 // The Code tab of an issue, with what the store has.
 
@@ -70,6 +70,7 @@ function WithoutFolder({ id, drop, problem }: Pick<WorkProps, 'id' | 'drop'> & {
     {problem
       ? <Empty icon="folder" title="Can’t show the work folder">{problem}</Empty>
       : <><div className="pane-lost">{notes.lost}</div>{notes.loose}{notes.missing && <p role="status"><Words>{notes.missing}</Words></p>}<NoFolder issue={id} /></>}
+    <KeptOutputComment {...{ id, drop }} />
     {book.problem && <p role="alert">{book.problem}</p>}
     <DraftPicker drafts={drafts} label="Copy draft" choose={(item) => {
       choose(item.interrupted ? item.key : undefined)
@@ -150,7 +151,7 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
       }
     },
   })
-  const runs = useRuns({ id, folder: folder.n, path: folder.path, issue })
+  const runs = useRuns({ id, folder: folder.n, path: folder.path, issue, drop })
   return (
     <CodeTab {...{ crew, issue, folder, against, look, problem, path, follows, notes, ...rest }}
       onOpen={(to) => {
@@ -170,7 +171,7 @@ function Work({ id, folder, against, drop, ...rest }: WorkProps) {
         <OpenIn id={id} folder={folder.n} />
         {runs.buttons}
       </>}
-      below={runs.panel}
+      below={<>{runs.kept}{runs.panel}</>}
       open={(change, details) => look && (
         <ReadFile folder={folder.n} {...{ id, against, change, look, side, ...details }} onSide={setSide} onEdit={() => { begin(change.path) }} notesOf={notes.forFile} />
       )} />
