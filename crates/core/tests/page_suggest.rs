@@ -7,8 +7,9 @@ use common::bin::{empty, put_back, trash};
 use nonlinear_core::testing::{Agent, Bench, owner_ctx};
 use nonlinear_core::{CoreError, Ctx, InboxFilter, ReadLines, SignOn, TrashKind};
 use nonlinear_wire::{
-    AnswerSuggestions, NewPage, PageAction, PageHow, PageSuggestions, SuggestionAnswer as Answer,
-    SuggestionEnd, SuggestionStays as Stays, SuggestionsAnswered, SuggestionsOf, WritePage, Wrote,
+    AnswerSuggestions, NewPage, PageAccess, PageAction, PageFor, PageHow, PageSuggestions,
+    SuggestionAnswer as Answer, SuggestionEnd, SuggestionStays as Stays, SuggestionsAnswered,
+    SuggestionsOf, WritePage, Wrote,
 };
 
 const BASE: &str = "# Claims\n\nA claim ends after 30 quiet minutes.\n\nAsk who has it.\n\n\
@@ -42,6 +43,7 @@ impl World {
             private: false,
             only_owner_writes: !writes,
             suggests,
+            from: None,
         });
     }
 
@@ -595,6 +597,7 @@ fn withdraw_trash_restore_and_loss_of_rights_in_an_open_inbox() {
         private: true,
         only_owner_writes: true,
         suggests: true,
+        from: None,
     });
     assert!(refused(w.answer(&b.ctx(), &[id], Answer::Accept, None)));
     assert!(s.suggestions(&a.ctx(), &SuggestionsOf::One(id), 0).is_err());
@@ -640,6 +643,7 @@ fn a_copy_and_a_move_give_nobody_other_rights() {
             private: false,
             only_owner_writes,
             suggests,
+            from: None,
         };
         s.change_page(&owner_ctx(), page, &change).unwrap();
     };
@@ -787,4 +791,262 @@ fn nothing_is_decided_about_words_that_nobody_has_read() {
     assert!(s.answer_suggestions(&owner_ctx(), &blind).is_err());
     let said = s.answer_suggestions(&owner_ctx(), &both).unwrap();
     assert_eq!((said.done, said.skipped.len()), (vec![other], 1));
+}
+
+/// The owner's window sends what it began from, and not which version that was. Whatever happened to
+/// the page meanwhile, the page stays as it is and the words wait beside it.
+#[test]
+fn the_owner_can_suggest_from_whatever_their_window_showed() {
+    let w = World::new();
+    let a = w.b.agent("agent-a", "one");
+    let suggest = |start: &str, text: &str| {
+        let write = WritePage {
+            page: w.page,
+            text: text.into(),
+            start: Some(start.into()),
+            suggest: Some(true),
+            why: Some("Clearer.".into()),
+            ..Default::default()
+        };
+        match w.b.store.write_page(&owner_ctx(), &write).unwrap() {
+            Wrote::Suggested { ids, .. } => ids,
+            other => panic!("{other:?}"),
+        }
+    };
+    // An agent writes at the same time, somewhere else and in the same place.
+    let text = w.b.store.page(&a.ctx(), w.page, None).unwrap().text;
+    w.write(&a.ctx(), &text.replace("Ask who has it.", "Ask first."), "")
+        .unwrap();
+    let now = w.text();
+    let mine = BASE.replace("ends after", "expires after");
+    let one = suggest(BASE, &mine);
+    assert_eq!(one.len(), 1);
+    assert_eq!(w.text(), now);
+    let all = w.all(&owner_ctx());
+    assert_eq!(
+        (all.waiting.len(), all.waiting[0].author.as_str()),
+        (1, "owner")
+    );
+    assert!(all.waiting[0].may_decide && all.waiting[0].changed.is_empty());
+    let other = suggest(BASE, &BASE.replace("Ask who has it.", "Ask the owner."));
+    let all = w.all(&owner_ctx());
+    let both = all.waiting.iter().find(|one| one.id == other[0]).unwrap();
+    assert_eq!(both.changed[0].text.as_deref(), Some("Ask the owner."));
+    // Written on after the first one was sent: only what is new is another suggestion.
+    let more = suggest(&mine, &mine.replace("Last.", "The end."));
+    assert_eq!(w.all(&owner_ctx()).waiting.len(), 3);
+    // A text that never was the page.
+    let strange = BASE.replace("The notes stay.", "Notes stay for good.");
+    let last = suggest(&strange, &strange.replace("Nobody else", "No one else"));
+    assert_eq!((more.len(), last.len()), (1, 1));
+    assert_eq!(w.text(), now);
+    let versions = w.b.store.page_versions(&owner_ctx(), w.page).unwrap();
+    assert_eq!(versions.len(), 2);
+    w.answer(&owner_ctx(), &last, Answer::Accept, None).unwrap();
+    assert!(w.text().contains("No one else") && w.text().contains("The notes stay."));
+}
+
+/// Each agent has its own rights, whoever asks and wherever the page lies, and nobody gets more by a move.
+#[test]
+fn single_agents_read_suggest_or_write_and_the_others_see_nothing() {
+    let w = World::new();
+    let s = &w.b.store;
+    let [a, b, c, d] = ["a", "b", "c", "d"].map(|n| w.b.agent(&format!("agent-{n}"), n));
+    let new = |parent| {
+        let new = NewPage {
+            name: "Inside".into(),
+            text: BASE.into(),
+            parent,
+            ..Default::default()
+        };
+        s.new_page(&owner_ctx(), &new).unwrap()
+    };
+    let change = |page, action: PageAction| s.change_page(&owner_ctx(), page, &action);
+    let access = |page| s.page(&owner_ctx(), page, None).unwrap().access.unwrap();
+    let only_from = |from: String, all: &[(&str, PageAccess)]| PageAction::AccessFor {
+        agents: (all.iter())
+            .map(|(agent, access)| PageFor {
+                agent: (*agent).into(),
+                access: *access,
+            })
+            .collect(),
+        from,
+    };
+    let only = |page, all: &[(&str, PageAccess)]| only_from(access(page), all);
+    let child = new(Some(w.page));
+    let some = only(
+        w.page,
+        &[
+            ("agent-a", PageAccess::Read),
+            ("agent-b", PageAccess::Suggest),
+            ("agent-c", PageAccess::Write),
+        ],
+    );
+    change(w.page, some).unwrap();
+    let can = |agent: &Agent, page| match s.page(&agent.ctx(), page, None) {
+        Err(CoreError::NotFound(_)) => "nothing",
+        Err(other) => panic!("{other:?}"),
+        Ok(view) => {
+            // Nobody hears who else there is.
+            assert!(view.only.is_empty() && !view.line.only_some && view.access.is_none());
+            match (view.line.only_owner_writes, view.line.suggests) {
+                (false, _) => "write",
+                (true, true) => "suggest",
+                (true, false) => "read",
+            }
+        }
+    };
+    let all = |page| [&a, &b, &c, &d].map(|agent| can(agent, page));
+    assert_eq!(all(w.page), ["read", "suggest", "write", "nothing"]);
+    // What lies in it is no way around that, and neither is a list or a search.
+    assert_eq!(all(child), ["read", "suggest", "write", "nothing"]);
+    assert_eq!(s.pages(&d.ctx(), None, "claim").unwrap().len(), 0);
+    assert_eq!(s.pages(&a.ctx(), None, "claim").unwrap().len(), 2);
+    let line = s.page(&owner_ctx(), w.page, None).unwrap();
+    assert!(line.line.only_some && !line.line.private);
+    assert_eq!(line.only.len(), 3);
+    // The page inside says nothing of that itself, and the owner hears who can open it all the same.
+    let inside = s.page(&owner_ctx(), child, None).unwrap();
+    assert!(inside.line.only_some);
+    assert_eq!(inside.only, line.only);
+    // Only what somebody chose goes out with all the others.
+    assert!(s.pages_for_export(&owner_ctx(), None).unwrap().is_empty());
+    let chosen = s.pages_for_export(&owner_ctx(), Some(w.page)).unwrap();
+    assert_eq!(chosen.len(), 2);
+
+    // The same write is refused, waits beside the page, or is the page, by who sends it.
+    let text = |to: &str| BASE.replace("Ask who has it.", to);
+    assert!(matches!(
+        w.write(&a.ctx(), &text("A."), ""),
+        Err(CoreError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.write(&d.ctx(), &text("D."), ""),
+        Err(CoreError::NotFound(_))
+    ));
+    let Wrote::Suggested { ids, .. } = w.write(&b.ctx(), &text("B."), "Why").unwrap() else {
+        panic!("It waits.");
+    };
+    assert_eq!(w.text(), BASE);
+    // Who decides is chosen apart from that, and only among those who can do something here.
+    let deciders = ["agent-a", "agent-b", "agent-c", "agent-d"].map(String::from);
+    change(w.page, PageAction::Deciders(deciders.to_vec())).unwrap();
+    let now = w.seen(&ids, Answer::Accept, None);
+    assert!(matches!(
+        s.answer_suggestions(&a.ctx(), &now),
+        Err(CoreError::Forbidden(_))
+    ));
+    assert!(matches!(
+        s.answer_suggestions(&b.ctx(), &now),
+        Err(CoreError::Forbidden(_))
+    ));
+    assert!(matches!(
+        s.answer_suggestions(&d.ctx(), &now),
+        Err(CoreError::NotFound(_))
+    ));
+    assert_eq!(s.answer_suggestions(&c.ctx(), &now).unwrap().done, ids);
+    assert!(w.text().contains("B."));
+
+    // Out of there it would suddenly have its own rights, and those are for everybody.
+    let moved = s.move_page(&owner_ctx(), child, None, None).unwrap();
+    assert_eq!(all(child), ["read", "suggest", "write", "nothing"]);
+    s.undo(&owner_ctx(), moved[0], None).unwrap();
+    assert_eq!(all(child), ["read", "suggest", "write", "nothing"]);
+    // A page that only one sees goes into another and out again.
+    let own = new(None);
+    change(own, only(own, &[("agent-d", PageAccess::Write)])).unwrap();
+    s.move_page(&owner_ctx(), own, Some(w.page), None).unwrap();
+    assert_eq!(all(own), ["nothing"; 4]);
+    s.move_page(&owner_ctx(), own, None, None).unwrap();
+    assert_eq!(all(own), ["nothing"; 4]);
+    // More than what it lies in gives, or nobody at all.
+    assert!(change(child, only(child, &[("agent-a", PageAccess::Write)])).is_err());
+    assert!(change(child, only(child, &[])).is_err());
+
+    let copy = s.duplicate_page(&owner_ctx(), w.page).unwrap();
+    assert_eq!(all(copy), ["read", "suggest", "write", "nothing"]);
+    // Whoever is retired loses it, and with the last one the page isn't for everybody.
+    change(copy, only(copy, &[("agent-a", PageAccess::Read)])).unwrap();
+    trash(&w.b, TrashKind::Crew, a.id);
+    assert_eq!([&b, &c, &d].map(|agent| can(agent, copy)), ["nothing"; 3]);
+    assert!(s.page(&owner_ctx(), copy, None).unwrap().line.private);
+    w.access(true, false);
+    assert_eq!([&b, &c, &d].map(|agent| can(agent, w.page)), ["write"; 3]);
+
+    // What a window sends that was behind gives nobody more than they have now, in any order.
+    let read = PageAccess::Read;
+    change(
+        w.page,
+        only(w.page, &[("agent-b", read), ("agent-c", read)]),
+    )
+    .unwrap();
+    let old = access(w.page);
+    change(w.page, only(w.page, &[("agent-c", read)])).unwrap();
+    let all_read = PageAction::Access {
+        private: false,
+        only_owner_writes: true,
+        suggests: false,
+        from: Some(old.clone()),
+    };
+    let late = only_from(
+        old.clone(),
+        &[("agent-b", read), ("agent-c", read), ("agent-d", read)],
+    );
+    assert!(change(w.page, late).is_err() && change(w.page, all_read).is_err());
+    assert_eq!(
+        [&b, &c, &d].map(|agent| can(agent, w.page)),
+        ["nothing", "read", "nothing"]
+    );
+    // To take access away it is never too late.
+    let hide = PageAction::Access {
+        private: true,
+        only_owner_writes: true,
+        suggests: false,
+        from: Some(old),
+    };
+    change(w.page, hide).unwrap();
+    assert_eq!(can(&c, w.page), "nothing");
+
+    // One can read what this page lies in, and another one this page. So nobody can open it.
+    change(
+        w.page,
+        only(w.page, &[("agent-b", read), ("agent-c", read)]),
+    )
+    .unwrap();
+    let inner = new(Some(w.page));
+    change(inner, only(inner, &[("agent-b", read)])).unwrap();
+    change(w.page, only(w.page, &[("agent-c", read)])).unwrap();
+    let line = s.page(&owner_ctx(), inner, None).unwrap().line;
+    assert!(line.private && !line.only_some);
+}
+
+/// Whoever gets access to the project later finds the limits that were there before the move.
+#[test]
+fn a_moved_page_keeps_its_limits_for_agents_that_come_later() {
+    let w = World::new();
+    let s = &w.b.store;
+    w.b.agent("agent-a", "one");
+    let inside = NewPage {
+        name: "Inside".into(),
+        text: BASE.into(),
+        parent: Some(w.page),
+        ..Default::default()
+    };
+    let child = s.new_page(&owner_ctx(), &inside).unwrap();
+    w.change(PageAction::AccessFor {
+        agents: vec![PageFor {
+            agent: "agent-a".into(),
+            access: PageAccess::Write,
+        }],
+        from: "write".into(),
+    });
+    s.move_page(&owner_ctx(), child, None, None).unwrap();
+    // As with one of another team: nobody who was there at the move could see less than now.
+    let late = w.b.agent("agent-b", "two");
+    assert!(matches!(
+        s.page(&late.ctx(), child, None),
+        Err(CoreError::NotFound(_))
+    ));
+    let view = s.page(&owner_ctx(), child, None).unwrap();
+    assert_eq!((view.line.only_some, view.only.len()), (true, 1));
 }

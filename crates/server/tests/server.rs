@@ -4269,6 +4269,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
+        | WindowOp::SawPage { .. }
         | WindowOp::SetCrewTalk { .. }
         | WindowOp::PreviewUndo { .. }
         | WindowOp::ChangeFinding(_)
@@ -4303,6 +4304,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PagesMap { .. }
         | WindowOp::IssuesLines { .. }
         | WindowOp::FarPicture { .. }
+        | WindowOp::PageSince { .. }
         | WindowOp::PageNamedIn { .. }
         | WindowOp::IssuePageLinks { .. }
         | WindowOp::TextPageLinks { .. }

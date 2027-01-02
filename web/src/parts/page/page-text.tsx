@@ -1,4 +1,6 @@
-import { use, useEffect, useState, type ComponentType, type RefObject } from 'react'
+import { use, useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from 'react'
+import type { ChangedPlace } from '../changed.ts'
+import { BesidePlaces, PlaceBar } from './beside.tsx'
 import { isTooMuchToEdit, Markdown, PagesAround, type PageHref, type Slot } from '../markdown.tsx'
 import type EditorType from './editor.tsx'
 import './page.css'
@@ -27,6 +29,9 @@ export interface Writes {
   issues?: readonly { id: string; title: string }[] | undefined
 }
 
+/** What others changed in the text. `stay`: somebody is writing, so nobody can say anew where it is. */
+export type Marks = readonly ChangedPlace[] | 'stay'
+
 export interface PageTextProps {
   /** Markdown. Nothing else is the truth about a page. */
   text: string
@@ -40,6 +45,10 @@ export interface PageTextProps {
   slots?: readonly Slot[]
   /** The lines of the slots count in this very text. Else they are those of the text as it is saved. */
   areLinesOurs?: boolean
+  /** Marked in the text, which can be written all the same. */
+  marks?: Marks | undefined
+  /** What stands beside a mark, by its number from 1. */
+  who?: ((place: number) => ReactNode) | undefined
   /** Where a page of this name is, for `[[How claims work]]`. */
   pages?: PageHref | undefined
 }
@@ -50,8 +59,9 @@ export const canWriteHere = (text: string) => !isTooMuchToEdit(text)
 
 /** The one door through which a page gets its text. The editor is only fetched for a page that can be
     written. Until it is there, and where it can't be opened, the text can be read. */
-export function PageText({ text, onText, writes, name, slots = noSlots, areLinesOurs = true, pages: given }: PageTextProps) {
+export function PageText({ text, onText, writes, name, slots = noSlots, areLinesOurs = true, marks, who, pages: given }: PageTextProps) {
   const around = use(PagesAround)
+  const box = useRef<HTMLDivElement>(null)
   const pages = given ?? around
   const [Editor, setEditor] = useState<ComponentType<Parameters<typeof EditorType>[0]>>()
   const [hasFailed, setFailed] = useState(false)
@@ -69,15 +79,16 @@ export function PageText({ text, onText, writes, name, slots = noSlots, areLines
   const toRead = (
     <>
       {!areLinesOurs && slots.map(({ key, show }) => <div key={key} className="markdown-slot">{show}</div>)}
-      <Markdown text={text} pages={pages} {...(areLinesOurs && slots.length > 0 && { slots })} />
+      <Markdown text={text} pages={pages} {...(areLinesOurs && slots.length > 0 && { slots })} {...(areLinesOurs && marks && marks !== 'stay' && { places: marks })} />
     </>
   )
   return (
-    <div className="page-text" role="group" aria-label={`${name}, the text`}>
+    <div ref={box} className="page-text" role="group" aria-label={`${name}, the text`}>
       {hasFailed && writes && <p role="alert" className="page-only-read">This page can’t be edited here. Open the More menu, then choose Show as text.</p>}
       {writes && Editor && !hasFailed ? (
-        <Editor {...writes} {...{ text, onText, name, slots, areLinesOurs, pages }} onFail={() => { setFailed(true); writes.field?.failed() }}>{toRead}</Editor>
+        <Editor {...writes} {...{ text, onText, name, slots, areLinesOurs, marks, pages }} onFail={() => { setFailed(true); writes.field?.failed() }}>{toRead}</Editor>
       ) : toRead}
+      {(marks === 'stay' || (marks && marks.length > 0)) && <BesidePlaces box={box} isNear>{(place) => <PlaceBar>{who?.(Number(place))}</PlaceBar>}</BesidePlaces>}
     </div>
   )
 }

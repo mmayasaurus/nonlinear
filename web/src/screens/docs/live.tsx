@@ -3,7 +3,7 @@ import { Segments } from '../../parts/segments.tsx'
 import { Button } from '../../parts/button.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useBasics, useNotNow, usePref, useRows, useStore, useWhichData } from '../../store/hooks.tsx'
-import { usePageWriting } from '../../store/pages.ts'
+import { usePageSuggesting, usePageWriting } from '../../store/pages.ts'
 import type { Store } from '../../store/store.ts'
 import type { NewPage } from '../../wire/NewPage.ts'
 import type { PageAction } from '../../wire/PageAction.ts'
@@ -28,6 +28,7 @@ import { ALL_DOCS } from './docs-table.tsx'
 import { DocsFolders } from '../folders/live.tsx'
 import { Docs } from './home.tsx'
 import type { DocsView, OldVersions, OpenPage, ProjectFile } from './made-of.ts'
+import { usePageSince } from './since.ts'
 import { Pages } from './pages.tsx'
 
 const asks = (page: number, version: number | null = null) => ({ page: { page, version, section: null } })
@@ -43,6 +44,9 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const at = useMemo(() => readPlace(found), [found])
   const { answer, isGone, problem } = useAnswer(asks(page), follows)
   const fields = usePageWriting(page, answer)
+  const suggesting = usePageSuggesting(page, answer)
+  const send = useSaidHere(true)
+  const { changed, left_out, since } = usePageSince(page, answer, (change) => send({ owner: { change_page: { page, change } } }).then(() => undefined))
   const { answer: versions, problem: noVersions } = useAnswer({ page_versions: { page } }, follows)
   const { all, names, href, problem: noNames } = usePageNames(answer?.targets)
   // About lists backlinks. The editor can suggest any issue.
@@ -50,29 +54,32 @@ function usePage(page: number, needsAbout: boolean): OpenPage {
   const issues = named?.flatMap((one) => ('status_kind' in one ? [one] : []))
   const rows = useRows()
   const go = useGo()
-  const files = usePageFiles({ id: page, project: answer?.line.project ?? null }, answer?.files ?? noFiles)
+  const files = usePageFiles({ id: page, project: answer?.line.project ?? null }, answer?.files ?? noFiles, suggesting.isOn)
   const checked = answer?.line.checked
   const wrong = checked && typeof checked === 'object' && 'wrong' in checked ? checked.wrong : null
+  const inEditor = (text: OpenPage['text']): OpenPage['text'] => ({
+    ...text, onGo: go.to, pageNames: names, issues: rows,
+    onChange: (words) => {
+      if (found && words !== text.value) setFound('')
+      text.onChange(words)
+    },
+  })
   return {
     ...fields,
-    text: {
-      ...fields.text, onGo: go.to, pageNames: names, issues: rows,
-      onChange: (words) => {
-        if (found && words !== fields.text.value) setFound('')
-        fields.text.onChange(words)
-      },
-    },
+    text: inEditor(fields.text),
+    suggesting: { ...suggesting, text: inEditor(suggesting.text) },
     pageFiles: files,
+    since,
     ...(answer && { notes: { version: answer.version, panel: PageNotes }, suggestions: { waiting: answer.suggestions ?? 0, panel: PageReview } }),
     blocks,
     linked: all && ((name) => href(name)),
     problem: answer ? noVersions ?? notNamed ?? noNames : problem,
     page: answer ? {
-      ...answer.line, deciders: answer.deciders ?? [], text: answer.text, checked_at: answer.checked_at,
+      ...answer.line, deciders: answer.deciders ?? [], only: answer.only ?? [], kept_access: answer.access, text: answer.text, checked_at: answer.checked_at,
       ...(at?.id === page && { found: at.version === answer.version ? at : null }),
       beside: answer.beside.map(({ place, ...other }) => ({ ...place, ...other })),
       here: answer.readers.map(({ name, issue }) => ({ name, doing: issue === null ? null : `Reading for ${issue}` })),
-      needs_work: wrong && { text: wrong.words, at: wrong.at }, changed: null, left_out: null,
+      needs_work: wrong && { text: wrong.words, at: wrong.at }, changed, left_out,
     } : isGone ? null : undefined,
     about: needsAbout && answer && versions && all && issues ? {
       versions,
@@ -222,7 +229,8 @@ export function ProjectPages({ project, docs }: { project: number | null; docs: 
       onOpen={(id) => { if (entryNow() === entry) select(String(id)) }}
       {...{ usePage, usePageVersions, isAboutOpen, onAbout, isVersionsOpen, onVersions }}
       onOwner={(page, owner) => change(page, { owner })}
-      onAccess={(page, access) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write', suggests: access === 'suggest' } })}
+      onAccess={(page, access, from) => change(page, { access: { private: access === 'none', only_owner_writes: access !== 'write', suggests: access === 'suggest', ...(from !== undefined && { from }) } })}
+      onAccessFor={(page, agents, from) => change(page, { access_for: { agents, from } })}
       onDeciders={(page, deciders) => change(page, { deciders })}
       onCheck={(page, until, how) => send({ check_page: { page, until, how } }).then(() => undefined)}
       onKeepWords={(page, words) => send({ page_wrong: { page, words } }).then(() => undefined)}
