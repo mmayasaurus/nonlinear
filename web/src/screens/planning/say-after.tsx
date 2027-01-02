@@ -58,6 +58,7 @@ export function OtherCount({ title, label, anchor, returnTo, isOpen, onOpenChang
   const count = /^\s*[1-9]\d*\s*$/.test(typed) && Number.isSafeInteger(Number(typed)) ? Number(typed) : null
   const take = () => {
     if (count === null) return
+    setTyped('')
     onOpenChange(false)
     onChange(count)
   }

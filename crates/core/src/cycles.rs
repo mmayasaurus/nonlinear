@@ -807,8 +807,15 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
     let (start, end): (String, String) = serde_json::from_value(event.before["dates"].clone())?;
     // Changing an end can be undone while the cycle runs. Undo must never
     // move a start into the past or trigger an early close.
+    let passed = || {
+        CoreError::Invalid(
+            "The earlier dates no longer fit. Some of those days have passed, or the cycles around them changed. \
+             Choose new dates in Cycles."
+                .into(),
+        )
+    };
     if start <= today(tx.now)?.to_string() && event.after["dates"][0] != start {
-        return Err(invalid());
+        return Err(passed());
     }
     dates(
         tx,
@@ -816,7 +823,11 @@ pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, C
         &start,
         &end,
         &serde_json::from_value(event.after["dates"].clone())?,
-    )?;
+    )
+    .map_err(|why| match why {
+        CoreError::Invalid(_) => passed(),
+        other => other,
+    })?;
     Ok("Changed the cycle dates.".into())
 }
 

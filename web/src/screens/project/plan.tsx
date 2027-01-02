@@ -116,7 +116,8 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
   }
   const own = saved.find((one) => one.drafted_by === OWNER)
   const mine = own ?? drafts.drafts.update ?? drafts.drafts['update health']
-  const selected = choices.find((one) => String(one.id) === chosen)?.id ?? (mine ? 0 : choices[1]?.id ?? 0)
+  // A notice only knows who wrote it.
+  const selected = choices.find((one) => String(one.id) === chosen)?.id ?? suggestions.find((one) => one.drafted_by === chosen)?.number ?? (mine ? 0 : choices[1]?.id ?? 0)
   const draft = (selected ? suggestions.find((one) => one.number === selected) : own) ?? null
   const suffix = selected ? ` ${String(selected)}` : ''
   const words = `update${suffix}`
@@ -223,7 +224,7 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
           onCorrect={(revision, health, text, clear) => {
             const answer = say({ edit_update: { project: String(project.id), revision, health, text } }, (event) => {
               if (event === undefined) return
-              clear()
+              clear(event)
               undoing.changed('Edited the project update.', [event], [])
             })
             undoing.sent(answer)

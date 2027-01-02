@@ -48,7 +48,7 @@ export interface UpdatesProps {
   suffix?: string
   chooseDraft?: ReactNode
   publication?: { reading: number | null; open: (id: number | null) => void }
-  onCorrect?: (revision: number, health: Health, text: string, clear: () => void) => Promise<unknown>
+  onCorrect?: (revision: number, health: Health, text: string, clear: (revision: number) => void) => Promise<unknown>
   /** What was counted since the last one that is out. Nothing while the numbers come. */
   since: Facts | null
   /** Those that are out, the newest first. */
@@ -101,8 +101,8 @@ function Inside(props: UpdatesProps) {
   const [local, showLocal] = useState<number | null>(null)
   const { reading: readingId, open: setReading } = props.publication ?? { reading: local, open: showLocal }
   const reading = earlier.find((one) => one.id === readingId)
-  const [refused, setRefused] = useState<{ how: 'publish' | 'keep' | 'discard'; why: string } | null>(null)
-  const { before, isJustNow, onSeen, onSent } = useAnew(draft)
+  const [refused, setRefused] = useState<{ how: 'publish' | 'keep' | 'discard'; why: string; of: string } | null>(null)
+  const { before, isJustNow, onSeen, onSent } = useAnew(draft, WORDS)
   const drop = useThrowAway({ ...writing, write: writing.writeOver, isOnItsWay: () => going !== null })
   const shown = draft?.text ?? ''
   const text = textOf(writing, WORDS, shown)
@@ -135,7 +135,7 @@ function Inside(props: UpdatesProps) {
         over()
       }, (wrong: unknown) => {
         finishSent(false)
-        setRefused({ how, why: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.' })
+        setRefused({ how, of: WORDS, why: wrong instanceof Error && wrong.message ? wrong.message : 'Couldn’t send.' })
         over()
       })
   }
@@ -154,7 +154,7 @@ function Inside(props: UpdatesProps) {
     }, (why: unknown) => {
       finish(false)
       setSending(null)
-      setRefused({ how: 'discard', why: why instanceof Error ? why.message : 'Couldn’t discard the draft.' })
+      setRefused({ how: 'discard', of: WORDS, why: why instanceof Error ? why.message : 'Couldn’t discard the draft.' })
     })
   }
   const copy = () => {
@@ -169,7 +169,7 @@ function Inside(props: UpdatesProps) {
         <div className="overview-main">
           <section aria-label="Next update">
             <h2>Update for {dayInWords(today, today, 'plain')}</h2>
-            {props.chooseDraft}
+            {props.chooseDraft && <WhileHere returnTo={() => field.current}>{props.chooseDraft}</WhileHere>}
             {draft && <WrittenBy draft={draft} crew={crew} onShowIssues={onShowIssues} />}
           </section>
           <section aria-label="Project health">
@@ -231,7 +231,7 @@ function Inside(props: UpdatesProps) {
               <Button size="tall" off={unsure} isPending={going === 'keep'} isDisabled={!isReady && going === null} onPress={() => { send('keep') }}>Save draft</Button>
               <Button look="quiet" icon="docs" isDisabled={text.trim() === '' || since === null} onPress={copy}>Copy as Markdown</Button>
             </div>
-            <Refused what={refused?.how === 'discard' ? 'Draft not discarded.' : refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.why}</Refused>
+            <Refused what={refused?.how === 'discard' ? 'Draft not discarded.' : refused?.how === 'publish' ? 'Not published.' : 'Not saved.'} isKept>{refused?.of === WORDS ? refused.why : undefined}</Refused>
           </div>
           {every && onEvery && <MoreLine count={1} about={`${everyWords(every)} Change the schedule.`} off={off} onPress={onEvery} />}
         </div>
@@ -250,17 +250,22 @@ function Inside(props: UpdatesProps) {
           )}
         </aside>
       </div>
-      {reading && <Published key={reading.id} update={reading} close={() => { setReading(null) }} {...props} />}
+      {reading && <Published key={reading.id} update={reading} close={() => { setReading(null) }} drop={drop} {...props} />}
     </>
   )
 }
 
-function Published({ update, close, today, crew, writing, onShowIssues, onCopy, onCorrect, off }: UpdatesProps & { update: ProjectUpdate; close: () => void }) {
+function Published({ update, close, today, crew, writing, onShowIssues, onCopy, onCorrect, off, drop }: UpdatesProps & { update: ProjectUpdate; close: () => void; drop: (names: readonly string[]) => void }) {
+  const field = useRef<HTMLTextAreaElement>(null)
+  const editButton = useRef<HTMLButtonElement>(null)
   const [saving, save] = useState(false)
   const [why, refused] = useState<string>()
   const words = `correction ${String(update.id)}`
   const rating = `${words} health`
-  const [editing, edit] = useState(() => Boolean(writing.drafts[words] ?? writing.drafts[rating]))
+  const isBegun = [words, rating].some((name) => writing.drafts[name] !== undefined)
+  const [isOpen, edit] = useState(false)
+  // What was typed on while it was being saved stays in the field.
+  const editing = isOpen || isBegun
   const text = textOf(writing, words, update.text)
   const health = healths.find((one) => one === writing.drafts[rating]?.text) ?? update.health
   const changed = [words, rating].some((name) => {
@@ -268,16 +273,18 @@ function Published({ update, close, today, crew, writing, onShowIssues, onCopy, 
     return mine && mine.from !== String(update.revision)
   })
   const unchanged = text === update.text && health === update.health
-  const keep = (name: string, value: string) => {
-    writing.writeOver(name, value, String(update.revision))
+  const keep = (name: string, value: string, published: string) => {
+    if (!saving && !changed && value === published) writing.throwAway(name)
+    else writing.writeOver(name, value, String(update.revision))
   }
   const send = () => {
     if (saving || changed || !onCorrect || update.revision === undefined) return
     save(true)
     refused(undefined)
-    onCorrect(update.revision, health, text, () => {
-      writing.putAway(words, text, text)
-      writing.putAway(rating, health, health)
+    onCorrect(update.revision, health, text, (revision) => {
+      // These two are kept by the number of the version that they change.
+      writing.putAway(words, text, String(revision))
+      writing.putAway(rating, health, String(revision))
     }).then(() => {
       edit(false)
       save(false)
@@ -289,25 +296,32 @@ function Published({ update, close, today, crew, writing, onShowIssues, onCopy, 
   return (
     <Dialog title={`Update for ${dayInWords(dayAt(update.at), today, 'plain')}`} isOpen onClose={close} close="Close" width={560}
       actions={editing
-        ? <Button look="primary" isPending={saving} off={off} isDisabled={changed || !text.trim() || unchanged} onPress={send}>Save changes</Button>
+        ? <WhileHere className="update-ways" returnTo={() => editButton.current}>
+          <Button look="quiet" isDisabled={saving} onPress={() => {
+            if (isBegun) drop([words, rating])
+            refused(undefined)
+            edit(false)
+          }}>{isBegun ? 'Discard changes' : 'Cancel'}</Button>
+          <Button look="primary" isPending={saving} off={off} isDisabled={!saving && (changed || !text.trim() || unchanged)} onPress={send}>Save changes</Button>
+        </WhileHere>
         : <>
           <Button look="quiet" icon="docs" onPress={() => { onCopy(update.text) }}>Copy update</Button>
-          {onCorrect && update.revision !== undefined && <Button off={off} onPress={() => { edit(true) }}>Edit update…</Button>}
+          {onCorrect && update.revision !== undefined && <Button ref={editButton} off={off} onPress={() => { edit(true) }}>Edit update…</Button>}
         </>}>
       <div className="update-whole">
         {editing && <>
-          <Boxes label="Project health" look="wide" choices={choices} value={health} off={off} onChange={(value) => { keep(rating, value) }} />
-          <Field label="Update text" lines={7} value={text} off={off} onChange={(value) => { keep(words, value) }} />
+          <Boxes label="Project health" look="wide" choices={choices} value={health} off={off} onChange={(value) => { keep(rating, value, update.health) }} />
+          <Field label="Update text" lines={7} value={text} off={off} inputRef={field} autoFocus onChange={(value) => { keep(words, value, update.text) }} />
           <Refused what="Changes not saved." isKept>{why}</Refused>
-          {changed && <div role="status">
+          {changed && <WhileHere role="status" returnTo={() => field.current}>
             <p>This update changed while you were writing. Review the published version below.</p>
             <Button onPress={() => {
               writing.throwAway(words)
               writing.throwAway(rating)
-              keep(words, text)
-              keep(rating, health)
+              writing.writeOver(words, text, String(update.revision))
+              writing.writeOver(rating, health, String(update.revision))
             }}>Keep my changes</Button>
-          </div>}
+          </WhileHere>}
         </>}
         {(!editing || changed) && <Said {...{ update, today, crew, onShowIssues }} />}
       </div>

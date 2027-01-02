@@ -368,7 +368,12 @@ impl Show {
             blocks.push(field(&label, &text, false));
         }
         if plan.updates.updates.is_empty() {
-            blocks.push("No updates on this page.".into());
+            let none = if one.said.is_none() {
+                "No updates yet."
+            } else {
+                "No earlier updates."
+            };
+            blocks.push(none.into());
         }
         for update in &plan.updates.updates {
             let edited = if update.previous.is_empty() {

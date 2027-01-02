@@ -44,7 +44,7 @@ test('its two days are one change, and only Start now can start it today', async
 
   await enter(page, 'First day: December 21')
   await page.keyboard.type('Dec 16 2026')
-  await expect(page.getByText('Enter a valid date.')).toBeVisible()
+  await expect(page.getByText('Choose December 17 or later.')).toBeVisible()
   await page.keyboard.press('Enter')
   expect(await called(page)).toHaveLength(1)
   // One that begins after its end takes the end along, and stays as long as it was.

@@ -814,6 +814,10 @@ fn a_long_plan_keeps_its_boundaries_and_undo() {
     let later = plan();
     assert_eq!(later[1].starts_on, before[14].starts_on);
     assert_eq!(later[150].ends_on, before[163].ends_on);
+    let undone = b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(plan(), before);
+    b.store.undo(&owner_ctx(), undone.events[0], None).unwrap();
+    assert_eq!(plan(), later);
     b.store.undo(&owner_ctx(), changed[0], None).unwrap();
     assert_eq!(plan(), before);
     let quarterly = json!({"weeks":13,"weekday":1,"ahead":300,"carry":true});

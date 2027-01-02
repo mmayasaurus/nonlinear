@@ -1018,3 +1018,49 @@ fn each_author_keeps_a_draft_and_only_the_author_or_owner_can_correct_a_publicat
     assert_eq!(again.previous.len(), 3);
     assert_eq!(plan(&owner_ctx()).draft.unwrap().id, mine);
 }
+
+#[test]
+fn each_change_to_an_update_goes_back_one_after_the_other() {
+    let b = Bench::quick();
+    let project = b
+        .store
+        .add_project(&owner_ctx(), new_project("One"))
+        .unwrap();
+    let fine = ProjectHealth::OnTrack;
+    let plan = || b.store.project_plan(&owner_ctx(), "One").unwrap();
+    let undo = |event| b.store.undo(&owner_ctx(), event, None).unwrap().events;
+    let save = |over, text| {
+        b.store
+            .draft_update(&owner_ctx(), "One", over, fine, text)
+            .unwrap()
+    };
+    let text = || plan().draft.map(|draft| draft.text);
+    let first = save(None, "First");
+    let second = save(Some(first), "Second");
+    let back = undo(second);
+    assert_eq!(text().as_deref(), Some("First"));
+    let gone = undo(first);
+    assert_eq!(text(), None);
+    // And there again, in the same order.
+    undo(gone[0]);
+    undo(back[0]);
+    assert_eq!(text().as_deref(), Some("Second"));
+    let draft = plan().draft.unwrap().id;
+    // Words that came since are never written over.
+    let newer = save(Some(draft), "Newer");
+    assert!(b.store.undo(&owner_ctx(), second, None).is_err());
+
+    b.store
+        .publish_update(&owner_ctx(), project, Some(newer), fine, "One")
+        .unwrap();
+    let out = || plan().updates.updates.remove(0);
+    let correct = |text| {
+        b.store
+            .edit_update(&owner_ctx(), "One", out().revision, fine, text)
+            .unwrap()
+    };
+    let (two, three) = (correct("Two"), correct("Three"));
+    undo(three);
+    undo(two);
+    assert_eq!(out().text, "One");
+}

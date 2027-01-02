@@ -366,23 +366,29 @@ fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), C
 }
 
 pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
-    let project = event.after["project"].as_i64().ok_or_else(another_draft)?;
+    let project = event.after["project"].as_i64().ok_or_else(newer)?;
     if event.kind == "update.edit" {
         let words: UpdateWords = serde_json::from_value(event.before.clone())?;
-        correct(tx, project, event.id, words.health, &words.text)?;
+        let stands = still(tx, &event.after, "out")?;
+        correct(tx, project, stands, words.health, &words.text)?;
         return Ok("Restored the earlier update.".into());
     }
     if event.kind == "update.draft" {
+        let stands = still(tx, &event.after, "draft")?;
         if event.before.is_null() {
-            discard(tx, project, event.id, true)?;
+            discard(tx, project, stands, true)?;
         } else {
             let words: UpdateWords = serde_json::from_value(event.before.clone())?;
-            save_draft(tx, project, Some(event.id), words.health, &words.text)?;
+            save_draft(tx, project, Some(stands), words.health, &words.text)?;
         }
         return Ok("Took back the draft change.".into());
     }
-    let draft = event.after["draft"].as_i64().ok_or_else(another_draft)?;
+    let mut draft = event.after["draft"].as_i64().ok_or_else(newer)?;
     let away = event.before["discarded"] == true;
+    if away {
+        let written = crate::undo::Event::read(tx.conn, draft)?;
+        draft = still(tx, &written.after, "draft")?;
+    }
     discard(tx, project, draft, away)?;
     Ok(if away {
         "Discarded the draft."
@@ -390,6 +396,33 @@ pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<St
         "Restored the draft."
     }
     .into())
+}
+
+/// The newest version of an update that still says what one change left there. An undo of a later change writes
+/// these words again under another number, so the words decide.
+fn still(tx: &crate::Tx, left: &Value, state: &str) -> Result<i64, CoreError> {
+    tx.conn
+        .query_row(
+            "SELECT iif(state = 'draft', upto, (SELECT max(id) FROM events
+                 WHERE kind IN ('update.publish','update.edit') AND json_extract(after,'$.update') = u.id))
+             FROM updates u WHERE id = ?1 AND state = ?2 AND trashed_at IS NULL AND health = ?3 AND text = ?4",
+            params![
+                left["update"].as_i64(),
+                state,
+                left["health"].as_str(),
+                left["text"].as_str()
+            ],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(newer)
+}
+
+fn newer() -> CoreError {
+    CoreError::Invalid(
+        "This update was changed, discarded or published after that. Review it on the project’s Updates tab."
+            .into(),
+    )
 }
 
 fn fits(text: &str) -> Result<(), CoreError> {
@@ -434,8 +467,19 @@ fn current_draft(
             },
         )
         .optional()?;
+    // An agent that only hears "try again" would be refused again.
+    let changed = || {
+        if owner {
+            return another_draft();
+        }
+        CoreError::Invalid(
+            "Your draft was changed or discarded. Read it with non projects and the project, then add \
+             --over with the version shown there. If no draft is shown, leave out --over."
+                .into(),
+        )
+    };
     if over.is_some() && found.is_none() || owner && over.is_none() && found.is_some() {
-        return Err(another_draft());
+        return Err(changed());
     }
     if let Some((_, revision)) = &found
         && over.is_none()
@@ -446,7 +490,7 @@ fn current_draft(
                     r.get(0)
                 })?;
         if by != author {
-            return Err(another_draft());
+            return Err(changed());
         }
     }
     Ok(found.map(|row| row.0))

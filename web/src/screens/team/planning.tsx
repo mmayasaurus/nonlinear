@@ -282,7 +282,6 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
             <Picker returnTo={back} label="Start day" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
             <span>Plan ahead</span>
             <CycleCount back={back} off={off} value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
-            {now.ahead > 15 && <span className="plan-quiet">Planning this many cycles can take longer.</span>}
             <Switch label="Move unfinished issues to the next cycle" off={off} isSelected={now.carry ?? true} onChange={(carry) => { set({ carry }) }} />
           </>)}</OnlyWhileOn>
         )}

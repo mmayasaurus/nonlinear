@@ -171,8 +171,8 @@ function Now({ cycle, onEndChange, flow, came, today, onShow, onShowIssues, off 
   return (
     <section aria-label="Progress">
       <p className="plan-quiet">{range(starts_on, ends_on, today)}, {daysLeft(daysTo(ends_on, today))}</p>
-      {onEndChange && <Button size="small" off={off} onPress={onEndChange}>Change end date…</Button>}
       <h2><Words>{nameOf(cycle)}</Words></h2>
+      {onEndChange && <Button size="small" off={off} onPress={onEndChange}>Change end date…</Button>}
       {instead ?? (flow && (
         <>
           <div className="cycle-sum">
@@ -203,11 +203,11 @@ function NowInShort({ cycle, onEndChange, flow, today, onShow, off }: CycleNowPr
   const last = flow?.points.at(-1)
   return (
     <section aria-label="Progress">
-      {onEndChange && <Button size="small" off={off} onPress={onEndChange}>Change end date…</Button>}
       <div className="cycle-short-head">
         <h2><Words>{nameOf(cycle)}</Words></h2>
         <p className="plan-quiet">{daysLeft(daysTo(cycle.ends_on, today))}</p>
       </div>
+      {onEndChange && <Button size="small" off={off} onPress={onEndChange}>Change end date…</Button>}
       {insteadOf(flow, off) ?? (
         <>
           <HowMany {...{ cycle, flow, onShow, off }} />
