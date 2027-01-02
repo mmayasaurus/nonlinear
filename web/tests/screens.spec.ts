@@ -469,7 +469,8 @@ test('the canvas picker previews and sends a project look opinion for every sele
   await page.getByRole('menuitem', { name: 'Ask for opinions…' }).click()
   const dialog = page.getByRole('dialog', { name: /Ask for opinions on/ })
   for (const name of ['First-time user', 'Keyboard and VoiceOver', 'Small window', 'Wording']) {
-    await dialog.getByRole('checkbox', { name }).uncheck()
+    await dialog.getByRole('checkbox', { name }).press('Space')
+    await expect(dialog.getByRole('checkbox', { name })).not.toBeChecked()
   }
   await dialog.getByRole('button', { name: /Agents/ }).click()
   for (const name of ['agent-a', 'agent-b']) {
