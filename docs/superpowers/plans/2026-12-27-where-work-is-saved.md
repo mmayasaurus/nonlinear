@@ -17,7 +17,7 @@
 ## What you get
 
 - **Settings > Backups and storage > Where work is saved** (Places). Backups, including locked backups online, come first on the same page. The first place is always “This Mac”. Any number can be added. Keep where copies of conversations are saved here and link to Settings > Chats and memory > Chat history for how long they stay. See [One page, several plans](2026-12-28-one-page-several-plans.md).
-- **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations. (Backups are on the page "Backups", for the whole board.) Each has "As for all projects" or a place, and "Also a copy in …".
+- **For each project** one line in sight: "Files that agents make: This Mac". By kind under "More options": files, documents, attachments, conversations. (Backups are for the whole board and stand at the top of Settings > Backups and storage.) Each has "As for all projects" or a place, and "Also a copy in …".
 - **For one issue** "Save to …", or in words to an agent: "put it in my Drive".
 - **At each file one quiet line:** "On this Mac", "Going up", "Handed to Google Drive", "In Google Drive", "Couldn't go up: the storage is full".
 - **Locked backups** at a place of your own, which open on a new Mac with a page that you printed. You need a way to the place, too: its sign-in, or the file from there.
