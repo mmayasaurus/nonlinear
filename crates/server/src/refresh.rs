@@ -241,7 +241,7 @@ fn failed_job(app: &App, chat: i64, note: i64) {
     app.live.name(Part::Chats);
 }
 
-fn launch(app: &Arc<App>, chat: i64, job: Refresh) {
+pub(super) fn launch(app: &Arc<App>, chat: i64, job: Refresh) {
     let copy = app.clone();
     let note = job.note;
     if thread::Builder::new()

@@ -75,6 +75,18 @@ fn clear(conn: &Connection, chat: i64, job: &Refresh, words: &str) -> Result<(),
     Ok(())
 }
 
+pub(crate) fn begin(tx: &Tx, chat: i64, preview: bool) -> Result<Refresh, CoreError> {
+    let job = Refresh {
+        note: add_note(tx, chat, "Writing a handoff…")?,
+        automatic: false,
+        preview,
+        stage: RefreshStage::Writing,
+        handoff: None,
+    };
+    save(tx, chat, &job)?;
+    Ok(job)
+}
+
 pub(crate) fn cancel(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     if let Some(job) = pending(tx.conn, chat)? {
         clear(tx.conn, chat, &job, FAILED)?;
@@ -91,7 +103,7 @@ pub(crate) fn supersede(tx: &Tx, chat: i64) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreError> {
+pub(crate) fn between_replies(conn: &Connection, chat: i64) -> Result<bool, CoreError> {
     if let Some(agent) = crate::chat_context::agent(conn, &chats::kept(conn, chat)?.row)?
         && conn
             .prepare_cached("SELECT 1 FROM asks WHERE crew_id=?1 AND closed_at IS NULL")?
@@ -100,10 +112,23 @@ fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreErro
         return Ok(false);
     }
     let sql = format!(
-        "SELECT 1 FROM chat_said WHERE chat_id=?1 AND (state IN ('waits','coming') OR ({}))",
+        "SELECT 1 FROM chat_said WHERE chat_id=?1 AND (state='coming' OR ({}))",
         chats::OPEN_ASK
     );
-    Ok(!conn.prepare_cached(&sql)?.exists([chat])? && !(automatic && conn.prepare_cached(
+    Ok(!conn.prepare_cached(&sql)?.exists([chat])?)
+}
+
+fn quiet(conn: &Connection, chat: i64, automatic: bool) -> Result<bool, CoreError> {
+    // A switch can follow a failed start. Unsent messages are still held for
+    // Send now, and never go into the handoff. Other refreshes wait as before.
+    if conn
+        .prepare_cached("SELECT 1 FROM chat_said WHERE chat_id=?1 AND state='waits'")?
+        .exists([chat])?
+        && pending(conn, chat)?.is_none_or(|job| job.automatic || job.preview)
+    {
+        return Ok(false);
+    }
+    Ok(between_replies(conn, chat)? && !(automatic && conn.prepare_cached(
         "SELECT 1 FROM prefs WHERE key GLOB 'draft.chat-' || ?1 || '.words*' AND value <> 'null'"
     )?.exists([chat])?))
 }
@@ -112,7 +137,7 @@ fn file_closed(conn: &Connection, project: Option<i64>) -> Result<bool, CoreErro
     Ok(project.is_none() || !conn.prepare_cached("SELECT 1 FROM code_drafts d JOIN issues i ON i.id=d.issue_id WHERE i.project_id=?1 AND d.kept IS NOT NULL")?.exists([project])?)
 }
 
-fn last(conn: &Connection, chat: i64) -> Result<i64, CoreError> {
+pub(crate) fn last(conn: &Connection, chat: i64) -> Result<i64, CoreError> {
     Ok(conn.query_row(
         "SELECT coalesce(max(id),0) FROM chat_said WHERE chat_id=?1",
         [chat],
@@ -290,17 +315,27 @@ fn archive_later(tx: &Tx, chat: i64, note: i64, copy: i64) -> Result<(), CoreErr
     chats::said_of(tx, "chat.brought", copy)
 }
 
+fn chat_seed(c: &Connection, chat: i64) -> Result<Option<String>, CoreError> {
+    boundary(c, chat)?
+        .map(|n| seed(&read(c, chat, n)?))
+        .transpose()
+}
+
+// An account program doesn't report its new context size before its first turn.
+// Use the same fallback as refresh_transcript, including any earlier handoff.
+pub(crate) fn needs_handoff(c: &Connection, chat: i64) -> Result<bool, CoreError> {
+    let seed = chat_seed(c, chat)?.unwrap_or_default();
+    let (copy, shortened) = crate::chat_says::so_far(c, chat, i64::MAX, HANDOFF_BYTES)?;
+    Ok(shortened || seed.len() + copy.len() > HANDOFF_BYTES)
+}
+
 impl Store {
     pub fn previous_session(&self, chat: i64) -> Result<Option<String>, CoreError> {
         self.read(|c| previous(c, chat)?.ok_or_else(changed))
     }
 
     pub fn chat_seed(&self, chat: i64) -> Result<Option<String>, CoreError> {
-        self.read(|c| {
-            boundary(c, chat)?
-                .map(|n| seed(&read(c, chat, n)?))
-                .transpose()
-        })
+        self.read(|c| chat_seed(c, chat))
     }
 
     pub fn refresh_pending(&self, chat: i64) -> Result<Option<Refresh>, CoreError> {
@@ -352,18 +387,7 @@ impl Store {
                     {
                         return Err(changed());
                     }
-                    let note = add_note(tx, chat, "Writing a handoff…")?;
-                    save(
-                        tx,
-                        chat,
-                        &Refresh {
-                            note,
-                            automatic: false,
-                            preview: true,
-                            stage: RefreshStage::Writing,
-                            handoff: None,
-                        },
-                    )?;
+                    begin(tx, chat, true)?;
                 }
                 RefreshAction::Skip => {
                     if let Some(job) = old.filter(|j| j.note == seen) {

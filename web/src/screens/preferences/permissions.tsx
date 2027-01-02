@@ -26,6 +26,7 @@ import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { conflictKey, useAIs, useChange, useLayers, usePermissionDeadlines, type Level } from '../chats/context.tsx'
 import { useChatList } from '../chats/list.ts'
 import { PreferencesColumn, PreferencesHead } from './head.tsx'
+import { askSwitch } from './settings-search.ts'
 import './permissions.css'
 
 const base = 'chat-context.work.permission.'
@@ -147,6 +148,8 @@ export function Permissions() {
   const [visible, setVisible] = usePref<boolean>(showPermissions, true)
   const { projects, teams, crew } = useBasics()
   const prefs = usePreferences()
+  const asking = prefs.get(askSwitch.id) ?? null
+  const switching = useChange(askSwitch.id, asking, message)
   const requested = [...prefs].flatMap(([key, value]) => key.startsWith(base + 'chat.') && value != null && value !== 'above' ? [Number(key.slice((base + 'chat.').length))] : [])
   const { answer, pending, problem, more } = useChatList('', requested)
   const live = {
@@ -213,6 +216,11 @@ export function Permissions() {
           {open && <PermissionChoice scope={all} title="What your agents can do" raw={raw} close={() => { show(false) }} />}
           <p>Go ahead is also called Bypass permissions or Full Access.</p>
           <p>Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after Go ahead ends. It can also read files outside the folder. It always asks for extra access.</p>
+          <div className="context-setting" data-setting={askSwitch.id}>
+            <Switch label={askSwitch.name} isSelected={asking !== false} off={off ?? switching.off}
+              onChange={(next) => { switching.change(next, asking) }} />
+            <Refused what="Permissions unchanged.">{switching.refused}</Refused>
+          </div>
           {showByAI && <ByAI ais={ais} off={off} />}
           {projects.length > 0 && <Group name="Projects" count={exceptions.project.size} unit="project">
             <LongList label="Projects" rows={projects} {...list('project')}>{(shown) => shown.map((project) => (

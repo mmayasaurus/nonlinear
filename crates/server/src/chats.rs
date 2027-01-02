@@ -518,6 +518,12 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             if let Some(work) = work {
                 fill_work(store, vec![(&mut page.chat, Arc::clone(&work))])?;
                 work.fill(app, &mut page);
+                if before.is_none() && page.chat.work.is_some() {
+                    page.switch_off = store.switch_off(*chat)?.map(str::to_owned);
+                    if page.switch_off.is_none() {
+                        page.switches = Some(work.switches(app)?);
+                    }
+                }
                 if let Some(note) = page.boundary {
                     page.can_go_back = store
                         .chat_to_run_in(*chat, Some(work.project()))
@@ -635,7 +641,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
         let different = run.place != new.place || run.model != new.model;
         if different && talks.book().work.contains_key(&chat) {
             return Err(Refusal::invalid(
-                "Choose Just talk before switching models.",
+                "The chat changed. Open its model picker and choose again.",
             ));
         }
         Ok(different)
@@ -780,7 +786,7 @@ pub(crate) fn answer(app: &Arc<App>, ctx: &Ctx, op: ChatOp) -> Result<Value, Ref
             }
             Value::Null
         }
-        ChatOp::Model { chat, model } => {
+        ChatOp::Model { chat, model, .. } => {
             let new = choice(model, None)?;
             let different = if let Some(m) = &new {
                 switching(chat, &store.chat_to_run(chat)?, m)?
@@ -2847,7 +2853,16 @@ mod between_calls {
             program: nonlinear_wire::AiProgram::Codex,
             account: None,
         };
-        answer(&app, &owner_ctx(), ChatOp::Model { chat, model: 2 }).unwrap();
+        answer(
+            &app,
+            &owner_ctx(),
+            ChatOp::Model {
+                chat,
+                model: 2,
+                work: None,
+            },
+        )
+        .unwrap();
         assert!(heard(&app, chat, id, Heard::Words("part".into())));
         assert!(!heard(&app, chat, id, Heard::SignedOut));
         assert_eq!(app.talks.book().state(chat), ChatState::Quiet);

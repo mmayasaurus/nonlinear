@@ -335,6 +335,7 @@ function One(props: TalkProps | Panel) {
       {(opens === 'goes_on' || opens === 'too' || opens === 'sees') && (
         <OtherModel
           what={opens}
+          current={props.chat}
           {...{ models, accounts, more, isLoading, modelProblem, companyKeys, keyPrices, onManageKeys }}
           onBrowseKeyModels={onBrowseKeyModels && ((row) => { setOpens(null); onBrowseKeyModels(row, other.want) })}
           off={off ?? whyNotNow}

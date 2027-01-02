@@ -29,6 +29,8 @@ import type { Tuning } from '../../wire/Tuning.ts'
 import { keyPickerSection, type KeyModelPrices } from '../keys/chat-keys.ts'
 import { modelPage, PriceHeading, PriceNote, useModelMenu } from '../keys/model-price.tsx'
 import type { MoreOfModel, MoreOfModels, RunsAt } from './not-in-wire.ts'
+import { FolderPath } from '../said/folder-name.tsx'
+import type { ChatProps } from './props.ts'
 import { SmallSetting } from './setting-rows.tsx'
 import { byMoney, Money } from './tune.tsx'
 import { Where } from './where.tsx'
@@ -158,6 +160,7 @@ export function NewChat({ onStart, hasTabs = false, justTalk = false, ...pick }:
 }
 
 interface OtherModelProps extends PickProps {
+  current?: Pick<ChatProps, 'page' | 'saving' | 'does'>
   /** `goes_on`: this chat, with another model. `too`: a chat of its own that begins with this
       one. `sees`: the same, with a model that sees pictures. */
   what: 'goes_on' | 'too' | 'sees'
@@ -175,22 +178,40 @@ const others = {
 }
 
 /** Another model for a chat that is there. */
-export function OtherModel({ what, isChosen = false, along, onPick, ...pick }: OtherModelProps) {
+export function OtherModel({ what, current, isChosen = false, along, onPick, ...pick }: OtherModelProps) {
   const { title: name, says, verb } = others[what]
   const { last, models, more = {} } = pick
   const own = last && modelOf(last, models)?.id
   const sees = ({ id }: ModelView) => more[id]?.pictures
+  const page = what === 'goes_on' ? current?.page : undefined
+  const work = page?.chat.work
+  const off = pick.off ?? (!work ? undefined
+    : work.asking || page.chat.has_open_ask ? 'Answer the open question before switching.'
+    : page.chat.state === 'writes' || page.chat.state === 'starts' ? 'Wait for the reply to finish before switching.'
+    : page.switch_off ?? (current?.saving?.model?.isSaving ? 'Waiting for the switch…' : undefined))
+  const talkOnly = 'This AI can’t work in a folder yet. Choose Just talk in Project access.'
+  const unavailable = (model: ModelView) => !work ? undefined : !model.can_work ? talkOnly
+    : !page.switches?.[model.id] ? 'The model list changed. Reopen the chat and choose again.' : undefined
   return (
     <Pick
       {...pick}
       label={name}
       verb={(model) => verb(model.name)}
-      onPick={onPick}
+      off={off}
+      onPick={(model) => {
+        if (work && current) {
+          // A working chat keeps the model the Mac approved until the server changes it.
+          current.does.onOtherModel(model, () => undefined)
+          pick.onClose()
+        } else onPick(model)
+      }}
+      hideNote={(model) => !!work && !!model.can_work}
+      {...(work && { browseOff: talkOnly, onBrowseKeyModels: undefined })}
       lastIs={what === 'goes_on' && isChosen ? 'Chosen' : 'This chat’s'}
       {...(what === 'goes_on' && {
         // Its own model may be the one that can't go on.
-        beginsOn: ({ id }: ModelView) => id !== own,
-        whyNot: ({ id }: ModelView) => (id !== own ? undefined : isChosen ? 'It is chosen already' : 'This chat has it already'),
+        beginsOn: (model: ModelView) => model.id !== own && !unavailable(model),
+        whyNot: (model: ModelView) => (model.id !== own ? unavailable(model) : isChosen ? 'It is chosen already' : 'This chat has it already'),
       })}
       {...(what === 'sees' && {
         beginsOn: (model: ModelView) => sees(model) === true,
@@ -198,12 +219,21 @@ export function OtherModel({ what, isChosen = false, along, onPick, ...pick }: O
         // Where nobody knows it, nothing is said.
         noteOf: (model: ModelView) => ({ yes: 'Sees pictures', no: 'Reads text only', unknown: undefined })[sees(model) === undefined ? 'unknown' : sees(model) ? 'yes' : 'no'],
       })}
-      above={
+      above={(model) => (
         <div className="pick-says">
           <h2>{name}</h2>
-          <p>{says}{along !== undefined && ` ${along}`}</p>
+          <p>{work ? 'The model gets the conversation so far, or a handoff for a long chat.' : says}{along !== undefined && ` ${along}`}</p>
+          {work && (off ? <p role="status"><Words>{off}</Words></p> : model && (
+            unavailable(model) ? <>
+              <p role="status">{unavailable(model)}</p>
+              {!model.can_work && current?.does.onWork && <Button onPress={() => { pick.onClose(); current.does.onWork?.(null) }}>Project access…</Button>}
+            </> : <div role="status">
+              <p><FolderPath>{work.path}</FolderPath></p>
+              <p><Words>{page.switches?.[model.id]?.[1] ?? ''}</Words></p>
+            </div>
+          ))}
         </div>
-      }
+      )}
     />
   )
 }
@@ -221,6 +251,7 @@ interface AnyPickProps extends PickProps {
   whyNot?: (model: ModelView) => string | undefined
   /** What its line says instead of the server's own note. */
   noteOf?: (model: ModelView) => string | undefined
+  browseOff?: string
   hideNote?: (model: ModelView) => boolean
   keys?: (model: ModelView | undefined) => boolean
   above: ReactNode | ((model: ModelView | undefined) => ReactNode)
@@ -249,7 +280,7 @@ function Pick(props: AnyPickProps) {
 /** The key of a line in the list. An account that is off has a line of its own. */
 const keyOf = (model: ModelView) => `model ${String(model.id)}`
 
-function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, hideNote, keys, above, settings, onClose }: AnyPickProps) {
+function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKeys, keyPrices, more = {}, last, onSignIn, onBrowseKeyModels, onManageKeys, isPending = false, refused, off, verb, onPick, lastIs = 'Used last', beginsOn, whyNot, noteOf, browseOff, hideNote, keys, above, settings, onClose }: AnyPickProps) {
   const [typed, setTyped] = useState('')
   const [went, setWent] = useState<string | null>(null)
   const { groups, off: offs } = inPicker(models, accounts, more, typed, isLoading || !!modelProblem)
@@ -288,7 +319,7 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
   const offKey = keySection.off.find(({ id }) => id === marked)
   const add = available.find(({ id }) => `add ${id}` === marked)
   const canTab = keys?.(model) ?? false
-  const offNow = off ?? (model && whyNot?.(model))
+  const offNow = off ?? (model && whyNot?.(model)) ?? (browseItem ? browseOff : undefined)
   const virtual = useVirtualLines(typed, lines, true)
 
   const signIn = ({ account: { account }, why }: OffAccount) => {
@@ -515,7 +546,7 @@ function Inside({ onAddKey, models, accounts, isLoading, modelProblem, companyKe
                   <div>
                     <strong><Words>{browseItem.row.settings.name}</Words></strong>
                     <p>
-                      <Words>{browseItem.companyName}</Words> · <span className="costs-money">Costs real money.</span> Browse available models or type any model ID.
+                      <Words>{browseItem.companyName}</Words> · <span className="costs-money">Costs real money.</span> {browseOff ?? 'Browse available models or type any model ID.'}
                     </p>
                   </div>
                 </div>

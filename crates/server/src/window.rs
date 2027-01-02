@@ -352,6 +352,14 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::Chats(op @ ChatOp::Model { work: Some(_), .. }) => {
+            takes_its_time(link);
+            let link = link.cloned();
+            blocking(move || {
+                app.in_place()?;
+                crate::chats::runner::switch(&app, &ctx, &op, link.as_ref())
+            }).await?
+        }
         WindowOp::Chats(op @ ChatOp::WorkPane { .. }) => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("chat work pane")?;

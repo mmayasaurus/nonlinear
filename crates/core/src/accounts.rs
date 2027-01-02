@@ -1062,7 +1062,7 @@ fn with_number(conn: &Connection, which: WhichAccount) -> Result<Option<Account>
     Ok(all.find(|one| one.which() == which))
 }
 
-fn find(conn: &Connection, which: WhichAccount) -> Result<Account, CoreError> {
+pub(crate) fn find(conn: &Connection, which: WhichAccount) -> Result<Account, CoreError> {
     with_number(conn, which)?.ok_or_else(|| {
         CoreError::NotFound(
             "Nonlinear knows no such account, so nothing was changed. Look at the list again."

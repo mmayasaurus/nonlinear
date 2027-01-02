@@ -125,6 +125,7 @@ fn a_mac(folder: &Path) -> StandIn {
                 _ => return None,
             };
             Some(WorkAnswer {
+                suppress: false,
                 choice,
                 reason: String::new(),
             })

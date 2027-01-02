@@ -391,6 +391,7 @@ async fn memory_paths_in_go_ahead_still_follow_the_memory_setting() {
             SkipMemory
         });
         Some(WorkAnswer {
+            suppress: false,
             choice,
             reason: String::new(),
         })
@@ -529,6 +530,7 @@ async fn only_the_mac_can_give_this_chat_this_folder_and_this_command() {
                 .expect("unexpected question")
         };
         Some(WorkAnswer {
+            suppress: false,
             choice,
             reason: "Keep this one here.".into(),
         })
@@ -1007,6 +1009,7 @@ async fn codex_needs_its_own_workspace_choice_and_answers_one_request_at_a_time(
             }
         };
         Some(WorkAnswer {
+            suppress: false,
             choice,
             reason: String::new(),
         })
@@ -1273,6 +1276,7 @@ async fn check_expiry(program: &str, script: &str) {
             WorkChoice::Deny
         };
         Some(WorkAnswer {
+            suppress: false,
             choice,
             reason: String::new(),
         })
@@ -1409,4 +1413,140 @@ async fn refresh_context(s: &Server, page: &Agent, chat: i64) {
     .ok();
     until(|| current().refresh.is_none()).await;
     assert_eq!(current().boundary, Some(note));
+}
+
+#[tokio::test]
+async fn a_working_chat_switches_only_on_the_owners_choice() {
+    use nonlinear_server::{WorkAnswer, WorkChoice};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let questions = Arc::new(AtomicUsize::new(0));
+    let count = questions.clone();
+    let desk = Arc::new(StandIn::with_work_pane(move |pane| {
+        let choice = pane.choices[0];
+        let mut suppress = false;
+        match choice {
+            WorkChoice::Start => {}
+            WorkChoice::Switch => {
+                assert!(
+                    pane.text.contains("Codex")
+                        && pane.text.contains("work")
+                        && pane.text.contains("Go ahead"),
+                    "{}",
+                    pane.text
+                );
+                match count.fetch_add(1, Ordering::SeqCst) {
+                    0 => return None,
+                    1 => suppress = true,
+                    _ => panic!("unexpected question"),
+                }
+            }
+            _ => panic!("{}", pane.title),
+        }
+        Some(WorkAnswer {
+            choice,
+            suppress,
+            reason: String::new(),
+        })
+    }));
+    let script = include_str!("../stand-ins/claude").replace(
+        "models=[dict(value=",
+        "models=[dict(value=\"model-2\"),dict(value=",
+    );
+    let (s, page, home) = with_desk("claude", &script, 2, desk.clone());
+    let codex = include_str!("../stand-ins/codex")
+        .replace("if working:\n            assert p[\"approvalPolicy\"]", "if working:\n            assert method == \"thread/start\"\n            assert p[\"approvalPolicy\"]")
+        .replace("text = p[\"input\"][0][\"text\"].rsplit", "assert \"earlier words\" in p[\"input\"][0][\"text\"]\n        text = p[\"input\"][0][\"text\"].rsplit");
+    stand_in(&Places::under(home.path()).search[0].join("codex"), &codex);
+    let (project, _) = project_folder(&s, &desk, &home);
+    let models = s.call(&page, chats(json!("models"))).await.ok();
+    let id = |program: &str, name: &str| {
+        models
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["place"]["account"]["program"] == program && m["name"] == name)
+            .unwrap_or_else(|| panic!("{models}"))["id"]
+            .as_u64()
+            .unwrap()
+    };
+    let first = id("claude", "model-1");
+    let second = id("claude", "model-2");
+    let other = id("codex", "model-1");
+    let chat = s
+        .call(&page, chats(json!({"new":{"model":first,"for_work":true}})))
+        .await
+        .ok()
+        .as_i64()
+        .unwrap();
+    s.call(
+        &page,
+        chats(json!({"work_pane":{"chat":chat,"project":project}})),
+    )
+    .await
+    .ok();
+    let deadline = s.store.now() + 3_600_000;
+    s.store
+        .set_chat_context(
+            &owner_ctx(),
+            &format!("chat-context.work.permission.chat.{chat}"),
+            &Value::Null,
+            &json!(deadline),
+        )
+        .unwrap();
+    s.call(&page, say(chat, "earlier words")).await.ok();
+    ended(&s, chat).await;
+    let switch = |open: &Value, model: u64| {
+        let work = &open["switches"][model.to_string()][0];
+        assert!(work.is_string(), "{open}");
+        chats(json!({"model":{"chat":chat,"model":model,"work":work}}))
+    };
+    let before = page_of(&s, &page, chat).await;
+    let competing = switch(&before, other);
+    s.call(&page, switch(&before, second)).await.ok();
+    s.call(&page, competing).await.refused(400);
+    assert_eq!(questions.load(Ordering::SeqCst), 0);
+    let kept = page_of(&s, &page, chat).await;
+    assert_eq!(kept["chat"]["work"]["until"], deadline);
+    assert_eq!(kept["chat"]["work"]["path"], before["chat"]["work"]["path"]);
+    assert_eq!(kept["chat"]["model"], "model-2");
+    let ask = nonlinear_core::permissions::ASK_SWITCH;
+    let agent = s.agent("agent-a").await;
+    let setting = json!({"window":{"set_chat_context":{"key":ask,"from":null,"to":false}}});
+    s.call(&agent, setting).await.refused(403);
+    s.call(&agent, switch(&kept, other)).await.refused(403);
+    s.call(&page, switch(&kept, other)).await.refused(400);
+    assert_eq!(page_of(&s, &page, chat).await, kept);
+    assert_eq!(s.store.pref(ask).unwrap(), None);
+    assert!(!home.path().join("memory-switches").exists());
+    s.call(&page, switch(&kept, other)).await.ok();
+    assert_eq!(s.store.pref(ask).unwrap(), Some(json!(false)));
+    // The first switch sends the earlier words in full. On the way back this
+    // new message no longer fits in the handoff writer’s fallback window.
+    let long = "a".repeat(nonlinear_core::handoff::HANDOFF_BYTES);
+    s.call(&page, say(chat, &format!("{long}\nsandbox")))
+        .await
+        .ok();
+    ended(&s, chat).await;
+    let after = page_of(&s, &page, chat).await;
+    assert!(
+        after["said"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["words"] == "inside"),
+        "{after}"
+    );
+    s.call(&page, switch(&after, first)).await.ok();
+    let current = || s.store.chat(chat, None).unwrap();
+    until(|| current().refresh.is_none()).await;
+    assert!(current().boundary.is_some(), "{:?}", current().said.last());
+    let switched = page_of(&s, &page, chat).await;
+    assert_eq!(switched["chat"]["work"]["until"], deadline);
+    assert_eq!(questions.load(Ordering::SeqCst), 2);
+    assert!(switched["said"].as_array().unwrap().iter().any(|m| {
+        m["words"].as_str().is_some_and(|line| {
+            line.starts_with("Goes on with model-1 · Claude")
+                && line.ends_with(" in work from here.")
+        })
+    }));
 }

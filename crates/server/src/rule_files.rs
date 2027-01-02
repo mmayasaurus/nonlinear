@@ -26,7 +26,7 @@ type Prints = BTreeMap<String, [u8; 32]>;
 type Choices = BTreeMap<String, Decision>;
 static WRITING: Mutex<()> = Mutex::new(());
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Active {
     pub(super) enabled: bool,
     files: Prints,

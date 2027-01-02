@@ -4,6 +4,8 @@ import type { SettingsPageMeta } from '../shell/settings-find.ts'
 import { WORD_COUNT } from '../docs/word-count.ts'
 import { tellings } from './telling.ts'
 
+export const askSwitch = { id: 'chat-context.ask-switch', name: 'Ask before another AI works in a chat’s folder', words: ['switch AIs', 'switch models', 'change accounts', 'project access'] }
+
 /** The pages of Preferences, shared by `all.ts`, the settings list, and each page's head. */
 export const preferencesPages = { general: 'General', look: 'Appearance', permissions: 'Permissions', chats: 'Chats', backups: 'Backups', practice: 'Practice', finding: 'Finding', docs: 'Docs' } as const
 export type PreferencesPage = keyof typeof preferencesPages
@@ -13,7 +15,7 @@ export type PreferencesPage = keyof typeof preferencesPages
 export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMeta>> = {
   permissions: {
     words: ['agents', 'without asking', 'project access'],
-    settings: [{ id: 'permissions', name: 'What agents can do without asking', words: ['ask me before anything', 'ask me for the risky things', 'go ahead', 'bypass permissions', 'full access'] }],
+    settings: [{ id: 'permissions', name: 'What agents can do without asking', words: ['ask me before anything', 'ask me for the risky things', 'go ahead', 'bypass permissions', 'full access'] }, askSwitch],
   },
   general: {
     words: ['preferences', 'settings', 'mac'],

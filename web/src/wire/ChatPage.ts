@@ -17,4 +17,4 @@ instructions: string, said: Array<ChatSaid>,
 /**
  * There are older messages. Ask for them with the number of the first one here.
  */
-more: boolean, limit: LimitView | null, limit_at?: number, fill?: Fill, refresh?: Refresh, boundary?: number, can_go_back?: boolean, };
+more: boolean, limit: LimitView | null, limit_at?: number, fill?: Fill, refresh?: Refresh, boundary?: number, can_go_back?: boolean, switches?: { [key in number]: [string, string] }, switch_off?: string, };

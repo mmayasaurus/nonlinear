@@ -3390,8 +3390,8 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
     until("a quiet chat", || {
         (open()["state"] == "quiet").then_some(())
     });
-    let pane = |project: Option<i64>, button: Option<&str>| {
-        let code = App::call_code(&op(json!({"work_pane":{"chat":chat,"project":project}})));
+    let question = |what: Value, button: Option<&str>, tick: bool| {
+        let code = App::call_code(&op(what));
         app.js(
             &page,
             &format!(
@@ -3408,6 +3408,9 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
             "{alert}"
         );
         thread::sleep(A_MOMENT);
+        if tick {
+            app.press("Don’t ask me again when I switch AIs");
+        }
         if button == Some("Escape") {
             assert_eq!(app.does("escape"), true);
         } else if let Some(button) = button {
@@ -3419,7 +3422,21 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
             }
         }
         let status = until("the answer", || app.js(&page, "window.workAnswer").as_u64());
-        assert_eq!(status, 200);
+        assert_eq!(
+            status,
+            if tick && button == Some("Cancel") {
+                400
+            } else {
+                200
+            }
+        );
+    };
+    let pane = |project: Option<i64>, button: Option<&str>| {
+        question(
+            json!({"work_pane":{"chat":chat,"project":project}}),
+            button,
+            false,
+        );
     };
     pane(Some(project), None);
     assert!(open().get("work").is_none());
@@ -3454,6 +3471,33 @@ fn working_chats_take_only_a_button_in_the_mac_question() {
         );
         assert!(!page.to_string().contains("A note for later"));
     }
+    let models = chats(json!("models"));
+    let other = models
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["place"]["account"]["program"] == "codex")
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    let switch = |id: u64| {
+        let opened = chats(json!({"open":{"chat":chat,"before":null}}));
+        let work = opened["switches"][id.to_string()][0].clone();
+        assert!(work.is_string());
+        json!({"model":{"chat":chat,"model":id,"work":work}})
+    };
+    let before = open();
+    question(switch(other), Some("Cancel"), true);
+    assert_eq!(open(), before);
+    // Cancelling with the checkbox ticked must leave the next question in place.
+    question(switch(other), Some("Switch AI"), true);
+    assert_eq!(open()["place"]["account"]["program"], "codex");
+    assert_eq!(
+        app.call(&page, &json!({"window":"basics"}))["body"]["ok"]["prefs"]["chat-context.ask-switch"],
+        false
+    );
+    assert_eq!(app.call(&page, &op(switch(model)))["status"], 200);
+    assert_eq!(open()["place"]["account"]["program"], "claude");
 }
 
 /// A chat stands in one place only, and its window is small, also after it was out of sight.

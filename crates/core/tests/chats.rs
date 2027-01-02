@@ -201,6 +201,10 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     b.store
         .set_chat_context(&owner_ctx(), key, &Value::Null, &json!("read"))
         .unwrap();
+    let ask = nonlinear_core::permissions::ASK_SWITCH;
+    b.store
+        .set_chat_context(&owner_ctx(), ask, &Value::Null, &json!(false))
+        .unwrap();
     let grant = "chat-context.work.permission.chat.1";
     b.store
         .set_chat_context(&owner_ctx(), grant, &Value::Null, &json!("go"))
@@ -232,6 +236,7 @@ fn a_database_put_back_by_hand_skips_chat_numbers_known_only_to_other_copies() {
     let store = open(restored.path());
     assert!(!store.chat_to_run(1).unwrap().context.memory);
     assert_eq!(store.pref(grant).unwrap(), Some(json!("ask")));
+    assert_eq!(store.pref(ask).unwrap(), Some(json!(true)));
     assert_eq!(
         store.pref("chat-context.work.ask.all").unwrap(),
         Some(json!("always"))

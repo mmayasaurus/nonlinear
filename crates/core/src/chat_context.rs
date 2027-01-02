@@ -357,6 +357,9 @@ impl Store {
 }
 
 fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
+    if key == permissions::ASK_SWITCH {
+        return Ok(to.is_null() || to.is_boolean());
+    }
     if key == permissions::MATCH {
         return Ok(to.is_null() || matches!(to.as_str(), Some("strict" | "project" | "ai")));
     }
@@ -418,7 +421,7 @@ fn valid(conn: &Connection, key: &str, to: &Value) -> rusqlite::Result<bool> {
     }
 }
 
-fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> {
+pub(crate) fn set(tx: &Tx, key: &str, from: &Value, to: &Value) -> Result<bool, CoreError> {
     if key.starts_with(permissions::PREFIX) {
         permissions::check_time(from, to, tx.permission_now)?;
     }
@@ -465,6 +468,13 @@ pub(crate) fn describe(side: &Value) -> String {
         .split('.')
         .collect();
     let value = &side["value"];
+    if side["key"] == permissions::ASK_SWITCH {
+        return if value == false {
+            "Switch AIs in a chat’s folder without asking".into()
+        } else {
+            "Ask before another AI works in a chat’s folder".into()
+        };
+    }
     if let ["chat-context", "agent", chat] = parts.as_slice() {
         let source = match value.as_i64() {
             Some(id) if id > 0 => format!("Agent {id}"),
@@ -577,6 +587,7 @@ pub(crate) fn revoke(tx: &Tx, scope: &str, id: i64) -> rusqlite::Result<()> {
 pub(crate) fn pause(conn: &Connection, now: Ms) -> rusqlite::Result<()> {
     conn.execute("UPDATE prefs SET value=CASE WHEN key GLOB 'chat-context.work.permission.*' THEN '\"ask\"' WHEN key GLOB 'chat-context.work.ask.*' THEN '\"always\"' ELSE '\"off\"' END, updated_at=?1
         WHERE (key GLOB 'chat-context.work.*' OR key GLOB 'chat-context.talk.*') AND value<>'\"above\"'", [now])?;
+    save_pref(conn, now, permissions::ASK_SWITCH, "true")?;
     save_pref(conn, now, permissions::MATCH, "\"strict\"")?;
     for field in ["memory", "rules", "ask"] {
         let value = if field == "ask" {

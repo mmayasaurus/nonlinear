@@ -63,6 +63,7 @@ pub enum WorkChoice {
     HideRules,
     SaveMemory,
     SkipMemory,
+    Switch,
 }
 
 impl WorkChoice {
@@ -99,6 +100,7 @@ impl WorkChoice {
             Self::HideRules => "Hide",
             Self::SaveMemory => "Save",
             Self::SkipMemory => "Don’t save",
+            Self::Switch => "Switch AI",
         }
     }
 }
@@ -111,6 +113,7 @@ pub struct WorkPane {
 }
 
 pub struct WorkAnswer {
+    pub suppress: bool,
     pub choice: WorkChoice,
     pub reason: String,
 }
@@ -125,6 +128,7 @@ impl WorkPane {
                 self.choices
                     .contains(&WorkChoice::SkipMemory)
                     .then(|| WorkAnswer {
+                        suppress: false,
                         choice: WorkChoice::SkipMemory,
                         reason: String::new(),
                     })
@@ -220,7 +224,8 @@ pub struct Work {
     project: String,
     place: ChatPlace,
     model: String,
-    root: Fenced,
+    root: Arc<Fenced>,
+    grant: String,
     folder: Folder,
     here: Mutex<Here>,
 }
@@ -401,8 +406,12 @@ fn memory_notice(mode: &str, context: ChatContext) -> &'static str {
 
 impl Work {
     fn codex(&self) -> bool {
+        Self::is_codex(self.place)
+    }
+
+    fn is_codex(place: ChatPlace) -> bool {
         matches!(
-            self.place,
+            place,
             ChatPlace::Account {
                 program: AiProgram::Codex,
                 ..
@@ -422,8 +431,12 @@ impl Work {
     }
 
     // Codex has its own native workspace grant. Its further questions always ask.
-    pub(super) fn effective(&self, mut decision: permissions::Decision) -> permissions::Decision {
-        if self.codex() && decision.mode == Permission::Ask && !decision.expired {
+    pub(super) fn effective(&self, decision: permissions::Decision) -> permissions::Decision {
+        Self::for_program(self.place, decision)
+    }
+
+    fn for_program(place: ChatPlace, mut decision: permissions::Decision) -> permissions::Decision {
+        if Self::is_codex(place) && decision.mode == Permission::Ask && !decision.expired {
             decision.mode = Permission::Risky;
             decision.source = "Codex workspace".into();
         }
@@ -716,6 +729,7 @@ impl Work {
         if let Some(q) = &lock(&self.here).question {
             q.answered.store(true, Ordering::SeqCst);
             let _ = q.answer.try_send(WorkAnswer {
+                suppress: false,
                 choice: if self.codex() {
                     WorkChoice::Decline
                 } else {
@@ -911,6 +925,233 @@ pub(super) fn idle(book: &Book, chat: i64) -> bool {
         && !book.stopping.contains_key(&chat)
 }
 
+const PICK_AGAIN: &str =
+    "This chat or its permissions changed in another window. Check the chat and choose again.";
+const BETWEEN: &str =
+    "Wait for the reply to finish and answer any open question, then choose again.";
+
+impl Work {
+    // A picker cannot approve anything. Its receipt binds a press to the grant
+    // and the exact choice shown, even after switching away and back again.
+    fn switch_preview(
+        &self,
+        model: &nonlinear_wire::ModelView,
+        rights: &permissions::Switch,
+    ) -> (String, String) {
+        let key = nonlinear_wire::hex(&Sha256::digest(format!(
+            "{}:{}:{rights:?}",
+            self.grant, model.id
+        )));
+        let decision = Self::for_program(model.place, rights.decision.clone());
+        let mut words = format!("{} · {}", decision.description(), visible(&decision.source));
+        if decision.mode == Permission::Go {
+            words.push_str(". It can delete files and send data out without asking.");
+        }
+        if Self::is_codex(model.place) {
+            words.push('\n');
+            words.push_str(Self::policy(model.place));
+        } else if decision.mode == Permission::Risky {
+            words.push_str(". It can read and edit existing files here. It asks before running commands you haven’t allowed.");
+        }
+        (key, words)
+    }
+
+    pub(super) fn switches(
+        &self,
+        app: &App,
+    ) -> Result<BTreeMap<u32, (String, String)>, nonlinear_core::CoreError> {
+        let mut choices = BTreeMap::new();
+        let mut by_account = Vec::new();
+        let models: Vec<_> = app
+            .talks
+            .book()
+            .models
+            .iter()
+            .filter(|m| available(app, m.place))
+            .cloned()
+            .collect();
+        for m in &models {
+            let key = (m.place, permissions::family(m.place, &m.name));
+            let rights = if let Some((_, rights)) = by_account.iter().find(|(k, _)| *k == key) {
+                rights
+            } else {
+                let new = nonlinear_wire::NewChat {
+                    place: m.place,
+                    model: m.name.clone(),
+                };
+                let rights = match app.store.switch_rights(self.chat, self.project(), &new) {
+                    Ok(rights) => rights,
+                    Err(nonlinear_core::CoreError::NotFound(_)) => continue,
+                    Err(error) => return Err(error),
+                };
+                by_account.push((key, rights));
+                &by_account[by_account.len() - 1].1
+            };
+            let (version, mut summary) = self.switch_preview(m, rights);
+            if rights.ask {
+                summary.push_str("\nYour Mac will ask before switching.");
+            }
+            choices.insert(m.id, (version, summary));
+        }
+        Ok(choices)
+    }
+}
+
+pub(crate) fn switch(
+    app: &Arc<App>,
+    ctx: &Ctx,
+    op: &ChatOp,
+    link: Option<&crate::listen::Link>,
+) -> Result<Value, Refusal> {
+    let ChatOp::Model {
+        chat,
+        model,
+        work: Some(seen),
+    } = op
+    else {
+        return Err(Refusal::invalid(PICK_AGAIN));
+    };
+    let chat = *chat;
+    if let Some(reply) = crate::talk::own_calls::previous(app, ctx, op)? {
+        return Ok(reply);
+    }
+    let gate = app.talks.gate(chat);
+    let one = lock(&gate);
+    let (old, model) = {
+        let book = app.talks.book();
+        let old = book
+            .work
+            .get(&chat)
+            .ok_or_else(|| Refusal::invalid(PICK_AGAIN))?;
+        (old.clone(), book.choice(*model)?.clone())
+    };
+    if !available(app, model.place) {
+        return Err(Refusal::invalid(
+            "This AI can’t work in a folder yet. Choose Just talk first.",
+        ));
+    }
+    let check = || {
+        crate::window::still_waiting(app, link)?;
+        app.in_place()?;
+        let book = app.talks.book();
+        if !current(&book, chat, Some(&old))
+            || !super::can_start(app)
+            || book.choice(model.id)? != &model
+        {
+            return Err(Refusal::invalid(PICK_AGAIN));
+        }
+        if !idle(&book, chat) || old.asking() {
+            return Err(Refusal::invalid(BETWEEN));
+        }
+        drop(book);
+        old.check(app).map_err(|_| Refusal::invalid(CHANGED))
+    };
+    check()?;
+    let new = nonlinear_wire::NewChat {
+        place: model.place,
+        model: model.name.clone(),
+    };
+    let rights = app.store.switch_rights(chat, old.project(), &new)?;
+    if let Some(why) = app.store.switch_off(chat)? {
+        return Err(Refusal::invalid(why));
+    }
+    let (version, summary) = old.switch_preview(&model, &rights);
+    if &version != seen || old.place == model.place && old.model == model.name {
+        return Err(Refusal::invalid(PICK_AGAIN));
+    }
+    let next = Arc::new(Work {
+        chat,
+        project: old.project.clone(),
+        root: Arc::clone(&old.root),
+        grant: nonlinear_wire::hex(&nonlinear_core::random_bytes()?),
+        folder: old.folder.clone(),
+        place: model.place,
+        model: model.name.clone(),
+        here: Mutex::new(Here::default()),
+    });
+    // No gate, store or program is held while a person is deciding.
+    drop(one);
+    let suppress = if rights.ask {
+        let _turn = app.busy.with_dialog("chat work pane")?;
+        let desk = &app
+            .settings
+            .window
+            .as_ref()
+            .ok_or_else(|| Refusal::invalid(MOVED))?
+            .desk;
+        let pane = WorkPane {
+            title: "Let another AI work in this folder?",
+            text: format!(
+                "{}\nAccount · {}\n\nIt gets the conversation so far, or a handoff for a long chat.\n{}\n{}\n\nThe checkbox applies to all project chats on this Mac.",
+                next.description(),
+                visible(&rights.account),
+                summary,
+                next.settings_text(rights.context)
+            ),
+            choices: vec![WorkChoice::Switch],
+        };
+        pane.show(desk.as_ref())?
+            .ok_or_else(|| Refusal::invalid("The switch was cancelled. Choose again to switch."))?
+            .suppress
+    } else {
+        false
+    };
+    let _one = lock(&gate);
+    check()?;
+    {
+        let was = lock(&old.here);
+        let mut here = lock(&next.here);
+        here.approved = if rights.same {
+            was.approved
+        } else {
+            rights.context
+        };
+        here.larger_copies = was.larger_copies;
+        here.rules = was.rules.clone();
+        here.memories.clone_from(&was.memories);
+        if rights.same {
+            here.commands.clone_from(&was.commands);
+        }
+        // No program session, earlier refresh session or open question crosses this boundary.
+    }
+    let line = format!(
+        "Goes on with {} · {} in {} from here.",
+        visible_up_to(&model.name, 350).0,
+        visible_up_to(&rights.account, 250).0,
+        visible_up_to(
+            &next
+                .path()
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy(),
+            350
+        )
+        .0
+    );
+    // previous() already consumed the window's request, including on cancellation.
+    let owner = Ctx {
+        request_id: None,
+        ..ctx.clone()
+    };
+    let job = app
+        .store
+        .switch_work_model(&owner, &rights, &new, &line, suppress)?;
+    {
+        let mut book = app.talks.book();
+        book.lookup.remove(&chat);
+        book.refresh_at.remove(&chat);
+        if current(&book, chat, Some(&old)) {
+            book.work.insert(chat, next);
+        }
+    }
+    super::chose_model(app, chat, model.place, true);
+    if let Some(job) = job {
+        super::refresh::launch(app, chat, job);
+    }
+    app.live.name(Part::Chats);
+    Ok(crate::talk::own_calls::remember(app, ctx, Value::Null))
+}
+
 pub(super) fn show(
     app: &Arc<App>,
     ctx: &Ctx,
@@ -958,7 +1199,8 @@ pub(super) fn show(
             project: name,
             place: run.place,
             model: run.model.clone(),
-            root,
+            root: Arc::new(root),
+            grant: nonlinear_wire::hex(&nonlinear_core::random_bytes()?),
             folder,
             here: Mutex::new(Here {
                 approved: context,
@@ -973,11 +1215,7 @@ pub(super) fn show(
             .collect::<Vec<_>>()
             .join(", ");
         let mode = work.permission(app).mode;
-        let policy = if work.codex() {
-            "Codex can’t ask before every step. It can read files outside this folder, edit files here and run commands here without asking. This choice is for this chat only."
-        } else {
-            "Claude Code can read and change files and run commands. Commands can reach outside this folder and send data out. Nonlinear asks the program to turn off project settings, hooks and MCP servers."
-        };
+        let policy = Work::policy(work.place);
         let settings_text = work.settings_text(context);
         let pane = WorkPane {
             title: "Work in this folder?",
@@ -1040,6 +1278,14 @@ pub(super) fn show(
 }
 
 impl Work {
+    fn policy(place: ChatPlace) -> &'static str {
+        if Self::is_codex(place) {
+            "Codex can’t ask before every step. It can read files outside this folder, edit files here and run commands here without asking. This choice is for this chat only."
+        } else {
+            "Claude Code can read and change files and run commands. Commands can reach outside this folder and send data out. Nonlinear asks the program to turn off project settings, hooks and MCP servers."
+        }
+    }
+
     fn settings_text(&self, context: ChatContext) -> String {
         let memory = if !context.memory {
             "Off"
