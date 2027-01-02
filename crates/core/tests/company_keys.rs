@@ -2,7 +2,9 @@ use nonlinear_core::{
     company_keys::Hold,
     testing::{Bench, owner_ctx},
 };
-use nonlinear_wire::{ChatBill, ChatPlace, KeyCost, KeyLimit, KeyLimits, KeySettings, NewChat};
+use nonlinear_wire::{
+    ChatBill, ChatPlace, InboxKind, KeyCost, KeyLimit, KeyLimits, KeySettings, NewChat, TellAt,
+};
 
 #[test]
 fn fifty_messages_cannot_spend_the_same_cent_and_an_unpicked_model_spends_nothing() {
@@ -150,8 +152,35 @@ fn only_a_settled_bill_crosses_the_key_limit_and_the_agents_own_number() {
     let notices = store.worth_a_notice(0, 10).unwrap();
     assert_eq!(notices.len(), 1);
     assert!(notices[0].title.as_deref().unwrap().contains("$0.02 left"));
-    store
-        .company_key_balance(id, current().changed_at, 3_000_000)
-        .unwrap();
+    let (seen, now) = (current().changed_at, store.now());
+    let balance = |asked, left| store.company_key_balance(id, seen, asked, left).unwrap();
+    assert!(balance(now, 3_000_000));
+    assert!(!balance(now - 1, 4_000_000), "an older answer came late");
     assert_eq!(current().left_there.unwrap().0, 3_000_000);
+
+    // What only time brings comes without another paid answer, and once.
+    let day = 24 * 60 * 60_000;
+    let by_time = vec![
+        TellAt::FullAgain,
+        TellAt::MuchLeft {
+            percent: 10,
+            before: day,
+        },
+    ];
+    store
+        .tell_at(&owner_ctx(), Some(&format!("key/{id}")), Some(by_time))
+        .unwrap();
+    let mut last = notices[0].line;
+    let mut comes = || {
+        store.tick().unwrap();
+        store.tick().unwrap();
+        let mut new = store.worth_a_notice(last, 10).unwrap();
+        new.retain(|one| one.kind == InboxKind::AccountLow);
+        assert_eq!(new.len(), 1);
+        last = new[0].line;
+        new.remove(0).title.unwrap()
+    };
+    assert!(comes().contains("$0.02 left"));
+    b.clock.advance(day);
+    assert!(comes().contains("has reset. $0.10 left"));
 }

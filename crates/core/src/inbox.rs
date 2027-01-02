@@ -162,7 +162,8 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
             "SELECT l.id FROM inbox l JOIN events had ON had.id=l.event_id JOIN events new ON new.id=?1
              WHERE l.whose='owner' AND l.kind='account_low' AND l.count>0 AND l.read_at IS NULL
                AND l.done_at IS NULL AND had.after ->> 'account' = new.after ->> 'account'
-             ORDER BY l.id DESC LIMIT 1", [event], |r| r.get(0)
+               AND l.first_at<=?2
+             ORDER BY l.id DESC LIMIT 1", params![event, tx.now], |r| r.get(0)
         ).optional()?
     } else if kind == InboxKind::PageSuggested {
         suggestion_line(tx, event)?

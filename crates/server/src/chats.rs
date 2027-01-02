@@ -47,6 +47,9 @@ pub(crate) struct Talks {
     presses: Mutex<()>,
     ended: Condvar,
     looking: Mutex<()>,
+    // Around each look at what is held and its save, so that an older look is never saved
+    // after a newer one. Taken after a chat's gate and before the book.
+    keeping: Mutex<()>,
     launching: RwLock<()>,
     pub(crate) news: watch::Sender<()>,
 }
@@ -78,8 +81,10 @@ struct Book {
     states: BTreeMap<i64, ChatState>,
     // The existing queue owns these messages until reset, Stop or a deliberate switch.
     held_for_limit: BTreeMap<i64, Held>,
-    // As it was last saved, for the next start.
-    held_saved: Vec<HeldChat>,
+    // As it was last saved, for the next start. Nothing until it is known.
+    held_saved: Option<Vec<HeldChat>>,
+    // Before the start has read what was saved, nothing may be written over it.
+    held_read: bool,
     answers: BTreeMap<i64, Answer>,
     last: BTreeMap<i64, (i64, u32)>,
     refresh_at: BTreeMap<i64, Instant>,
@@ -445,44 +450,55 @@ impl App {
     /// Messages that waited for an allowance when the server ended. They wait on until the
     /// same moment, and nothing starts before.
     pub(crate) fn resume_held_chats(self: &Arc<Self>) {
-        let held = match self.store.held_chats() {
-            Ok(held) => held,
-            Err(_) => {
-                self.settings
-                    .log
-                    .line("Couldn’t check which chats are waiting for more usage. Open those chats to send your messages.");
-                return;
-            }
-        };
-        if held.is_empty() {
-            return;
+        let read = self.queue_held_chats();
+        if read.is_err() {
+            self.settings
+                .log
+                .line("Couldn’t check which chats are waiting for more usage. Open those chats to send your messages.");
         }
-        let since = self.store.elapsed().1;
         let mut book = self.talks.book();
-        if book.paused || self.asked.is_over() {
-            return;
-        }
-        for (one, messages) in &held {
-            // A window can have been quicker.
-            if messages.is_empty() || book.waiting.iter().any(|(id, _)| *id == one.chat) {
-                continue;
-            }
-            book.remember(one.chat, one.place);
-            for &id in messages {
-                book.enqueue(one.chat, Request::Message(id));
-            }
-            let place = one.place;
-            book.held_for_limit.insert(one.chat, Held { place, since });
-            let wait = ChatWait::Limit { until: one.until };
-            book.set(self, one.chat, ChatState::Waits(wait));
-        }
-        book.held_saved = held.into_iter().map(|(one, _)| one).collect();
-        if book.clock(self).is_err() {
+        book.held_read = read.is_ok();
+        if !book.waiting.is_empty() && book.clock(self).is_err() {
             drop(book);
             self.settings
                 .log
                 .line("Queued chats couldn't start. Press Continue to try again.");
         }
+    }
+
+    fn queue_held_chats(&self) -> Result<(), CoreError> {
+        for chat in self.store.held_chats()?.into_iter().map(|one| one.chat) {
+            // Stop has the gate until its press is saved. So look again in here.
+            let gate = self.talks.gate(chat);
+            let _one = lock(&gate);
+            let held = self.store.held_chats()?;
+            let Some(one) = held.into_iter().find(|one| one.chat == chat) else {
+                continue;
+            };
+            let since = self.store.elapsed().1;
+            let mut book = self.talks.book();
+            if book.paused || self.asked.is_over() {
+                return Ok(());
+            }
+            // Stop all blocks the work under this same lock.
+            if self.store.work_stopped() {
+                drop(book);
+                return forget_held(self, None);
+            }
+            // A window can have been quicker.
+            if book.waiting.iter().any(|(id, _)| *id == chat) {
+                continue;
+            }
+            let place = one.place;
+            book.remember(chat, place);
+            for id in one.said {
+                book.enqueue(chat, Request::Message(id));
+            }
+            book.held_for_limit.insert(chat, Held { place, since });
+            let wait = ChatWait::Limit { until: one.until };
+            book.set(self, chat, ChatState::Waits(wait));
+        }
+        Ok(())
     }
 
     /// Only presses still in this server's queue can go on.
@@ -1137,21 +1153,27 @@ impl Book {
     fn held(&self) -> Vec<HeldChat> {
         self.held_for_limit
             .iter()
-            .filter(|&(chat, _)| {
-                !self.work.contains_key(chat)
-                    && !self.reviews.contains_key(chat)
-                    && self
-                        .waiting
-                        .iter()
-                        .any(|(id, what)| id == chat && matches!(what, Request::Message(_)))
-            })
-            .filter_map(|(&chat, held)| match self.state(chat) {
-                ChatState::Waits(ChatWait::Limit { until }) => Some(HeldChat {
-                    chat,
-                    place: held.place,
-                    until,
-                }),
-                _ => None,
+            .filter(|&(chat, _)| !self.work.contains_key(chat) && !self.reviews.contains_key(chat))
+            .filter_map(|(&chat, held)| {
+                let said: Vec<_> = self
+                    .waiting
+                    .iter()
+                    .filter_map(|&(id, what)| match what {
+                        Request::Message(said) if id == chat => Some(said),
+                        _ => None,
+                    })
+                    .collect();
+                match self.state(chat) {
+                    ChatState::Waits(ChatWait::Limit { until }) if !said.is_empty() => {
+                        Some(HeldChat {
+                            chat,
+                            said,
+                            place: held.place,
+                            until,
+                        })
+                    }
+                    _ => None,
+                }
             })
             .collect()
     }
@@ -1522,6 +1544,33 @@ fn cancel(book: &mut Book, chat: i64) {
     });
 }
 
+/// The end of the server clears the book. What was promised stays saved.
+fn save_held(app: &App) {
+    let _one = lock(&app.talks.keeping);
+    let held = {
+        let book = app.talks.book();
+        let held = book.held();
+        let new = book.held_saved.as_ref() != Some(&held);
+        (new && book.held_read && !book.paused && !app.asked.is_over()).then_some(held)
+    };
+    if let Some(held) = held
+        && app.store.keep_held_chats(&held).is_ok()
+    {
+        app.talks.book().held_saved = Some(held);
+    }
+}
+
+/// What the owner stopped, one chat or all, never goes on by itself. Saved before the press
+/// is answered, whatever becomes of the server then.
+fn forget_held(app: &App, chat: Option<i64>) -> Result<(), CoreError> {
+    let _one = lock(&app.talks.keeping);
+    app.store.let_chats_go(chat)?;
+    if let Some(saved) = &mut app.talks.book().held_saved {
+        saved.retain(|one| chat.is_some_and(|id| one.chat != id));
+    }
+    Ok(())
+}
+
 enum Stop {
     Turn,
     All(Instant),
@@ -1569,7 +1618,14 @@ fn stop(app: &App, chat: i64, how: Stop) -> Result<(), CoreError> {
             run.end(app);
         }
     }
-    let ended = finish(app, chat, SaidState::Stopped);
+    // The end of the server is no wish of the owner's: what waits goes on after it.
+    let keeps = matches!(how, Stop::Pause) || (matches!(how, Stop::End) && app.asked.is_over());
+    let forgotten = if keeps {
+        Ok(())
+    } else {
+        forget_held(app, Some(chat))
+    };
+    let ended = finish(app, chat, SaidState::Stopped).and(forgotten);
     if let Some((id, said)) = review {
         app.store.pause_review(&id, Some(said))?;
     }
@@ -2369,7 +2425,7 @@ impl Book {
                         && book.answers.is_empty()
                         && book.refresh_at.is_empty()
                         && book.save_at.is_none()
-                        && (book.paused || book.held_saved.is_empty())
+                        && (book.paused || book.held_saved.as_ref().is_none_or(Vec::is_empty))
                     {
                         book.wake = None;
                         break;
@@ -2384,17 +2440,7 @@ impl Book {
 
 fn tick(app: &Arc<App>) {
     refresh::tick(app);
-    // The end of the server clears the book. What was promised stays saved.
-    let held = {
-        let book = app.talks.book();
-        let held = book.held();
-        (!book.paused && !app.asked.is_over() && held != book.held_saved).then_some(held)
-    };
-    if let Some(held) = held
-        && app.store.keep_held_chats(&held).is_ok()
-    {
-        app.talks.book().held_saved = held;
-    }
+    save_held(app);
     let save = {
         let mut book = app.talks.book();
         book.save_at.take_if(|at| Instant::now() >= *at).is_some()
@@ -3255,7 +3301,10 @@ mod between_calls {
         let b = Bench::new();
         let clock = Arc::clone(&b.clock);
         let (app, chat, _) = quiet(b.store);
+        app.resume_held_chats();
         let store = Arc::clone(&app.store);
+        // One from before, which the owner never sent again.
+        store.chat_say(&owner_ctx(), chat, "older", &[]).unwrap();
         let said = store.chat_say(&owner_ctx(), chat, "later", &[]).unwrap();
         let place = store.chat_to_run(chat).unwrap().place;
         let wait = ChatWait::Limit {
@@ -3273,6 +3322,8 @@ mod between_calls {
         };
         let next = restart();
         assert_eq!(next.talks.book().state(chat), ChatState::Waits(wait));
+        let waiting: Vec<_> = next.talks.book().waiting.iter().copied().collect();
+        assert!(waiting == [(chat, Request::Message(said))]);
         let goes = || {
             let mut book = next.talks.book();
             book.next_request(&next, Some(chat), 1).is_some()
@@ -3280,11 +3331,13 @@ mod between_calls {
         assert!(!goes());
         clock.advance(60_000);
         assert!(goes());
-        // Stop is for good. The message stays, for the owner to send.
+        // Stop is for good, also if the server ends before its clock looks again. The
+        // message stays, for the owner to send.
         stop(&app, chat, Stop::Turn).unwrap();
+        assert!(restart().talks.book().waiting.is_empty());
         tick(&app);
         assert!(restart().talks.book().waiting.is_empty());
-        assert_eq!(store.chat(chat, None).unwrap().said[0].words, "later");
+        assert_eq!(store.chat(chat, None).unwrap().said[1].words, "later");
     }
 
     #[test]

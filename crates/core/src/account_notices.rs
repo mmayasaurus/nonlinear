@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
-    Allowance, AllowanceLeft, CoreError, Ctx, InboxKind, Ms, Store, Tx, accounts, inbox, prefs,
+    Allowance, AllowanceLeft, CoreError, Ctx, InboxKind, Ms, Store, Tx, accounts, company_keys,
+    inbox, prefs,
 };
 
 fn preference(account: &str) -> String {
@@ -410,43 +411,22 @@ pub(crate) fn key_read(tx: &Tx, row: &KeyRow, balance: bool) -> Result<(), CoreE
     if row.state != KeyState::Saved {
         return Ok(());
     }
-    let mut readings = Vec::new();
-    if balance {
-        if let Some((n, _)) = row.left_there {
-            readings.push(Reading {
-                name: "Balance",
-                left: AllowanceLeft::Money {
-                    left: n.max(0) as u64,
-                    of: None,
-                },
-                until: None,
-                window: None,
-                spent: None,
-                save_work: None,
-            });
-        }
+    let readings: Vec<_> = if balance {
+        let left = row.left_there.map(|(n, _)| Reading {
+            name: "Balance",
+            left: AllowanceLeft::Money {
+                left: n.max(0) as u64,
+                of: None,
+            },
+            until: None,
+            window: None,
+            spent: None,
+            save_work: None,
+        });
+        left.into_iter().collect()
     } else {
-        for (name, limit, spent, end) in key_limits(row) {
-            // Says when the day or the month began, for a copy that was put back by hand.
-            let days = if name == MONTHLY { 31 } else { 1 };
-            let of = match limit {
-                KeyLimit::Cents(n) => Some(n * 10_000),
-                KeyLimit::No if name == MONTHLY => None,
-                KeyLimit::No => continue,
-            };
-            readings.push(Reading {
-                name,
-                until: Some(end),
-                window: Some(days * 1440),
-                spent: Some(spent),
-                save_work: Some(row.settings.save_work.unwrap_or(80)),
-                left: AllowanceLeft::Money {
-                    left: of.map_or(spent, |n| n.saturating_sub(spent)),
-                    of,
-                },
-            });
-        }
-    }
+        limit_readings(row)
+    };
     if readings.is_empty() {
         return Ok(());
     }
@@ -456,6 +436,77 @@ pub(crate) fn key_read(tx: &Tx, row: &KeyRow, balance: bool) -> Result<(), CoreE
         &row.settings.name,
         &readings,
     )
+}
+
+fn limit_readings(row: &KeyRow) -> Vec<Reading<'static>> {
+    key_limits(row)
+        .filter_map(|(name, limit, spent, end)| {
+            // Says when the day or the month began, for a copy that was put back by hand.
+            let days = if name == MONTHLY { 31 } else { 1 };
+            let of = match limit {
+                KeyLimit::Cents(n) => Some(n * 10_000),
+                KeyLimit::No if name == MONTHLY => None,
+                KeyLimit::No => return None,
+            };
+            Some(Reading {
+                name,
+                until: Some(end),
+                window: Some(days * 1440),
+                spent: Some(spent),
+                save_work: Some(row.settings.save_work.unwrap_or(80)),
+                left: AllowanceLeft::Money {
+                    left: of.map_or(spent, |n| n.saturating_sub(spent)),
+                    of,
+                },
+            })
+        })
+        .collect()
+}
+
+/// Whether time alone has brought a notice that the owner chose: a day or a month began, or
+/// its end came near. Our own count of a key stays true while nobody uses it.
+fn time_came(conn: &Connection, id: i64, now: Ms) -> Result<bool, CoreError> {
+    let account = format!("key/{id}");
+    let rules = choices(conn, &account)?;
+    let by_time = |rule: &TellAt| matches!(rule, TellAt::FullAgain | TellAt::MuchLeft { .. });
+    if !rules.iter().any(by_time) {
+        return Ok(false);
+    }
+    let record = saved(conn, &format!("usage.seen.{account}"))?;
+    let row = company_keys::read(conn, id, now)?.row;
+    Ok(limit_readings(&row).iter().any(|one| {
+        // Without a first look nobody would know later that it started again.
+        let Some(seen) = record.get(one.name) else {
+            return true;
+        };
+        seen.renewed(one, now)
+            || rules.iter().any(|rule| {
+                by_time(rule) && one.matches(rule, now, false) && !seen.crossed.contains(rule)
+            })
+    }))
+}
+
+impl Store {
+    /// With the regular jobs. It asks no company, and saves only when something has come.
+    pub fn key_notices_on_time(&self) -> Result<(), CoreError> {
+        let due = self.read(|conn| {
+            let now = self.now();
+            let mut due = Vec::new();
+            for id in company_keys::in_use(conn)? {
+                if time_came(conn, id, now)? {
+                    due.push(id);
+                }
+            }
+            Ok(due)
+        })?;
+        for id in due {
+            self.without_history(|tx| {
+                let row = company_keys::read(tx.conn, id, tx.now)?.row;
+                key_read(tx, &row, false)
+            })?;
+        }
+        Ok(())
+    }
 }
 
 const MONTHLY: &str = "Monthly limit";
@@ -609,6 +660,9 @@ impl Store {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HeldChat {
     pub chat: i64,
+    /// The messages that wait for it. The chat can have others that wait for the owner.
+    #[serde(default)]
+    pub said: Vec<i64>,
     pub place: nonlinear_wire::ChatPlace,
     pub until: Option<Ms>,
 }
@@ -621,42 +675,66 @@ pub(crate) fn let_held_go(tx: &Tx) -> Result<(), CoreError> {
     Ok(())
 }
 
+// What can't be read is no promise any more: the messages wait for the owner.
+fn held_now(conn: &Connection) -> Result<Vec<HeldChat>, CoreError> {
+    let held: Option<String> = conn
+        .query_row("SELECT value FROM settings WHERE key=?1", [HELD], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    Ok(held
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
+fn keep_held(tx: &Tx, held: &[HeldChat]) -> Result<(), CoreError> {
+    tx.conn.execute(
+        "INSERT INTO settings(key,value) VALUES(?1,?2)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        params![HELD, serde_json::to_string(held)?],
+    )?;
+    Ok(())
+}
+
 impl Store {
     /// Which chats go on by themselves after a restart. Every other message that waits is
     /// for the owner to send.
     pub fn keep_held_chats(&self, held: &[HeldChat]) -> Result<(), CoreError> {
+        self.without_history(|tx| keep_held(tx, held))
+    }
+
+    /// The owner stopped this chat, or all of them. Nothing of it goes on by itself.
+    pub fn let_chats_go(&self, chat: Option<i64>) -> Result<(), CoreError> {
+        let stays = |one: &HeldChat| chat.is_some_and(|id| one.chat != id);
+        if self.read(held_now)?.iter().all(stays) {
+            return Ok(());
+        }
         self.without_history(|tx| {
-            tx.conn.execute(
-                "INSERT INTO settings(key,value) VALUES(?1,?2)
-                 ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                params![HELD, serde_json::to_string(held)?],
-            )?;
-            Ok(())
+            let mut held = held_now(tx.conn)?;
+            held.retain(stays);
+            keep_held(tx, &held)
         })
     }
 
-    /// Those chats, with their messages that still wait. None right after a backup was put
-    /// back by hand: what waited on another day isn't sent today.
-    pub fn held_chats(&self) -> Result<Vec<(HeldChat, Vec<i64>)>, CoreError> {
+    /// Those chats, each with the messages that still wait. None right after a backup was
+    /// put back by hand: what waited on another day isn't sent today.
+    pub fn held_chats(&self) -> Result<Vec<HeldChat>, CoreError> {
         self.read(|conn| {
-            let held: Option<String> = conn
-                .query_row(
-                    "SELECT value FROM settings WHERE key=?1
-                     AND NOT EXISTS(SELECT 1 FROM settings WHERE key='put_back')",
-                    [HELD],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let held: Vec<HeldChat> = held
-                .map(|s| serde_json::from_str(&s))
-                .transpose()?
-                .unwrap_or_default();
-            held.into_iter()
-                .map(|one| {
-                    let waiting = crate::chat_says::waiting_messages(conn, one.chat)?;
-                    Ok((one, waiting))
-                })
-                .collect()
+            let put_back: bool = conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM settings WHERE key='put_back')",
+                [],
+                |r| r.get(0),
+            )?;
+            if put_back {
+                return Ok(Vec::new());
+            }
+            let mut all = held_now(conn)?;
+            for one in &mut all {
+                let waiting = crate::chat_says::waiting_messages(conn, one.chat)?;
+                one.said.retain(|id| waiting.contains(id));
+            }
+            all.retain(|one| !one.said.is_empty());
+            Ok(all)
         })
     }
 }

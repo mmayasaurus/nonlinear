@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
 import type { Allowance } from '../../wire/Allowance.ts'
-import { planWindows, warning } from './usage-line.tsx'
+import type { KeyRow } from '../../wire/KeyRow.ts'
+import type { TellAt } from '../../wire/TellAt.ts'
+import { sampleKeyRows } from '../../gallery/keys-samples.ts'
+import { keyWindows, planWindows, warning } from './usage-line.tsx'
 
 function window(name: string, used: number, starts_anew: number): Allowance {
   return { name, models: 'all', left: { percent: 100 - used }, starts_anew, window: 300, holds: 'together', costs_money: false, runs_out: null }
@@ -9,7 +12,7 @@ function window(name: string, used: number, starts_anew: number): Allowance {
 test('a chat names the earliest low window but waits for the last empty one', () => {
   const low = (a: number, b: number, now = 1, hidden = '') => {
     const allowances = [window('Week', a, 500), window('5 hours', b, 100), window('Already reset', 100, 1)]
-    return warning(planWindows({ at: 1, allowances }, '', now), now, 90, [], hidden)
+    return warning(planWindows({ at: 1, allowances }, '', now), now, 90, null, hidden)
   }
   const first = low(96, 90)
   expect(first?.one.name).toBe('5 hours')
@@ -23,6 +26,37 @@ test('a chat names the earliest low window but waits for the last empty one', ()
   expect(low(100, 99)?.one.name).toBe('Week')
   expect(low(99, 100)?.one.name).toBe('5 hours')
   expect(low(100, 100, 501)).toBeUndefined()
+})
+
+test('what the owner chose in the notices decides in the chat too, and short limits count from the start', () => {
+  const line = (used: number, name: string, rules: TellAt[] | null, hidden = '', nearly: number | null = 90) => {
+    const allowances = [{ ...window(name, used, 500), window: name === '5 hours' ? 300 : 10080 }]
+    return warning(planWindows({ at: 1, allowances }, '', 1), 1, nearly, rules, hidden)
+  }
+  const at = (percent: number, allowance: string | null = 'day+'): TellAt => ({ used: { percent, allowance } })
+  expect(line(96, 'Week', [])).toBeUndefined()
+  expect(line(96, '5 hours', [])).toBeUndefined()
+  expect(line(96, 'Week', [at(97)])).toBeUndefined()
+  expect(line(96, 'Week', null, '', null)).toBeUndefined()
+  expect(line(90, '5 hours', [at(97)])).toBeDefined()
+  expect(line(90, '5 hours', [at(97, null)])).toBeUndefined()
+  const first = line(72, 'Week', [at(70), at(80)])
+  expect(line(79, 'Week', [at(70), at(80)], first?.mark)).toBeUndefined()
+  expect(line(80, 'Week', [at(70), at(80)], first?.mark)).toBeDefined()
+
+  const spends = (micros: number, month: KeyRow['settings']['limits']['month'], rules: TellAt[] | null) => {
+    const row = sampleKeyRows[0]
+    if (!row) throw new Error('The sample key is missing.')
+    const { settings } = row
+    const key: KeyRow = { ...row, state: 'saved', spent: micros, unknown: 0, month_ends: 500, settings: { ...settings, limits: { ...settings.limits, day: 'no', month } } }
+    return warning(keyWindows(key, 1, rules), 1, 90, rules, '', true)
+  }
+  const spent: TellAt = { spent: { amount: { currency: 'USD', micros: 20_000_000 } } }
+  expect(spends(20_000_000, 'no', [spent])).toBeDefined()
+  expect(spends(20_000_000, { cents: 10_000 }, [spent])).toBeDefined()
+  expect(spends(19_000_000, { cents: 10_000 }, [spent])).toBeUndefined()
+  expect(spends(80_000_000, { cents: 10_000 }, null)).toBeDefined()
+  expect(spends(99_000_000, { cents: 10_000 }, [])).toBeUndefined()
 })
 
 test('a balance is shown only in the unit reported and never guessed from missing usage', () => {

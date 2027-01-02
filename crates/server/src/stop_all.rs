@@ -119,6 +119,10 @@ impl App {
                 }
             }
             let saved = self.store.save_stop(ctx);
+            // If this fails, the clock tries again, and so does the next start.
+            if saved.is_ok() {
+                let _ = forget_held(self, None);
+            }
             let file_saved = match marker {
                 Ok(job) => matches!(job.join(), Ok(Ok(()))),
                 Err(_) => self.store.save_stop_file().is_ok(),

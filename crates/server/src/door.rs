@@ -226,6 +226,7 @@ pub struct App {
     pub(crate) previews: crate::bring::Previews,
     pub(crate) key_turns: crate::talk::keyed::Active,
     pub(crate) hosts: crate::keys::hosts::Hosts,
+    pub(crate) balances: crate::keys::Asked,
     /// The owner's own models.
     pub(crate) own: Arc<Own>,
     /// What the owner chose for them in the Mac's own window.
@@ -378,6 +379,7 @@ impl App {
             previews: crate::bring::Previews::default(),
             key_turns: Default::default(),
             hosts: Default::default(),
+            balances: Default::default(),
             own: Arc::new(Own::new(engines)),
             docs_pick: Mutex::default(),
             picks: crate::talk::own_calls::Picks::default(),

@@ -105,7 +105,15 @@ fn shared(conn: &Connection) -> Result<(KeyLimit, Ms), CoreError> {
     )?)
 }
 
-fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
+pub(crate) fn in_use(conn: &Connection) -> Result<Vec<i64>, CoreError> {
+    let mut rows =
+        conn.prepare_cached("SELECT id FROM company_keys WHERE state='saved' ORDER BY id")?;
+    Ok(rows
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn read(conn: &Connection, id: i64, now: Ms) -> Result<CompanyKey, CoreError> {
     let (item, settings, state, changed_at, left, at, models_at, ends_in) = conn
         .query_row("SELECT item,settings,state,changed_at,balance,checked_at,as_of,ends_in FROM company_keys WHERE id=?1", [id], |r| {
             Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get(3)?, r.get::<_, Option<i64>>(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
@@ -262,18 +270,28 @@ impl Store {
     }
 
     /// What the company says is left now. Like any reading of usage it has no line in the
-    /// history, and the key stays as the owner saved it.
-    pub fn company_key_balance(&self, id: i64, seen: Ms, balance: i64) -> Result<(), CoreError> {
+    /// history, and the key stays as the owner saved it. `asked` is when the company was
+    /// asked: an answer that comes late never takes the place of a newer one. Says whether
+    /// it was saved.
+    pub fn company_key_balance(
+        &self,
+        id: i64,
+        seen: Ms,
+        asked: Ms,
+        balance: i64,
+    ) -> Result<bool, CoreError> {
         self.without_history(|tx| {
+            // A later time than now is from before the clock was set back.
             let rows = tx.conn.execute(
                 "UPDATE company_keys SET balance=?1, checked_at=?2
-                 WHERE id=?3 AND changed_at=?4 AND state='saved'",
-                params![balance, tx.now, id, seen],
+                 WHERE id=?3 AND changed_at=?4 AND state='saved'
+                     AND (checked_at IS NULL OR checked_at<=?2 OR checked_at>?5)",
+                params![balance, asked, id, seen, tx.now],
             )?;
             if rows == 1 {
                 crate::account_notices::key_read(tx, &read(tx.conn, id, tx.now)?.row, true)?;
             }
-            Ok(())
+            Ok(rows == 1)
         })
     }
 

@@ -14,7 +14,8 @@ use nonlinear_wire::{
     ChatPlace, ChatSetting, ChatStep, CopyKind, KeyLimit, KeyState, ModelView, Part, WindowOp,
 };
 use serde_json::{Value, json};
-use std::sync::{Arc, Weak};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 const MISSING: &str = "The key isn't available. Open Settings and enter it again.";
 const FIRST: &str = "Saved. The first answer will show whether this key works.";
 
@@ -158,11 +159,16 @@ fn check(port: u16, service: &Service) -> Result<CheckedKey, Refusal> {
     ))
 }
 
+/// When each key was last asked for its balance, also if nothing came of it. In elapsed
+/// milliseconds, which no change of the clock moves.
+#[derive(Default)]
+pub(crate) struct Asked(Mutex<BTreeMap<i64, i64>>);
+
 /// After an answer, so that a notice about the money that is left has something to go by.
 /// Most companies don't report it. Nobody waits for this, and the app can end meanwhile.
 pub(crate) fn balance_again(app: &Weak<App>, id: i64) {
     const OFTEN_ENOUGH: i64 = 10 * 60_000;
-    let (port, seen, service) = {
+    let (port, seen, asked, service) = {
         let Some(app) = app.upgrade() else { return };
         let Ok(key) = app.store.company_key(id) else {
             return;
@@ -179,12 +185,29 @@ pub(crate) fn balance_again(app: &Weak<App>, id: i64) {
         let Ok(service) = service(&app, &key) else {
             return;
         };
-        (app.here.port, key.row.changed_at, service)
+        let now = app.store.elapsed().1;
+        {
+            let mut all = app
+                .balances
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if all.get(&id).is_some_and(|at| now - at < OFTEN_ENOUGH) {
+                return;
+            }
+            all.insert(id, now);
+        }
+        (app.here.port, key.row.changed_at, app.store.now(), service)
     };
     if let Ok(CheckedKey::Accepted(Some(left))) = check(port, &service)
         && let Some(app) = app.upgrade()
-        && app.store.company_key_balance(id, seen, left).is_ok()
+        && matches!(
+            app.store.company_key_balance(id, seen, asked, left),
+            Ok(true)
+        )
     {
+        // Whoever shows a key goes by the chats.
+        app.live.name(Part::Chats);
         app.live.name(Part::Usage);
         app.talks
             .reconsider_limit(&app, nonlinear_wire::ChatPlace::Key { id });
