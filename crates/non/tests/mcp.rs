@@ -163,6 +163,7 @@ fn it_offers_exactly_these_tools() {
         "search",
         "map",
         "brief",
+        "check_log",
         "fields",
         "ask_list",
         "Hook",
