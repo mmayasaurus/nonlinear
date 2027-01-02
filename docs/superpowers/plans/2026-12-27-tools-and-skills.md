@@ -465,7 +465,7 @@ One builder for the core (2, 6, 14, 15), one for the server (3, 7, 8, 11), one f
 ### Task 1: A look by hand, and the drawings
 **Files:** Create: `docs/notes/tools-look.md`. Modify: this plan
 
-- [ ] **Step 1: Read this plan against the code as it is by then,** above all `Account`, `programs::look` and the tabs of "Crew and accounts", and the companies' pages at the end of this plan once more. Correct it.
+- [ ] **Step 1: Read this plan against the code as it is by then,** above all `Account`, `programs::look` and Settings > Tools and skills, and the companies' pages at the end of this plan once more. Correct it.
 - [ ] **Step 2 (owner): "A look at your own accounts",** the script at the end of this plan. It only looks. It answers:
 
 | Question | If not |
@@ -531,7 +531,7 @@ eight_accounts_are_looked_at_together_within_6_seconds()
 - [ ] **Step 2: Run, implement, run.** Expected: 10 passed. What was seen is kept in memory only, with its time: "Looked 3 minutes ago". **Commit:** `git commit -m "server: ask each account which tools and skills it has"`
 
 ### Task 4: Web: the page
-**Files:** Create: `web/src/screens/tools/Tools.tsx`. Modify: the tabs of "Crew and accounts" (see [One page, several plans](2026-12-28-one-page-several-plans.md): sits under **Tools** in the grouped left list once Crew and accounts passes six sections, waiting for the owner), `web/src/gallery/`. Test: `web/tests/tools.spec.ts`
+**Files:** Create: `web/src/screens/tools/Tools.tsx`. Modify: Settings > Tools and skills (see [One page, several plans](2026-12-28-one-page-several-plans.md)), `web/src/gallery/`. Test: `web/tests/tools.spec.ts`
 
 - [ ] **Step 1: Write the failing tests:** as drawn; one row for each thing with its sentence; opened, a line for each account with what is missing and why; "Check now" says what it does; what needs a hand stands first; "Are these the same?" with two buttons; a tool's name by somebody else goes through `Words`; each section has its own "More options" as in "Easy first", and none stands without a setting in sight above it; until part B is there, "Use it everywhere" opens the second way; no account: one sentence and the way to add one; keyboard, VoiceOver, the smallest window, light and dark.
 - [ ] **Step 2: Run, implement, run.** **Commit:** `git commit -m "web: show which tools and skills each account has"`
