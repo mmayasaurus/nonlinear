@@ -201,6 +201,10 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         show: Option<i64>,
+        // So many upcoming cycles, 100 without it. Those with issues and those beside `show` always come too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        planned: Option<u32>,
     },
     Roadmap,
     /// Review of a branch before its pull request. Answers a ReviewPage.
@@ -793,6 +797,10 @@ pub enum OwnerOp {
         starts_on: String,
         ends_on: String,
         from: (String, String),
+        // The adjacent cycles as the preview showed them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        beside: Option<Vec<(i64, String, String)>>,
     },
     /// Asks these crew members how big each of the issues is, apart from each other. Without
     /// `until` the vote ends when the owner says so. Answers the numbers of the votes.

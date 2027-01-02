@@ -135,6 +135,7 @@ pub(crate) async fn answer(
                 | WindowOp::ProjectCourse { .. }
                 | WindowOp::ProjectDay { .. }
                 | WindowOp::ProjectUpdates { .. }
+                | WindowOp::UpdateVersions { .. }
                 | WindowOp::NamedIn { .. }
                 | WindowOp::PageCompare { .. }
                 | WindowOp::PageSince { .. }
@@ -360,6 +361,14 @@ pub(crate) async fn answer(
             })
             .await
         }
+        WindowOp::Chats(op @ ChatOp::Model { work: Some(_), .. }) => {
+            takes_its_time(link);
+            let link = link.cloned();
+            blocking(move || {
+                app.in_place()?;
+                crate::chats::runner::switch(&app, &ctx, &op, link.as_ref())
+            }).await?
+        }
         WindowOp::Chats(op @ ChatOp::WorkPane { .. }) => {
             takes_its_time(link);
             let turn = app.busy.with_dialog("chat work pane")?;
@@ -531,6 +540,12 @@ pub(crate) async fn answer(
         WindowOp::ProjectUpdates { project, before } => {
             at_the_store(app, move |app| {
                 value(app.store.project_updates(project, before))
+            })
+            .await
+        }
+        WindowOp::UpdateVersions { update, before } => {
+            at_the_store(app, move |app| {
+                value(app.store.update_versions(update, before))
             })
             .await
         }

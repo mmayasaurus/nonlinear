@@ -89,7 +89,11 @@ impl Code {
             {
                 happens();
             }
-            Some(WorkAnswer { choice, reason })
+            Some(WorkAnswer {
+                choice,
+                reason,
+                suppress: false,
+            })
         });
         let window = Window::new(Arc::new(desk), CopyKind::Test).unwrap();
         let (key, runs) = (window.key.clone(), window.runs.clone());

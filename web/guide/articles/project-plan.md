@@ -2,7 +2,7 @@
 title: A project’s plan
 chapter: Issues and the board
 screens: [/project/:project/plan]
-does: [change-project-settings]
+does: [change-project-settings, orchestrator]
 related: [project, project-settings, inbox]
 words: [overview, milestone, update, on track, at risk, off track, progress, health, dependency, goal]
 files: [web/src/screens/project/, web/src/screens/planning/course.tsx, web/src/screens/planning/lines.ts, crates/core/src/updates.rs, web/src/screens/project/pace.ts, crates/core/src/milestones.rs, crates/core/src/next.rs]
@@ -25,6 +25,6 @@ A project’s plan shows the goal, the next milestones and how quickly the work 
 - Choose `button:Write update…` or `button:Edit draft…`. Set **Project health** and explain what changed. Choose `button:Save draft` or `button:Publish`.
 - Each author has a separate draft. Agents can draft with `non:update`. Choose a draft on **Updates** to review it or switch to **My draft**. Only you can publish.
 - Choose **Discard draft**. You can undo this until the author saves another draft.
-- Under **Earlier updates**, open a date and choose **Edit update…** to correct the text or health. The author can also correct it with `non:update --correct VERSION`. The date and counts stay the same. On an edited update, open **Earlier versions** to read its previous text.
+- Under **Earlier updates**, open a date and choose **Edit update…** to correct the text or health. The author can also correct it with `non:update --correct VERSION`, and you’ll see that in `screen:/inbox`. The date and counts stay the same. On an edited update, open **Earlier versions** to read its previous text.
 - Under **Depends on**, choose which projects should finish first. Compare dates on the [roadmap](guide:roadmap).
 - Agents can still claim issues. Until those projects finish or are canceled, `non:next` puts this project last among urgent issues and last again among the rest.

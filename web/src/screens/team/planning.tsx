@@ -14,6 +14,10 @@ import { Settings, SettingsLine } from '../../parts/settings.tsx'
 import { Switch } from '../../parts/tick.tsx'
 import { WhileHere } from '../../parts/while-here.tsx'
 import { useLast } from '../../store/hooks.tsx'
+import type { Cycle } from '../../wire/Cycle.ts'
+import { dayInWords, useClock } from '../../parts/ago.tsx'
+import { dayAt } from '../../parts/days.ts'
+import { plannedUntil } from '../cycles/until.ts'
 import type { TriageNeed } from '../../wire/TriageNeed.ts'
 import type { TriageRule } from '../../wire/TriageRule.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
@@ -247,8 +251,9 @@ function AnySplit({ returnTo, value, estimates, off, onChange }: { returnTo: Ret
   )
 }
 
-function CycleCount({ weeks = false, value, back, off, onChange }: {
+function CycleCount({ weeks = false, value, back, off, about, onChange }: {
   weeks?: boolean
+  about: (count: number) => { says: string } | { no: string } | undefined
   value: number
   back: ReturnTo
   off: string | undefined
@@ -265,14 +270,22 @@ function CycleCount({ weeks = false, value, back, off, onChange }: {
     <Picker returnTo={back} label={label} none="" caret off={off} choices={[...choices, { id: 0, name: 'Other…' }]}
       value={value} onChange={(to) => { if (to === 0) ask(true); else onChange(to) }} />
     <OtherCount title={weeks ? 'How many weeks per cycle?' : 'How many cycles ahead?'} label={weeks ? 'Weeks' : 'Cycles ahead'}
-      anchor={anchor} returnTo={() => anchor.current?.querySelector('button')} isOpen={asking} onOpenChange={ask} off={off} onChange={onChange} />
+      anchor={anchor} returnTo={() => anchor.current?.querySelector('button')} isOpen={asking} onOpenChange={ask} about={about} off={off} onChange={onChange} />
   </span>
 }
 
 const weekdays = [0, 1, 2, 3, 4, 5, 6].map((id) => ({ id, name: weekdayName(id) }))
 
-export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
+/** `planned`: the cycles that are there, for the date until which a number plans. */
+export function CyclesLine({ off, planned, ...of }: LineProps<CycleSettings> & { planned?: readonly Cycle[] | undefined }) {
   const { now, set, no } = useSet(of)
+  const today = useClock(dayAt)
+  const until = (to: { weeks?: number; ahead?: number }) => {
+    const day = plannedUntil(planned ?? [], now, { weeks: now.weeks, weekday: now.weekday, ahead: now.ahead, ...to })
+    return day === undefined ? undefined
+      : day === null ? { no: 'Those dates are beyond the supported range. Choose fewer weeks or cycles.' }
+      : { says: `Plans ahead until ${dayInWords(day, today, 'plain')}.` }
+  }
   // Off is stored as null. Remember the last settings shown, including changes from another window.
   const lastOn = useLast(now.on ? now : undefined)
   return (
@@ -282,11 +295,11 @@ export function CyclesLine({ off, ...of }: LineProps<CycleSettings>) {
         {now.on && (
           <OnlyWhileOn row>{(back) => (<>
             <span>Cycle length</span>
-            <CycleCount weeks back={back} off={off} value={now.weeks} onChange={(weeks) => { set({ weeks }) }} />
+            <CycleCount weeks back={back} off={off} about={(weeks) => until({ weeks })} value={now.weeks} onChange={(weeks) => { set({ weeks }) }} />
             <span>Starts on</span>
             <Picker returnTo={back} label="Start day" none="" caret width={160} off={off} choices={weekdays} value={now.weekday} onChange={(weekday) => { set({ weekday }) }} />
             <span>Plan ahead</span>
-            <CycleCount back={back} off={off} value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
+            <CycleCount back={back} off={off} about={(ahead) => until({ ahead })} value={now.ahead} onChange={(ahead) => { set({ ahead }) }} />
             <Switch label="Move unfinished issues to the next cycle" off={off} isSelected={now.carry ?? true} onChange={(carry) => { set({ carry }) }} />
           </>)}</OnlyWhileOn>
         )}

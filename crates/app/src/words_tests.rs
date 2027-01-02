@@ -13,6 +13,7 @@ pub fn notice(line: i64, kind: InboxKind) -> MacNotice {
         by: Some("agent-a".into()),
         issue: Some(format!("TST-{line}")),
         title: Some(format!("The issue {line}")),
+        corrected: false,
     }
 }
 
@@ -102,6 +103,7 @@ fn a_new_folder_is_never_named() {
         by: None,
         issue: None,
         title: None,
+        corrected: false,
     };
     let card = Card::of(std::slice::from_ref(&bare), "one", None);
     assert_eq!(card.title, "Confirm an agent’s identity");

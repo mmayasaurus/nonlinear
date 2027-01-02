@@ -477,7 +477,7 @@ export function UndoingProvider({ children }: { children: ReactNode }) {
           // Never use an item number as an event, even on a retry.
           if (undoEvent === undefined) return
           if (typeof op === 'object' && ('attach' in op || 'attach_to_page' in op) && answer && typeof answer === 'object' && 'version' in answer && answer.version !== 1) {
-            note({ event: null, issues: [], data, instead: 'This added a new version of a file. Open Versions to restore an earlier one.' })
+            note({ event: null, issues: [], data, instead: 'This added a new file version. Open Versions to restore an earlier version.' })
             return
           }
           const about = store.basics()

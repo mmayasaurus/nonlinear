@@ -730,6 +730,21 @@ fn moving_a_later_cycle_changes_only_its_neighbors() {
             .cycle_dates(&owner_ctx(), selected.id, &first, &last, &from)
             .is_err()
     );
+    // The preview showed the next cycle too. With other dates it has to be looked at again.
+    let beside = |next: &nonlinear_wire::Cycle| {
+        b.store.cycle_dates_beside(
+            &owner_ctx(),
+            selected.id,
+            &first,
+            &selected.ends_on,
+            &(first.clone(), last.clone()),
+            &[(next.id, next.starts_on.clone(), next.ends_on.clone())],
+        )
+    };
+    assert!(beside(&before[3]).is_err());
+    assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap(), after);
+    let again = beside(&after[3]).unwrap();
+    b.store.undo(&owner_ctx(), again[0], None).unwrap();
     b.store.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap(), before);
 }
@@ -836,4 +851,20 @@ fn a_long_plan_keeps_its_boundaries_and_undo() {
         .is_err()
     );
     assert_eq!(plan(), after);
+    // Of a long plan only the next ones come, with those that have issues and those beside the one that is shown.
+    let far = b.issue("Far away");
+    set(&b, &far, Field::Cycle, Value::Null, json!(after[280].id)).unwrap();
+    let listed = |show, planned| -> Vec<i64> {
+        let all = b.store.cycles_planned(Actor::Owner, "TST", show, planned);
+        all.unwrap()
+            .iter()
+            .map(|one| one.number - after[0].number)
+            .collect()
+    };
+    let first: Vec<i64> = (0..=100).chain([280]).collect();
+    assert_eq!(listed(None, None), first);
+    assert_eq!(
+        listed(Some(after[200].id), Some(2)),
+        vec![0_i64, 1, 2, 199, 200, 201, 280]
+    );
 }

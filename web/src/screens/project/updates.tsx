@@ -24,7 +24,7 @@ import { capital, counted, everyWords, healthName, hours, lateSteps, lateWords }
 import { useNarrow } from '../usage/narrow.ts'
 import { anewWords, useAnew } from './anew.ts'
 import { asMarkdown } from './as-markdown.ts'
-import { Said } from './latest.tsx'
+import { Said, type OnVersions } from './latest.tsx'
 import { PlanWays, type PlanWay } from './ways.tsx'
 import './overview.css'
 import './updates.css'
@@ -71,6 +71,7 @@ export interface UpdatesProps {
   /** Opens where it is set how often an update is asked for. */
   onEvery?: (() => void) | undefined
   onShowIssues: OnShowIssues
+  onVersions?: OnVersions | undefined
   off?: string | undefined
 }
 
@@ -242,7 +243,7 @@ function Inside(props: UpdatesProps) {
               <h3>Earlier updates</h3>
               <ul>
                 {earlier.map((one) => (
-                  <li key={one.id} data-key={one.id}><HealthWord health={one.health} /><Button look="text" size="small" label={`Read the update from ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one.id) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button>{Boolean(one.previous?.length) && ' · Edited'}</li>
+                  <li key={one.id} data-key={one.id}><HealthWord health={one.health} /><span><Button look="text" size="small" label={`Read the update from ${dayInWords(dayAt(one.at), today, 'plain')}`} onPress={() => { setReading(one.id) }}>{dayInWords(dayAt(one.at), today, 'plain')}</Button>{Boolean(one.previous?.length) && ' · Edited'}</span></li>
                 ))}
               </ul>
               {onOlder && <Older onOlder={onOlder} off={off} />}
@@ -255,7 +256,7 @@ function Inside(props: UpdatesProps) {
   )
 }
 
-function Published({ update, close, today, crew, writing, onShowIssues, onCopy, onCorrect, off, drop }: UpdatesProps & { update: ProjectUpdate; close: () => void; drop: (names: readonly string[]) => void }) {
+function Published({ update, close, today, crew, writing, onShowIssues, onVersions, onCopy, onCorrect, off, drop }: UpdatesProps & { update: ProjectUpdate; close: () => void; drop: (names: readonly string[]) => void }) {
   const field = useRef<HTMLTextAreaElement>(null)
   const editButton = useRef<HTMLButtonElement>(null)
   const [saving, save] = useState(false)
@@ -323,7 +324,7 @@ function Published({ update, close, today, crew, writing, onShowIssues, onCopy, 
             }}>Keep my changes</Button>
           </WhileHere>}
         </>}
-        {(!editing || changed) && <Said {...{ update, today, crew, onShowIssues }} />}
+        {(!editing || changed) && <Said {...{ update, today, crew, onShowIssues, onVersions }} />}
       </div>
     </Dialog>
   )

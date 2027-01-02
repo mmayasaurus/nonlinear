@@ -21,7 +21,7 @@ Undo records a new entry in `screen:/history` and offers `button:Redo` if you ch
 - Edits to issue fields (title, description, status, priority, owners, labels, due date, project, type, area, **Done means** requirements, files it changes).
 - Moving cards on a board, adding or removing issue links, moving issues to another team, merging labels, changing the limit on new work, and renaming agents or accounts.
 - Resolving or reopening a note before anyone replies or changes it again. You can also undo `button:Skip next issue` before the original date and time, provided the schedule hasn’t changed or run since.
-- Adding a comment, project, team, status, page, file, or web link. Undo moves it to `screen:/trash` if nobody has changed or used it since. For an added file version, open **Versions** to restore an earlier one. If you sent command output to an issue, both the comment and its file move.
+- Adding a comment, project, team, status, page, file, or web link. Undo moves it to `screen:/trash` if nobody has changed or used it since. If you added a new file version, open **Versions** to restore an earlier version. If you sent command output to an issue, both the comment and its file move.
 - Putting something into `screen:/trash` or taking it back out, and a brand-new issue right after you file it (via its `button:Undo` message, which puts it in Trash).
 
 ## What cannot be undone

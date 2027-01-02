@@ -209,7 +209,8 @@ function Shown({ plan, way, onWay }: { plan: ProjectPlan; way: PlanWay; onWay: (
       drafts.putAway(rating, health, '')
       toast({ text: `Published the update for ${project.name}.` })
     })
-  const shared = { planned, crew, today, ways, onWay, onShowIssues, off, onPublish }
+  const onVersions = (update: number, before: number) => store.call({ window: { update_versions: { update, before } } })
+  const shared = { planned, crew, today, ways, onWay, onShowIssues, onVersions, off, onPublish }
   return (
     <>
       {way === 'updates' ? (

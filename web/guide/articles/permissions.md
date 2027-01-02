@@ -13,14 +13,16 @@ Open `screen:/preferences/permissions` to choose what agents can do in a project
 
 ## Good to know
 
-- Under **All chats**, choose `button:Ask me before anything` or `button:Ask me for the risky things`. The second option lets agents read and edit existing files in their own copy of the project. They ask before running commands you haven’t already allowed.
-- Choose a different permission next to a project or chat. Open `button:More options` for teams and agents. The default shows which permission applies and where it comes from.
-- Click the permission below the chat. Choose **This chat** or **All chats**, then `button:Go ahead`. You can also press `key:command` and search for “Bypass permissions” or “Full Access”.
+- Under **All chats**, choose `button:Ask me before anything` or `button:Ask me for the risky things`. **Ask me for the risky things** lets agents read and edit existing files in their project copy. They ask before running new commands.
+- Choose different permissions beside projects or chats. For teams and agents, open `button:More options`. Defaults show their source.
+- Below the chat, choose a permission for **This chat** or **All chats**. For `button:Go ahead`, try `key:command` and search for “Bypass permissions” or “Full Access”.
 - Choose **1 hour**, **Custom…** or **Always**. For **Custom…**, enter minutes, hours, days or a stop time. Press `button:Turn on`. Confirm wider access on your Mac.
-- **Go ahead** lets agents delete files and send data outside this Mac without asking. You’ll see when it’s on, even if you hide permissions. When time runs out, the current step can finish. The setting changes to **Ask me before anything**, even if the default allows more. Nonlinear restarts the program in the same chat before handling your next request.
+- **Go ahead** lets agents delete files and send data outside this Mac without asking. It stays visible. When time runs out, the current step can finish. **Ask me before anything** applies even if the default allows more. Nonlinear restarts the program in the same chat for your next request.
 - Chat permissions come first, then the agent’s. **By AI** groups models across accounts. For exceptions, choose `button:Set permissions by AI…` beside a project.
-- Projects inherit their teams’ strictest setting. An agent’s assigned teams can only tighten it. Without a project, the strictest setting among those assigned teams applies. **Every team** adds no team permissions.
-- By default, the stricter project or AI setting wins. Check the example under **By AI** when changing this. Your choice also covers memory and rule files.
+- Projects inherit their teams’ strictest setting. An agent’s teams can only make permissions stricter. Outside projects, the strictest team applies. **Every team** adds no team permissions.
+- The stricter project or AI setting normally wins, including for memory and rule files. See **By AI**.
+- **Ask before switching AIs or accounts in project chats** is on by default. To stop these prompts, turn it off and confirm. Or select **Don’t ask again when I switch AIs or accounts**, then **Switch AI**. Canceling changes nothing.
+- It applies to the whole Mac. The picker still shows the folder and permissions. Restoring a backup turns these prompts back on.
 - Changing **All chats** leaves exceptions in place. Choose `button:Apply to all…` to review the exceptions before replacing them. Press `key:undo` once to restore them all.
-- Codex asks separately for access to your project folder. Once you allow it, Codex can edit files and run commands there without asking, even after **Go ahead** ends. It can also read files outside the folder. Codex always asks for extra access. You’ll still be asked before signing in, closing accounts or granting access to folders on your Mac.
+- With folder access, Codex can edit files and run commands there even after **Go ahead** ends. It can read outside the folder. Extra access needs approval. Your Mac still asks about sign-ins, closing accounts, first folder access, spending and GitHub.
 - Restoring a backup resets permissions to **Ask me before anything**. Only you can grant access.

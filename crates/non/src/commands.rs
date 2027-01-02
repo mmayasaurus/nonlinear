@@ -873,11 +873,21 @@ impl Ready {
                 Op::Cycles {
                     team: team.clone(),
                     show: None,
+                    planned: None,
                 },
                 |_, all: Vec<nonlinear_wire::Cycle>| {
                     if all.is_empty() {
                         return "No cycles to show. Only cycles on your teams appear here.".into();
                     }
+                    let ahead = all
+                        .iter()
+                        .filter(|c| c.state == nonlinear_wire::CycleState::Next)
+                        .count();
+                    let more = if ahead < 100 {
+                        ""
+                    } else {
+                        "\nAny later cycles without issues aren’t listed."
+                    };
                     all.into_iter()
                         .map(|c| {
                             let state = match c.state {
@@ -899,6 +909,7 @@ impl Ready {
                         })
                         .collect::<Vec<_>>()
                         .join("\n")
+                        + more
                 },
             ),
             Command::Roadmap => {

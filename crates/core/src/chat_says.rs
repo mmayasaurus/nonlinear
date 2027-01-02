@@ -137,7 +137,7 @@ impl Drop for Taken<'_> {
     }
 }
 
-fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError> {
+pub(crate) fn waiting_messages(conn: &Connection, chat: i64) -> Result<Vec<i64>, CoreError> {
     let mut rows = conn
         .prepare("SELECT id FROM chat_said WHERE chat_id = ?1 AND state = 'waits' ORDER BY id")?;
     Ok(rows
@@ -675,7 +675,7 @@ impl Store {
     pub fn chat_before(&self, id: i64, before: i64, most: usize) -> Result<String, CoreError> {
         self.read(|conn| {
             there(conn, id)?;
-            so_far(conn, id, before, most)
+            Ok(so_far(conn, id, before, most)?.0)
         })
     }
 
@@ -1147,16 +1147,22 @@ fn turn_ids(conn: &Connection, chat: i64, before: i64, files: bool) -> Result<Ve
         .collect::<Result<_, _>>()?)
 }
 
-/// See `Store::chat_so_far`.
-fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<String, CoreError> {
+/// See `Store::chat_so_far`. The flag says whether any words had to be left out.
+pub(crate) fn so_far(
+    conn: &Connection,
+    chat: i64,
+    before: i64,
+    most: usize,
+) -> Result<(String, bool), CoreError> {
     let ids = turn_ids(conn, chat, before, false)?;
     let all = ids.len();
     if all == 0 {
-        return Ok(String::new());
+        return Ok((String::new(), false));
     }
     let mut statement =
         conn.prepare("SELECT said_by, state, words, plan_notes FROM chat_said WHERE id = ?1")?;
     let (mut blocks, mut long) = (Vec::new(), 0);
+    let mut shortened = false;
     for id in ids {
         let (by, state, words, notes): (String, String, String, bool) = statement
             .query_row([id], |row| {
@@ -1180,6 +1186,7 @@ fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<Stri
             blocks.push(block);
             continue;
         }
+        shortened = true;
         if blocks.is_empty() {
             let label = format!("{who}, and the beginning of it is left out:\n");
             let room = most.saturating_sub(label.chars().count());
@@ -1216,7 +1223,7 @@ fn so_far(conn: &Connection, chat: i64, before: i64, most: usize) -> Result<Stri
     };
     blocks.push(format!("{says} {HOW_TO_READ}"));
     blocks.reverse();
-    Ok(blocks.join("\n\n"))
+    Ok((blocks.join("\n\n"), shortened))
 }
 
 #[cfg(test)]

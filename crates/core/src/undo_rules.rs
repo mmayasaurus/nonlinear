@@ -820,10 +820,10 @@ impl Verdict {
                     )),
                     Some(("say", _)) if kind == "comment.add" => None,
                     Some(("attach_printed", _)) if kind == "attachment.add" && way != Way::Trash => {
-                        Some(Refusal::Other("This added a comment and a new version of a file. Move the comment to Trash, and open Versions to restore an earlier file."))
+                        Some(Refusal::Other("This added a comment and a new file version. Move the comment to Trash, then open Versions to restore an earlier version."))
                     }
                     Some(("attach" | "attach_to_page", _)) if kind == "attachment.add" && way != Way::Trash => {
-                        Some(Refusal::Other("This added a new version of a file. Open Versions to restore an earlier one."))
+                        Some(Refusal::Other("This added a new file version. Open Versions to restore an earlier version."))
                     }
                     Some((_, Err(why))) => Some(Refusal::Other(why)),
                     Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),

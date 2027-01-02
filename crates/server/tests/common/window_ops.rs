@@ -179,6 +179,10 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             project: 1,
             before: 9,
         },
+        WindowOp::UpdateVersions {
+            update: 1,
+            before: 9,
+        },
         WindowOp::NamedIn { id: "TST-1".into() },
         WindowOp::History {
             issue: None,
@@ -542,7 +546,11 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             tuning: Tuning::default(),
             instructions: Some(word.into()),
         }),
-        WindowOp::Chats(ChatOp::Model { chat: 1, model: 1 }),
+        WindowOp::Chats(ChatOp::Model {
+            chat: 1,
+            model: 1,
+            work: None,
+        }),
         WindowOp::Chats(ChatOp::Rename {
             chat: 1,
             name: word.into(),

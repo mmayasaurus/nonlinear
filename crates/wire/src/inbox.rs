@@ -59,7 +59,7 @@ pub enum InboxKind {
     WentInCircles,
     Triage,
     Automation,
-    /// An agent wrote an update for a project. It waits as a draft.
+    /// An agent wrote an update for a project, which waits as a draft, or corrected one that is out.
     UpdateDrafted,
     /// An agent wrote to the owner in a thread on a page.
     PageNote,
@@ -247,6 +247,10 @@ pub struct InboxLine {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub project: Option<i64>,
+    // The published update that an agent corrected. Without it the line is about a draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub update: Option<i64>,
     pub id: i64,
     /// When it happened, or happened last.
     pub at: Ms,
@@ -382,4 +386,6 @@ pub struct WorthNotice {
     pub title: Option<String>,
     /// Somebody outside wrote the title.
     pub outside: bool,
+    // An agent corrected an update that is out.
+    pub corrected: bool,
 }
