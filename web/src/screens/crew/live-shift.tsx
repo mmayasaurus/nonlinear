@@ -7,7 +7,6 @@ import { useGive } from '../issue/live-give.ts'
 import type { NearlyUsed, PauseView } from '../rooms/made-of.ts'
 import { useNow } from '../rooms/use-now.ts'
 import { useChoice } from '../shell/router.tsx'
-import { addressOf } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { limitOf } from '../usage/from-server.ts'
 import { AgentTalk } from './agent-talk.tsx'
@@ -23,7 +22,7 @@ import { agentNow, isPaused } from './there.ts'
 import { WhoIsThere } from './who-is-there.tsx'
 
 const TALK = { window: 'crew_talk' } as const
-const back = addressOf('/crew/:page?', {})
+const back = '/crew'
 
 function proposal(row: IssueRow, members: readonly CrewMember[], accounts: CrewPageProps['accounts'], pauses: readonly PauseView[], now: number): NearlyUsed['could'] {
   if (pauses.some(({ what, until }) => (until === null || until > now) && typeof what === 'object' &&

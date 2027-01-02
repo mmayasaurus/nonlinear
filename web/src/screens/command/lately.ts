@@ -6,6 +6,7 @@ import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useStanding, useStore, useWhichData } from '../../store/hooks.tsx'
 import type { Answered } from '../../store/store.ts'
 import type { AttachedFile } from '../../wire/AttachedFile.ts'
+import { movedTo } from '../settings/moves.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { DocsPlace } from '../../wire/DocsPlace.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
@@ -51,11 +52,11 @@ export function splitAddress(address: string): { path: string; choices: string }
 }
 
 // These point to a match or ask a question once. They don't name a different page.
-const once = new Set(['go_back', 'away', 'fact', 'post', 'line', 'found', 'said'])
+const once = new Set(['setting', 'go_back', 'away', 'fact', 'post', 'line', 'found', 'said'])
 
 /** Drop one-time choices and empty values before keeping a place. */
 export function normalizeAddress(address: string): string {
-  const { path, choices } = splitAddress(address)
+  const { path, choices } = splitAddress(movedTo(address) ?? address)
   if (choices === '') return path
   const params = new URLSearchParams(choices)
   // The map keeps the last open page in the address when switching layouts.
@@ -402,7 +403,7 @@ export function resolveLately(
         }
       }
     } else {
-      if (screen.address === '/crew/:page?' && keptChoices !== '') {
+      if (screen.address === '/crew' && keptChoices !== '') {
         const agentParam = new URLSearchParams(keptChoices).get('agent')
         if (agentParam !== null && !basics.crew.some(({ id }) => String(id) === agentParam)) continue
       }

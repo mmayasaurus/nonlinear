@@ -1,3 +1,4 @@
+import { SETTINGS, settingsHref } from '../settings/table.ts'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef } from 'react'
 import { useClock } from '../../parts/ago.tsx'
 import { dayAt } from '../../parts/days.ts'
@@ -18,7 +19,7 @@ import { addressOf, agentPage } from '../shell/screen.ts'
 import { sortWaiting } from '../waiting/sort.ts'
 import type { CrewLinks } from './types.ts'
 
-// What the three pages of "Crew and accounts" ask the server, and what they share.
+// What Crew and the pages of Settings about agents ask the server, and what they share.
 
 export const CREW = { window: 'crew' } as const satisfies Look
 export const ACCOUNTS = { window: 'accounts' } as const satisfies Look
@@ -37,7 +38,6 @@ export function useCrewLinks(asks?: readonly AskView[]) {
   const { teams } = useBasics()
   const store = useStore()
   return useMemo(() => {
-    const page = (name?: string) => addressOf('/crew/:page?', name === undefined ? {} : { page: name })
     // The work count can arrive first. Never open another agent's question in its place.
     const questions = asks && isBuilt('/waiting') ? sortWaiting(asks, []).question : []
     const askedBy = ({ name }: CrewView) => questions.flatMap((one) =>
@@ -60,8 +60,8 @@ export function useCrewLinks(asks?: readonly AskView[]) {
       },
       askedBy,
       questions: (crew: CrewView) => askedBy(crew)[0]?.href,
-      accounts: page('accounts'),
-      rules: (id: number) => isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(id)) : undefined,
+      accounts: settingsHref('accounts'),
+      rules: (id: number) => isBuilt(SETTINGS, 'rules') ? rulesPageOf('gets', String(id)) : undefined,
     }
   }, [isBuilt, asks, teams, store, go])
 }

@@ -71,7 +71,7 @@ export function Fine({ model, more, tuner, saving, onUsual, onMoney, onClose, re
             const names = free.map((one) => plainSetting(one).name)
             letGo(names)
             begin(names, {})
-          }}>Back to the model’s own</Button>
+          }}>Reset to the model’s settings</Button>
           <Button off={off} isPending={saving.usual?.isSaving ?? false} onPress={() => {
             const now = besidesMoney(tuning, model, more)
             onUsual(now, () => { setUsual(now) })

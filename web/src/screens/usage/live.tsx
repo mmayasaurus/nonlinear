@@ -1,3 +1,4 @@
+import { SETTINGS, settingsHref } from '../settings/table.ts'
 import { LongChat } from '../chats/context.tsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useThrowAway } from '../../parts/thrown-away.ts'
@@ -142,7 +143,7 @@ function Plans() {
         accounts={accounts}
         onAsk={accounts?.some((one) => one.canAsk) ? ask : undefined}
         asking={accounts?.filter(({ answer, isAsking }) => isAsking || answer.kind === 'asking').map(({ id }) => id) ?? []}
-        accountsHref={isBuilt('/crew/:page?') ? addressOf('/crew/:page?', { page: 'accounts' }) : undefined}
+        accountsHref={isBuilt(SETTINGS, 'accounts') ? settingsHref('accounts') : undefined}
         tokens={tokens}
         tokenProblem={tokenProblem ?? (said?.is_counting === false ? folderProblem : undefined)}
         by={by}

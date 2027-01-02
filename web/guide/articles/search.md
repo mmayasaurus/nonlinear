@@ -10,7 +10,7 @@ gallery: [new]
 checked: 2026-12-31 e4364e1540
 tried: not yet
 ---
-Press `key:search` or choose the magnifying glass to look across issues, comments, pages, decisions, facts, chats, attachments and notes on code. Search works by words from the start. For a match in different words, see `screen:/preferences/finding`.
+Press `key:search` or choose the magnifying glass to look across issues, comments, pages, decisions, facts, chats, attachments and notes on code. Search matches words by default. To find passages with similar meanings, see `screen:/settings/search`.
 
 ## Good to know
 

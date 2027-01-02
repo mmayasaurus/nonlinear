@@ -100,11 +100,11 @@ try {
   const team = '/team/TST'
   const all = Object.entries({
     search: '/search?words=wool', new: '/new', waiting: '/waiting', question: `/waiting?open=ask-${String(ask)}`, inbox: '/inbox', mine: '/mine',
-    list: `${team}/issues?view=list`, board: `${team}/issues?view=board`, team: `${team}/settings`, statuses: `${team}/settings/statuses`, labels: `${team}/settings/labels`,
-    proof: `${team}/settings/proof`, github: `${team}/settings/github`, newteam: '/teams/new', project: `/project/${String(project)}/issues`, brain: `/project/${String(project)}/brain`,
+    list: `${team}/issues?view=list`, board: `${team}/issues?view=board`, team: `${team}/settings`, statuses: `${team}/settings/issue-fields`, labels: `${team}/settings/issue-fields`,
+    proof: `${team}/settings/reviews`, github: `${team}/settings/github`, newteam: '/teams/new', project: `/project/${String(project)}/issues`, brain: `/project/${String(project)}/brain`,
     projectsettings: `/project/${String(project)}/settings`, newproject: '/projects/new', issue: `/issue/${issue}`, issuehistory: `/issue/${issue}/history`, file: `/issue/${issue}/file/${String(file)}`,
-    usage: '/usage', work: '/usage/work', crew: '/crew', accounts: '/crew/accounts', hooks: '/crew/hooks', trash: '/trash', preferences: '/preferences', look: '/preferences/look',
-    backups: '/preferences/backups', history: '/history', drafts: '/drafts', welcome: '/welcome',
+    usage: '/usage', work: '/usage/work', crew: '/crew', accounts: '/settings/accounts', hooks: '/settings/accounts', trash: '/trash', preferences: '/settings', look: '/settings/appearance',
+    backups: '/settings/backups', history: '/history', drafts: '/drafts', welcome: '/welcome',
   }).filter(([name]) => only?.includes(name) ?? true)
   const looks = async (name: string, path: string) => {
     const page = await copy.window(own, path, { width: 960, height: 640 })

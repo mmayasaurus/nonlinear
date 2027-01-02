@@ -4,8 +4,8 @@ import { useClock, When } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { Settings, SettingsLine } from '../../parts/settings.tsx'
-import { CrewScreen } from './head.tsx'
+import { SettingsLine } from '../../parts/settings.tsx'
+import { Section } from '../settings/section.tsx'
 import { HeardAt } from './heard.tsx'
 import { useRestsWhenItChanges } from './rests.ts'
 import type { HookPlace } from '../../wire/HookPlace.ts'
@@ -23,29 +23,27 @@ export interface HooksPageProps {
   off?: string | undefined
 }
 
-/** Where hooks are, and whether signs of them arrive. */
+/** "Activity from each program": where hooks are, and whether signs of them arrive. */
 export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: HooksPageProps) {
   return (
-    <CrewScreen page="hooks">
-      <Settings
-        label="Hooks"
-        place="hooks"
-        intro="Hooks let a program report agent activity automatically so the issue stays claimed."
-        foot={
-          <span>GLM uses the hooks of the program you chose. To sign on without hooks, paste <code>non sign-on --agent NAME</code> in the agent’s session. Replace NAME with the agent’s name. For MCP, use <code>non mcp</code> as the server command.</span>
-        }
-      >
+    <Section
+      name="Activity from each program"
+      setting="manage-hooks"
+      note="Activity updates (hooks) let AI programs automatically report when agents are working so their issues stay claimed."
+      bare
+    >
+        <ul className="settings-list" aria-label="Activity from each program">
         {places.length === 0 && (
           <li className="hooks-none">
             <Empty title="No hook settings found">Install a program with hooks to see its settings here.</Empty>
           </li>
         )}
         {places.map((place) => {
-          const button = (words: string, look: 'quiet' | 'secondary', onPress: (place: HookPlace) => void) => (
-            <Button look={look} off={off} label={`${words} ${place.name}`} onPress={() => { onPress(place) }}>{words}</Button>
+          const button = (words: string, look: 'quiet' | 'secondary', onPress: (place: HookPlace) => void, label = `${words} ${place.name}`) => (
+            <Button look={look} off={off} label={label} onPress={() => { onPress(place) }}>{words}</Button>
           )
           return (
-            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Remove hooks', 'quiet', onTakeAway)} add={button('Add hooks…', 'secondary', onAdd)} again={button('Check again', 'secondary', onLookAgain)} />
+            <Place key={place.id} place={place} isApart={places.some((one) => one.program === 'codex' && one.in !== place.in)} takeAway={button('Remove activity updates…', 'quiet', onTakeAway, `Remove activity updates from ${place.name}`)} add={button('Enable activity updates…', 'secondary', onAdd, `Enable activity updates for ${place.name}`)} again={button('Refresh', 'secondary', onLookAgain)} />
           )
         })}
         {programIds.filter((id) => !programs[id].hooks || programs[id].hooks === 'kimi').map((id) => (
@@ -55,8 +53,11 @@ export function HooksPage({ places, onAdd, onTakeAway, onLookAgain, off }: Hooks
               : programs[id].mcp ? 'Use non or MCP to sign on.' : 'Use non to sign on.'}</p>
           </SettingsLine>
         ))}
-      </Settings>
-    </CrewScreen>
+        </ul>
+        <div className="settings-foot">
+          <span>GLM uses the hooks of the program you run it in. To sign on without hooks, paste <code>non sign-on --agent NAME</code> in the agent’s session. Replace NAME with the agent’s name. For MCP, use <code>non mcp</code> as the server command.</span>
+        </div>
+    </Section>
   )
 }
 
@@ -150,7 +151,7 @@ function WhyNone({ id, file }: Pick<HookPlace, 'id' | 'file'>) {
   if (id === 'claude') {
     return (
       <p className="settings-spare">
-        If <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set in Terminal, activity from these hooks won’t appear here. The hooks still work.
+        If <code>CLAUDE_CODE_SUBPROCESS_ENV_SCRUB</code> is set to <code>1</code> or <code>true</code> in Terminal, the hooks still work, but their activity may not appear here.
       </p>
     )
   }

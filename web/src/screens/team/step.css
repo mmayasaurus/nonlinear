@@ -7,19 +7,9 @@
     background: var(--panel);
     --ko: var(--panel);
   }
-  .page-head nav:has(.page-tab[href$="/settings/automations"]) {
-    min-width: 0;
-    overflow-x: auto;
-    padding: 3px;
-    margin: -3px;
-
-    @container pane (max-width: 1100px) {
-      .page-tab {
-        padding-inline: 7px;
-      }
-    }
-  }
   .team-step-scroll {
+    /* As in `.settings`: for what only VoiceOver reads. */
+    position: relative;
     flex: 1;
     min-height: 0;
     padding: 26px 40px 40px;

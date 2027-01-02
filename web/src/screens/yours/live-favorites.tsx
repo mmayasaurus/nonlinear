@@ -229,7 +229,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
     if (one === tab && front && (front.name !== 'Loading…' || last?.at !== one.at)) return front
     if (last?.at === one.at) return last.page
     // After a restart only the address is known. Use the names already in this window.
-    const { path } = splitAddress(href)
+    const { path } = splitAddress(normalizeAddress(href))
     const leads = matchScreen(built, basics, path)
     const item = { id: -1, href, position: 0, folder: null, kind: 'view' as const }
     if (!leads) return { ...item, name: 'Nothing here' }
@@ -300,7 +300,7 @@ export function useFavorites(built: readonly Built[], views: SavedView[] | undef
   const openLayout = (key: string) => {
     const layout = readLayout(store.pref(key), {
       available: (href) => {
-        const { path } = splitAddress(href)
+        const { path } = splitAddress(normalizeAddress(href))
         return path === '/' || matchScreen(built, basics, path) !== undefined
       },
     })

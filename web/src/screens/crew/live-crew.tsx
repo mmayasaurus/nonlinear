@@ -31,14 +31,15 @@ import { AgentSignOn, type AgentSignOnProps } from './agent-sign-on.tsx'
 import { useBringingBack, useRetiredOnce } from './bringing-back.ts'
 import { agentLine, lineOrNext } from './crew-page.tsx'
 import { LiveShift } from './live-shift.tsx'
-import { ContextDefaults, CrewContext, LongChat } from '../chats/context.tsx'
+import { ContextDefaults, LongChat } from '../chats/context.tsx'
 import { CrewScreen } from './head.tsx'
 import { ACCOUNTS, askAgain, byCrew, byWork, CREW, useAfterYes, useClosesWithItsData, useClosesWithYes, useCrewLinks, useForgets } from './live-asks.ts'
-import { byAsks, useFoldersCard } from './live-folders.tsx'
+import { byAsks } from './live-folders.tsx'
 import { LivePause, LiveTakeBack } from './live-pause.tsx'
 import { Profile } from './profile.tsx'
 import { fromNextStart, programIds, programs, runningAs } from './words.ts'
 import { WorkStrip } from './work-strip.tsx'
+import { SETTINGS } from '../settings/table.ts'
 
 // The page "Crew" with what the store has.
 
@@ -117,7 +118,6 @@ export function LiveCrew() {
   const asked = useAnswer(ACCOUNTS, byCrew)
   const accounts = asked.answer?.accounts ?? (asked.problem === undefined ? undefined : [])
   const writing = useDrafts('crew')
-  const folders = useFoldersCard()
   // A name and what somebody is good at are one line each.
   const drop = useThrowAway({ ...writing, between: () => ' ' })
   const [chosen, choose] = useChoice('agent', '', useMemo(() => crew.map(({ id }) => String(id)), [crew]))
@@ -150,7 +150,6 @@ export function LiveCrew() {
           <div className="crew-list">
             <div className="crew-inside">
               <div className="crew-empty"><Empty icon="crew" title="The crew can’t be shown now">{problem}</Empty></div>
-              <CrewContext />
             </div>
           </div>
         </div>
@@ -195,9 +194,7 @@ export function LiveCrew() {
         retired={retired}
         accounts={accounts ?? []}
         links={links}
-        contextSettings={<CrewContext />}
         onContext={(one) => { choose(String(one.id)) }}
-        folders={folders}
         off={off}
         writing={writing}
         drop={drop}
@@ -280,7 +277,7 @@ export function Beside({ member, onClose, extra, running, profile = false }: { p
     <WorkStrip profile={profile}
       member={shown} running={running} isKnown={shown.work !== noWork} missing={missing} links={links}
       messageHref={isBuilt('/rooms') && room !== roomKey(direct) ? roomHref(direct) : undefined}
-      rulesHref={isBuilt('/crew/:page?', 'rules') ? rulesPageOf('gets', String(shown.crew.id)) : undefined}
+      rulesHref={isBuilt(SETTINGS, 'rules') ? rulesPageOf('gets', String(shown.crew.id)) : undefined}
       statusName={({ status }) => names.get(status)} onClose={onClose} extra={profile ? <>{questions}{running && <CrewTasks crew={shown.crew} />}</> : extra} place="crew-work"
     />
   )

@@ -1,3 +1,4 @@
+import { SETTINGS, settingsHref } from '../settings/table.ts'
 import { use, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { toast } from '../../parts/toast.tsx'
 import { useBasics, useNotNow, useRows } from '../../store/hooks.tsx'
@@ -80,7 +81,7 @@ export function LiveSearch() {
         })}
         pending={words !== '' && !said?.answer}
         projects={basics.projects}
-        settings={isBuilt('/preferences/:page?', 'finding') ? '/preferences/finding' : undefined}
+        settings={isBuilt(SETTINGS, 'search') ? settingsHref('search') : undefined}
         words={typed}
         onWords={(now) => { setMarked(undefined); onType(now) }}
         found={found}

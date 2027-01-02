@@ -1,9 +1,9 @@
+import { settingHref } from '../settings/table.ts'
 import { agoShort, calendarDate, exactTime, useClock } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { dayAt } from '../../parts/days.ts'
 import { TextLink, useLinks } from '../../parts/link.tsx'
 import { Words } from '../../parts/long-words.tsx'
-import { addressOf } from '../shell/screen.ts'
 
 /** The calendar day changes at local midnight, even across a change of the year. */
 function editedAt(at: number, now: number) {
@@ -16,7 +16,7 @@ export function Edited({ at, writer, onVersions, folder = false }: { at: number;
   const exact = useClock(() => exactTime(at))
   const links = useLinks()
   const owner = writer === 'owner'
-  const href = owner ? addressOf('/preferences/:page?', { page: 'general' }) : writer === null ? undefined : links?.agent?.(writer)
+  const href = owner ? settingHref('your-name') : writer === null ? undefined : links?.agent?.(writer)
   const who = writer !== null && <Words>{owner ? 'you' : writer}</Words>
   return (
     <span className="docs-edited">

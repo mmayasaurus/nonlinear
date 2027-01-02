@@ -762,27 +762,37 @@ test.describe('Search', () => {
     await expect(search(page)).toHaveCount(0)
   })
 
-  test('Finding shows the cost in space before a download and keeps other engines under More options', async ({ nonlinear, openWindow }) => {
+  test('Settings show the cost in space before a download, and what another search model could do', async ({ nonlinear, openWindow }) => {
     await file(nonlinear.call, 'Wash the cups')
-    const page = await openWindow({ path: '/preferences/finding', size: 'least', font: 'lexend' })
+    const page = await openWindow({ path: '/settings/search', size: 'least', font: 'lexend' })
     const panel = page.locator('[data-setting="find-by-meaning"]')
-    const download = panel.getByRole('button', { name: /Get it ready.*310 MB.*17[.]2 MB/ })
+    const download = panel.getByRole('button', { name: /Download search files.*310 MB.*17[.]2 MB/ })
     await expect(download).toBeVisible()
     // The test copy must never start a download.
     await expect(download).toBeDisabled()
     await expect(panel.getByText(/huggingface.*Apache 2[.]0/)).toBeVisible()
     await expect(panel.getByText(/github.*MIT/)).toBeVisible()
-    const warning = page.getByText(/Nonlinear can’t see whether it asks somebody else/)
-    await expect(warning).toHaveCount(0)
-    await page.getByRole('button', { name: /^More options/ }).click()
-    await expect(warning).toBeVisible()
-    const map = page.getByRole('switch', { name: 'Map of the pages' })
+    await expect(page.getByText(/Nonlinear can’t tell whether the program sends them elsewhere/)).toBeVisible()
+    const more = page.getByRole('button', { name: /^More options/ })
+    await more.click()
+    const map = page.getByRole('switch', { name: 'Include the page map' })
     await expect(map).toBeChecked()
     await map.press('Space')
     await expect(map).not.toBeChecked()
     await expectNoBarriers(page)
     await expectNothingCutOff(page)
-    const toggle = page.getByRole('switch', { name: 'Finding', exact: true })
+    // A limit that another window turns off comes out of the fold, and can't be folded away.
+    await more.press('Enter')
+    await expect(map).toHaveCount(0)
+    await nonlinear.call({ window: { set_pref: { key: 'finding.memory_mb', value: 0 } } })
+    await expect(map).toBeVisible()
+    await more.press('Enter')
+    await expect(map).toBeVisible()
+    await nonlinear.call({ window: { set_pref: { key: 'finding.memory_mb', value: 1024 } } })
+    await expect(more).not.toHaveAttribute('aria-disabled', 'true')
+    await more.press('Enter')
+    await expect(map).toHaveCount(0)
+    const toggle = page.getByRole('switch', { name: 'Search and briefings', exact: true })
     await toggle.press('Space')
     await expect(toggle).not.toBeChecked()
     const result = await openWindow({ path: '/search?words=cups' })
@@ -1169,7 +1179,7 @@ test.describe('the command menu', () => {
     await expect(page).toHaveURL(/\/team\/TST2\/settings$/)
   })
 
-  test('a setting found by another name opens its tab and takes focus', async ({ openWindow }) => {
+  test('a setting found by another name opens its page and takes focus', async ({ openWindow }) => {
     const page = await openWindow(start)
     await isThere(page)
     await page.keyboard.press('Meta+k')
@@ -1180,16 +1190,16 @@ test.describe('the command menu', () => {
     await menu(page).getByRole('searchbox').fill('Your saved looks')
     await pick(page, /^Your saved looks/)
     await expect(page.locator('[data-setting="saved-looks"]')).toBeFocused()
-    expect(at(page).search).toBe('?part=icons')
+    expect(at(page).search).toBe('?setting=saved-looks')
 
     await page.getByRole('link', { name: 'General', exact: true }).click()
-    const sendWith = page.getByRole('radiogroup', { name: 'Send with' }).getByRole('radio', { checked: true })
+    const sendWith = page.getByRole('button', { name: /Send with$/ })
     await expect(sendWith).toBeVisible()
     await page.keyboard.press('Meta+k')
     await menu(page).getByRole('searchbox').fill('Send with')
     await pick(page, /^Send with/)
     await expect(sendWith).toBeFocused()
-    expect(at(page).pathname).toBe('/preferences')
+    expect(at(page).pathname).toBe('/settings')
   })
 
   test('it offers only what is there, goes there, and takes the last change back after a look at what it was', async ({ nonlinear, openWindow }) => {
@@ -1584,7 +1594,7 @@ test('the list of shortcuts names only keys that do something here, and each doe
   const isPlace = (name: string) => places.some((one) => one.startsWith(name))
   await page.keyboard.press('Escape')
   await expect(page.locator('.veil')).toHaveCount(0)
-  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Projects', 'Chats', 'Crew and accounts']
+  const leads = ['Waiting on you', 'Inbox', 'My issues', 'All issues', 'Projects', 'Chats', 'Crew']
   expect(named.filter((name) => leads.includes(name)).sort()).toEqual(leads.filter(isPlace).sort())
   const chatKeys = ['New chat', 'Next chat that needs you', 'Change model', 'Change effort', 'Find in this chat', 'Go to the end', 'Expand or restore a chat', 'Show or hide the sidebar', 'Reopen a closed chat sidebar tab (when the sidebar has focus)', 'Recall a message in an empty field']
   for (const name of chatKeys) expect(named.includes(name)).toBe(isPlace('Chats'))
@@ -1640,6 +1650,12 @@ test('the list of shortcuts names only keys that do something here, and each doe
       await expect(guide).toBeVisible()
       await pressGuide()
       await expect(guide).toHaveCount(0)
+    },
+    'Settings': async () => {
+      await page.keyboard.press('Meta+,')
+      await expect(heading(page, 'General')).toBeVisible()
+      await page.getByRole('button', { name: 'Back to app' }).click()
+      await expect(heading(page, 'Drafts')).toBeVisible()
     },
   }
   // Those of other screens come with them, and are tried there.

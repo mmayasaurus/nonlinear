@@ -1,7 +1,7 @@
 ---
-title: "Crew and accounts: Rules"
+title: Rules
 chapter: Working with agents
-screens: [/crew/rules]
+screens: [/settings/rules]
 does: []
 related: [agents-and-non, crew, project]
 words: [custom instructions, instructions, system prompt, guidelines, what agents follow, one agent, one model, claude.md, agents.md]
@@ -14,7 +14,7 @@ Rules tell agents how you want them to work. Agents usually follow them, but the
 
 ## Good to know
 
-- Open **Crew and accounts** → **Rules**. Under **What should be different?**, write the instruction. Choose `button:Custom instructions…` for more space. Your text carries over.
+- Open **Settings > Rules**. Under **What should be different?**, write the instruction. Choose `button:Custom instructions…` for more space. Your text carries over.
 - Keep passwords and keys out of rules. Each rule goes to the AI provider behind every agent it applies to and stays in your backups. Nonlinear asks before saving text that looks like a password or key.
 - Choose **Every agent** or select agents, agent types, models, projects or teams. Choose `button:Add rule`. One rule can appear under several choices.
 - Team rules apply to team members and anyone working on the team’s issues. A rule for one agent takes priority over a project rule, which takes priority over a rule for everyone.

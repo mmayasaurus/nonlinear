@@ -24,7 +24,7 @@ import { firstToTry, StartAccounts, StartAgent, StartBackup, StartTeam, StartYou
 // is open is kept too. So whoever closes the window in the middle goes on right there.
 
 /** The drafts of the steps are kept under this. The owner's name has its own, the one that
-    Preferences shows too. */
+    Settings shows too. */
 const ABOUT = 'welcome'
 
 export function Welcome() {
@@ -292,7 +292,7 @@ function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { acco
   const store = useStore()
   const { make, isSaving, refused, forget, textOf, write, putAway } = useStep()
   const off = useNotNow()
-  const { non, unchecked, make: link } = useNonLink('Couldn’t create the link. Check it in Preferences → General.')
+  const { non, unchecked, make: link } = useNonLink('Couldn’t create the link. Check it in Settings > General.')
   const [linksNon, onLinksNon] = usePref<boolean>('welcome.link_non', true)
   const [face, onFace] = usePref<string>('welcome.face', '')
   const [picked, onPicked] = usePref<string>('welcome.account', '')
@@ -327,7 +327,7 @@ function Agent({ accounts, hasKey, problem, onNext, ...shared }: Shared & { acco
           // Nothing else says how it begins to work, and this screen doesn't come again.
           toast({
             text: `${agent.name} is in the crew, but doesn’t work yet.`,
-            note: 'In Crew and accounts, choose “Sign-on instructions” from the agent’s menu. Paste the instructions into a new session.',
+            note: 'In Crew, choose “Sign-on instructions” from the agent’s menu. Paste the instructions into a new session.',
             icon: 'crew',
             action: { name: 'Open Crew', onPress: () => { go.to('/crew') } },
             stays: true,

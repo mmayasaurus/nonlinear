@@ -444,7 +444,7 @@ fn owner_only(ctx: &Ctx) -> Result<(), CoreError> {
         return Ok(());
     }
     Err(CoreError::Forbidden(
-        "Only the owner sets up their own models.".into(),
+        "Only the owner can set up local models.".into(),
     ))
 }
 

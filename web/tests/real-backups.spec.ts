@@ -107,7 +107,7 @@ test('a damaged file is put back, and the page leads to which one', async ({ non
   await nonlinear.call({ owner: 'back_up_now' })
   writeFileSync(join(nonlinear.folder, 'files', sha.slice(0, 2), sha), 'spoiled')
   fiveMinutesPass(nonlinear)
-  const page = await openWindow({ path: '/preferences/backups' })
+  const page = await openWindow({ path: '/settings/backups' })
   await button(page, 'Back up now').click()
   const found = page.getByRole('list', { name: 'Attached files' })
   await expect(found).toContainText('Nonlinear put back these files from a backup.')
@@ -120,7 +120,7 @@ test('from looking inside a backup to going back to it: the question counts what
   const [backup] = (await backupsOf(nonlinear)).snapshots
   if (!backup) throw new Error('The test copy has no backup.')
   const id = await file(nonlinear, 'Dye the wool')
-  const page = await openWindow({ path: '/preferences/backups' })
+  const page = await openWindow({ path: '/settings/backups' })
   await button(page, /^Preview backup, /).click()
   const copies = () => lines(join(nonlinear.folder, '../copies.jsonl'))
   await expect.poll(copies).toHaveLength(1)
@@ -130,12 +130,12 @@ test('from looking inside a backup to going back to it: the question counts what
 
   // The window that the app opens for it. The key goes from the address at once.
   const inside = await browser.newPage()
-  await inside.goto(`http://127.0.0.1:${String(copy?.['port'])}/preferences/backups#key=${String(copy?.['key'])}`)
+  await inside.goto(`http://127.0.0.1:${String(copy?.['port'])}/settings/backups#key=${String(copy?.['key'])}`)
   const bar = inside.getByRole('status', { name: 'About this copy' })
   await expect(bar).toContainText('You can view everything in this backup. It’s read-only.')
   await expect(inside.getByRole('main')).toContainText('a copy, so it has no backups')
   await button(inside, 'Restore this backup…').click()
-  const address = `/preferences/backups?go_back=${String(backup.at)}`
+  const address = `/settings/backups?go_back=${String(backup.at)}`
   await expect.poll(() => lastAsked(nonlinear)).toEqual({ new_window: { address } })
   // Something of the owner's in the folder of the copy stays, and the window says so first.
   const { folder } = await (async () => {
@@ -182,7 +182,7 @@ test('from looking inside a backup to going back to it: the question counts what
 test('the real page has room in the smallest window', async ({ nonlinear, openWindow }, testInfo) => {
   mkdirSync(testInfo.outputDir, { recursive: true })
   await nonlinear.call({ owner: { set_second_backup_folder: { folder: testInfo.outputDir, from: null } } })
-  const page = await openWindow({ path: '/preferences/backups', size: 'least', font: 'lexend' })
+  const page = await openWindow({ path: '/settings/backups', size: 'least', font: 'lexend' })
   await expect(places(page)).toContainText('Both folders are on the same disk')
   await expectWellMade(page)
 })

@@ -19,7 +19,7 @@ interface MarkPickProps {
 export function MarkPick({ value, onChange, off }: MarkPickProps) {
   return (
     <ToggleButtonGroup
-      aria-label="Mark"
+      aria-label="Color"
       className="mark-pick"
       selectionMode="single"
       disallowEmptySelection

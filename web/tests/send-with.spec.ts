@@ -4,10 +4,15 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './nonlinear.ts'
 import { button, field, file, heading, statusNamed, there } from './real-parts.ts'
 
-// "Send with" in Preferences, General and "Quote in a comment" on issues.
+// "Send with" in Settings, General and "Quote in a comment" on issues.
 
 const commentField = (page: Page) => page.getByRole('textbox', { name: 'Comment' })
-const sendWithGroup = (page: Page) => page.getByRole('radiogroup', { name: 'Send with' })
+const sendWith = (page: Page) => page.getByRole('button', { name: /Send with$/ })
+/** Another choice of its list. */
+async function choose(page: Page, name: string) {
+  await sendWith(page).press('Enter')
+  await page.getByRole('option', { name, exact: true }).press('Enter')
+}
 
 test('Send with switches comments, answers, verdict send-back and Inbox replies together, and keeps New issue and in-place edits on ⌘Enter', async ({ nonlinear, openWindow }) => {
   const todo = await statusNamed(nonlinear, 'To do')
@@ -26,18 +31,18 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await agent.call({ claim: { id: second, anyway: false, with: [] } })
   await agent.call({ done: { id: second, text: 'All carded.' } })
 
-  // Default is "usual" (⌘Enter in comments, Enter in chats): Preferences, General shows all three choices.
+  // Default is "usual" (⌘Enter in comments, Enter in chats): Settings, General shows it.
   // It is loaded anew below.
-  const page = await openWindow({ path: '/preferences', mayComplain: true })
+  const page = await openWindow({ path: '/settings', mayComplain: true })
   await expect(heading(page, 'General')).toBeVisible()
-  await expect(sendWithGroup(page).getByRole('radio', { name: '⌘Enter in comments, Enter in chats' })).toBeChecked()
-  await expect(page.getByText('Always use ⌘Enter for new issues and inline edits.')).toBeVisible()
+  await expect(sendWith(page)).toContainText('⌘Enter in comments, Enter in chats')
+  await expect(page.getByText('New issues and inline edits always use ⌘Enter.')).toBeVisible()
 
   // Switch to "Enter everywhere" and confirm reload and a second window both see it.
-  await sendWithGroup(page).getByText('Enter everywhere', { exact: true }).click()
+  await choose(page, 'Enter everywhere')
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['send_with']).toBe('enter')
   await page.reload()
-  await expect(sendWithGroup(page).getByRole('radio', { name: 'Enter everywhere', exact: true })).toBeChecked()
+  await expect(sendWith(page)).toContainText('Enter everywhere')
 
   const other = await openWindow({ path: `/issue/${first}`, mayComplain: true })
   await expect(commentField(other)).toBeVisible()
@@ -149,11 +154,11 @@ test('Send with switches comments, answers, verdict send-back and Inbox replies 
   await other.keyboard.press('Escape')
 
   // Switching to "⌘Enter everywhere" or back to "usual" updates the hint across windows right away.
-  await sendWithGroup(page).getByText('⌘Enter everywhere', { exact: true }).click()
+  await choose(page, '⌘Enter everywhere')
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['send_with']).toBe('command')
   await other.goto(nonlinear.withKey(`/issue/${first}`))
   await expect(other.locator('.issue-say .field-hint')).toHaveText('⌘Enter sends.')
-  await sendWithGroup(page).getByText('⌘Enter in comments, Enter in chats', { exact: true }).click()
+  await choose(page, '⌘Enter in comments, Enter in chats')
   await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).prefs['send_with']).toBe('usual')
   await expect(other.locator('.issue-say .field-hint')).toHaveText('⌘Enter sends.')
   await other.close()

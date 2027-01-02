@@ -4,7 +4,8 @@ import { fonts } from '../../theme/fonts.ts'
 import type { Look, RowHeight } from '../../theme/look.ts'
 import { themes } from '../../theme/palettes.ts'
 import { ThemeTiles } from './theme-tiles.tsx'
-import { PreferencesColumn, PreferencesHead, Setting, type Saving, type Written } from './head.tsx'
+import { Section, Setting } from '../settings/section.tsx'
+import { PreferencesColumn, PreferencesHead, type Saving, type Written } from './head.tsx'
 
 export interface PreferencesLookProps {
   saving: Saving | undefined
@@ -18,13 +19,13 @@ export interface PreferencesLookProps {
   off?: string | undefined
 }
 
-/** Preferences, how the app looks. */
+/** How the app looks, with only a few choices. Only the gallery shows it. */
 export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRowHeight, off }: PreferencesLookProps) {
   return (
     <div className="prefs">
-      <PreferencesHead on="look" saving={saving} written={written} />
-      <PreferencesColumn label="Preferences, Appearance" place="preferences-look">
-        <Setting name="Theme" hint="Each theme has a light and a dark version.">
+      <PreferencesHead on="appearance" saving={saving} written={written} />
+      <PreferencesColumn label="Settings, Appearance" place="preferences-look"><Section label="Appearance">
+        <Setting name="Theme" hint="Each theme has a light and a dark version." wide>
           <ThemeTiles
             tiles={themes.map(({ id, name }) => ({ id, name, light: { theme: `${id}-light` }, dark: { theme: `${id}-dark` } }))}
             value={look.theme}
@@ -80,7 +81,7 @@ export function PreferencesLook({ saving, written, look, onLook, rowHeight, onRo
             off={off}
           />
         </Setting>
-      </PreferencesColumn>
+      </Section></PreferencesColumn>
     </div>
   )
 }

@@ -12,8 +12,8 @@ import { lettersAreShortcuts } from '../../parts/lines.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { Menu, MenuItem } from '../../parts/menu.tsx'
 import { Opens } from '../../parts/numbers.tsx'
-import { PageHead, type PageTab } from '../../parts/page-head.tsx'
 import { Switch } from '../../parts/tick.tsx'
+import { Section } from '../settings/section.tsx'
 import { focusAfterMove } from './after-move.ts'
 import { kindNames, moved } from './field-values.ts'
 import type { FieldKind, OwnField } from './made-of.ts'
@@ -28,9 +28,6 @@ const kindIcons: Record<FieldKind, IconName> = {
 export interface TeamFieldsProps {
   /** The name of the team. */
   team: string
-  /** All pages of its settings, and which one this is: "Own fields". */
-  tabs: readonly PageTab[]
-  page: string
   fields: readonly OwnField[]
   /** On how many issues each of them is filled in. */
   used: (field: number) => number
@@ -47,19 +44,11 @@ export interface TeamFieldsProps {
   off?: string | undefined
 }
 
-/** A team's settings, the page with the fields that somebody added. */
-export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFieldsProps) {
+/** A team's settings, the part with the fields that somebody added. */
+export function TeamFields({ team, onAdd, off, ...list }: TeamFieldsProps) {
   const add = useRef<HTMLButtonElement>(null)
   return (
-    <>
-      <PageHead title={`${team} settings`} tabs={tabs} page={page} />
-      <div className="settings">
-        <div>
-          <p className="settings-intro">
-            Custom fields
-            <br />
-            All issues in <Words>{team}</Words> include these fields. You can also filter by them and show them in the table.
-          </p>
+    <Section name="Custom fields" setting="team-fields" place="team-fields" bare note={<>All issues in <Words>{team}</Words> include these fields. You can also filter by them and show them in the table.</>}>
           <div className="fields-all">
             {list.fields.length > 0 && <p className="fields-may" aria-hidden="true">Agents may fill this in</p>}
             <div className="settings-list">
@@ -74,9 +63,7 @@ export function TeamFields({ team, tabs, page, onAdd, off, ...list }: TeamFields
             <br />
             To use another field type, add a new field. Existing fields keep their type.
           </p>
-        </div>
-      </div>
-    </>
+    </Section>
   )
 }
 

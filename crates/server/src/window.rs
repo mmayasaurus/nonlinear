@@ -1484,7 +1484,7 @@ pub(crate) async fn answer(
             // The window of a backup shares the everyday app's Desk.
             if window.copy != CopyKind::Everyday {
                 return Err(Refusal::invalid(
-                    "Open Preferences in the Nonlinear you use every day to check or make the link.",
+                    "To check or create the link, open Settings > General in the Nonlinear you use every day.",
                 ));
             }
             let make = op == WindowOp::LinkNon;
@@ -1925,7 +1925,7 @@ pub(crate) async fn ask_pause(
     let mut confirmed = None;
     if let Some((key, name)) = target {
         if !is_readable_line(&name) {
-            return Err(Refusal::invalid("Choose the name in Crew and accounts."));
+            return Err(Refusal::invalid("Choose the agent in Crew."));
         }
         let button = if resume { "Resume" } else { "Pause" };
         let end = if resume {

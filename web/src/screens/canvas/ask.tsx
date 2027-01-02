@@ -86,7 +86,7 @@ export function AskVersions({ of, size, drafting, onAsk, ...its }: Asking & {
     >
       <div className="canvas-form">
         <Field label={of === null ? 'What would you like to see?' : 'What should be different?'} lines={3} look="medium" autoFocus value={text} onChange={(to) => { drafting.write(key, to) }} off={off} />
-        {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
+        {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
         <div className="canvas-form-row">
           <Picker label="Alternatives" showLabel look="field" size="medium" none="Alternatives" choices={counts.map((id) => ({ id, name: alternativesOf(id) }))} value={count} onChange={setCount} />
           {size === null && <Picker label="Size" showLabel look="field" size="medium" none="Size" choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={chosen} onChange={setChosen} />}
@@ -140,7 +140,7 @@ export function AskOpinions({ of, onAsk, ...its }: Asking & { of: string; onAsk:
       }
     >
       <div className="canvas-form">
-        {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew and accounts.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
+        {askable.length === 0 ? <p>This team has no agents yet. Add one in Crew.</p> : <Who {...{ askable, people }} value={who} onChange={setWho} />}
         <fieldset>
           <legend>Points of view</legend>
           {views.map(({ id, name }) => <Tick key={id} label={name} isSelected={chosen.includes(id)} onChange={(isOn) => { setChosen(isOn ? [...chosen, id] : chosen.filter((one) => one !== id)) }} />)}

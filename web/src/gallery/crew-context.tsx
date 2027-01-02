@@ -18,5 +18,5 @@ export function SampleCrewContext() {
 export function useSampleChatPreferences(more?: ReactNode) {
   const [reminder, setReminder] = useState<JsonValue>(null)
   const writing = useMadeUpDrafts()
-  return <ChatPreferences><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} />{more}</ChatPreferences>
+  return <ChatPreferences saving="saved"><Reminder raw={reminder} writing={writing} save={(to, _from, then) => { setReminder(to); then?.() }} />{more}</ChatPreferences>
 }

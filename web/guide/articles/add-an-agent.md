@@ -11,7 +11,7 @@ Each agent in your crew has its own name, face, AI account, and team access so y
 
 ## Steps
 
-1. Open `screen:/crew/crew` (or press `key:crew`) and press `button:Add an agent` at the top right.
+1. Open `screen:/crew` (or press `key:crew`) and press `button:Add an agent` at the top right.
 2. Pick an unused **Face** (if every face is taken, the agent’s initial stands in) and type a unique **Name**.
 3. Under **Account**, choose a program account from [AI accounts](guide:ai-accounts). API keys for chats are separate. You can pick **No accounts yet** to assign one later.
 4. Optionally fill in **Strengths** to help you remember what work fits this agent.

@@ -7,11 +7,11 @@ gallery: [TeamProof, issue?show=check]
 checked: 2026-12-30 7046526b4
 tried: not yet
 ---
-Your team chooses what counts as proof and who reviews finished work. These settings determine when an issue moves to **Done**.
+Your team chooses what counts as done and who reviews finished work. These settings determine when an issue moves to **Done**.
 
-## Three levels of proof
+## Three levels
 
-On `screen:/team/:team/settings/proof`, you pick one level for each type of work (**Docs**, **Chores**, **Bugs**, **Features**, and **Everything else**), and you can override it on any issue under **Checked by**:
+On `screen:/team/:team/settings/reviews`, you pick one level for each type of work (**Docs**, **Chores**, **Bugs**, **Features**, and **Everything else**), and you can override it on any issue under **Checked by**:
 
 - **Checks** moves an issue to **Done** when an agent finishes the work or a qualifying `word:pull request` merges, provided all requirements are marked as met. Otherwise the issue needs a review.
 - **Another agent** requires review by an agent who didn’t work on the issue or its sub-issues.
@@ -21,7 +21,7 @@ The **I want to see it** label always requires your review.
 
 ## Who checks an agent’s work
 
-Below the type rules on `screen:/team/:team/settings/proof`, **Who checks an agent’s work** decides who checks issues set to **Another agent**:
+In `screen:/team/:team/settings/reviews`, use **Who checks an agent’s work** to choose who reviews issues set to **Another agent**:
 
 - **Different model if available** is the default. An agent using a different kind of model reviews the work. If none is on shift, any other eligible agent can review it.
 - **Any other agent:** any agent that did not work on the issue may check it.
@@ -30,4 +30,4 @@ Below the type rules on `screen:/team/:team/settings/proof`, **Who checks an age
 
 ## Which rule wins
 
-You can add exceptions under **Exceptions by project or work type** with `button:Add…`. Nonlinear picks the nearest rule in this order: type of work in a project, then the project, then the type in the team, then the team itself. An agent can never pass its own work—even under another name or in the same run.
+You can add exceptions under **Exceptions** with `button:Add…`. Nonlinear uses the first match in this order: type of work in a project, then the project, then the type in the team, then the team itself. An agent can never pass its own work—even under another name or in the same run.

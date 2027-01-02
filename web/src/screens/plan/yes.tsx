@@ -347,10 +347,10 @@ function CoversList({ covers, offered, set, off, isDisabled }: CoversListProps) 
       {row('Concurrent agents', (
         <Picker<number | string> {...usual} label="Concurrent agents" choices={numbered(numbers, covers.at_once, (one) => `At most ${String(one)}`, 'No limit')} value={covers.at_once ?? NONE} onChange={(id) => { set({ at_once: numberOf(id) }) }} />
       ))}
-      {row('Without asking', (
+      {row('Permissions', (
         <Picker
           {...usual}
-          label="Without asking"
+          label="Permissions"
           choices={[{ id: 'asks_all', name: 'Nothing', note: 'It asks before each thing.' }, { id: 'in_its_copy', name: 'Everything in its own copy' }, { id: 'everything', name: 'Everything', note: 'Also outside of its own copy of the code.' }]}
           says={isSmall && covers.free === 'in_its_copy' ? 'In its own copy' : undefined}
           value={covers.free}

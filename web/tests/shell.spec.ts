@@ -132,11 +132,11 @@ for (const { name, ...look } of looks) {
             - link /agent-j:? On shift/
         - list:
           - listitem:
-            - link "Crew and accounts"
+            - link "Crew"
           - listitem:
             - link "Trash"
           - listitem:
-            - link "Preferences"
+            - link "Settings"
         - separator "Sidebar width"
       - main "Waiting on you":
         - heading "Waiting on you" [level=1]
@@ -162,17 +162,17 @@ test('the sidebar has an entry only for a screen that is built, and no key and n
   // These two have a line in the list and no screen.
   await expect(entry(page, 'My issues')).toHaveCount(0)
   await expect(entry(page, 'Usage and stats')).toHaveCount(0)
-  // The trash stands right above Preferences, the last one.
-  await expect(page.locator('.side-foot .side-entry')).toHaveText(['Crew and accounts', 'Trash', 'Preferences'])
+  // The trash stands right above Settings, the last one.
+  await expect(page.locator('.side-foot .side-entry')).toHaveText(['Crew', 'Trash', 'Settings'])
   await page.getByRole('main').focus()
   await keys(page, 'g', 'm')
   await expect(heading(page, 'Waiting on you')).toBeVisible()
   expect(path(page)).toBe('/waiting')
 
-  const other = await openWindow({ ...shell, path: '/mine?without=/crew/:page?' })
+  const other = await openWindow({ ...shell, path: '/mine?without=/crew' })
   // Before the window is there, nothing is in it either, and nobody hears a key.
   await expect(entry(other, 'Inbox')).toBeVisible()
-  await expect(entry(other, 'Crew and accounts')).toHaveCount(0)
+  await expect(entry(other, 'Crew')).toHaveCount(0)
   // The letter after G is used up, also if it leads nowhere: C alone would open "New issue".
   await other.getByRole('main').focus()
   await keys(other, 'g', 'c')
@@ -237,11 +237,11 @@ test('each screen has an address and a title, and the focus is where it begins',
   await expect(entry(page, /^Waiting on you\b/)).not.toHaveAttribute('aria-current')
 
   // A page of a screen, a place of the team, a project, an issue.
-  await entry(page, 'Crew and accounts').click()
+  await entry(page, 'Settings').click()
   await page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI accounts' }).click()
   await expect(heading(page, 'AI accounts')).toBeVisible()
-  expect(path(page)).toBe('/crew/accounts')
-  await expect(page).toHaveTitle('Crew and accounts: AI accounts')
+  expect(path(page)).toBe('/settings/accounts')
+  await expect(page).toHaveTitle('Settings: AI accounts')
   await expect(page.getByRole('navigation', { name: 'Settings' }).getByRole('link', { name: 'AI accounts' })).toHaveAttribute('aria-current', 'page')
   expect(await focused(page)).toBe('the screen')
 
@@ -266,7 +266,7 @@ test('each screen has an address and a title, and the focus is where it begins',
 test('going back and forward, by the keys and by the buttons of a mouse', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/waiting' })
   await entry(page, 'Inbox').click()
-  await entry(page, 'Preferences').click()
+  await entry(page, 'Settings').click()
   await expect(heading(page, 'General')).toBeVisible()
   await keys(page, 'Meta+[')
   await expect(heading(page, 'Inbox')).toBeVisible()
@@ -1104,9 +1104,9 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
     'On shift now',
     // The letter of the picture comes first in the text. VoiceOver leaves it out.
     expect.stringMatching(/^A?agent-/),
-    'Crew and accounts',
+    'Crew',
     'Trash',
-    'Preferences',
+    'Settings',
     'Sidebar width',
     'Change something',
   ])
@@ -1124,7 +1124,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
   await expect(page.getByRole('list', { name: 'Agents on shift' })).toHaveCount(0)
 
   // Enter on an entry leads there.
-  await entry(page, 'Preferences').focus()
+  await entry(page, 'Settings').focus()
   await keys(page, 'Enter')
   await expect(heading(page, 'General')).toBeVisible()
   expect(await focused(page)).toBe('the screen')
@@ -1162,7 +1162,7 @@ test('Tab begins with a way past the sidebar, and reaches everything in it', asy
 test('settings pages show the settings list in place of the sidebar, and Back to app or Esc returns', async ({ openWindow }) => {
   const page = await openWindow({ ...shell, path: '/inbox' })
   await expect(heading(page, 'Inbox')).toBeVisible()
-  await entry(page, 'Preferences').click()
+  await entry(page, 'Settings').click()
 
   const settingsNav = page.getByRole('navigation', { name: 'Settings' })
   await expect(settingsNav).toBeVisible()
@@ -1170,13 +1170,13 @@ test('settings pages show the settings list in place of the sidebar, and Back to
   await expect(heading(page, 'General')).toBeVisible()
   await expectWellMade(page)
 
-  // Visit several settings pages across both groups, keeping their addresses.
+  // Visit several settings pages across the groups, keeping their addresses.
   await settingsNav.getByRole('link', { name: 'Appearance' }).click()
-  expect(path(page)).toBe('/preferences/look')
+  expect(path(page)).toBe('/settings/appearance')
   await expect(heading(page, 'Appearance')).toBeVisible()
-  await settingsNav.getByRole('link', { name: 'Hooks' }).click()
-  expect(path(page)).toBe('/crew/hooks')
-  await expect(heading(page, 'Hooks')).toBeVisible()
+  await settingsNav.getByRole('link', { name: 'AI accounts' }).click()
+  expect(path(page)).toBe('/settings/accounts')
+  await expect(heading(page, 'AI accounts')).toBeVisible()
 
   // App keys keep working inside settings, and Esc closes dialogs before leaving settings.
   await keys(page, '?')
@@ -1193,19 +1193,19 @@ test('settings pages show the settings list in place of the sidebar, and Back to
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
 
   // Same by Esc after entering settings and searching.
-  await entry(page, 'Preferences').click()
+  await entry(page, 'Settings').click()
   const search = settingsNav.getByRole('searchbox', { name: 'Find a setting' })
   await search.click()
   await search.fill('backups')
   await search.press('Enter')
-  expect(path(page)).toBe('/preferences/backups')
+  expect(path(page)).toBe('/settings/backups')
   await expect(heading(page, 'Backups')).toBeVisible()
   await keys(page, 'Escape')
   await expect(heading(page, 'Inbox')).toBeVisible()
   expect(path(page)).toBe('/inbox')
 
   // Opened directly in settings: Back to app leads to the first screen.
-  const direct = await openWindow({ ...shell, path: '/preferences/look' })
+  const direct = await openWindow({ ...shell, path: '/settings/appearance' })
   await expect(heading(direct, 'Appearance')).toBeVisible()
   await direct.getByRole('button', { name: 'Back to app' }).click()
   await expect(heading(direct, 'Waiting on you')).toBeVisible()
@@ -1375,8 +1375,8 @@ test('in the smallest window nothing is cut off, however wide the sidebar is', a
     await expectNothingCutOff(page, key)
     await expectBigEnough(page)
     // The last entry is in sight, or can be scrolled to.
-    await entry(page, 'Preferences').scrollIntoViewIfNeeded()
-    await expect(entry(page, 'Preferences')).toBeInViewport({ ratio: 1 })
+    await entry(page, 'Settings').scrollIntoViewIfNeeded()
+    await expect(entry(page, 'Settings')).toBeInViewport({ ratio: 1 })
   }
 })
 
@@ -1389,7 +1389,7 @@ test('in the smallest window all of the sidebar is in sight without scrolling, a
   for (const colorScheme of inLooks(['light', 'dark'] as const)) {
     const page = await openWindow({ ...shell, path: '/team/LONG/issues', size: 'least', font: 'lexend', colorScheme })
     await expect(page.locator('.side-project')).toHaveCount(3)
-    for (const name of ['Crew and accounts', 'Trash', 'Preferences']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
+    for (const name of ['Crew', 'Trash', 'Settings']) await expect(entry(page, name)).toBeInViewport({ ratio: 1 })
     const { hidden, free } = await page.locator('.side').evaluate((side) => {
       const [foot, last] = [side.querySelector('.side-foot'), [...side.querySelectorAll('.side-project')].at(-1)]
       if (!foot || !last) throw new Error('The sidebar has no projects or no foot.')
@@ -1883,7 +1883,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       for (const [what, address, title] of [
         ['bar-test-copy', '/waiting', 'Waiting on you'],
         ['bar-none', '/team/TST/issues?copy=everyday', 'All issues of Test'],
-        ['bar-backup', '/crew/accounts?copy=backup', 'AI accounts'],
+        ['bar-backup', '/settings/accounts?copy=backup', 'AI accounts'],
         ['bar-practice', '/team/TST/issues?copy=practice', 'All issues of Test'],
         ['nothing-at-this-address', '/mine?copy=everyday', 'Nothing here'],
       ] as const) {

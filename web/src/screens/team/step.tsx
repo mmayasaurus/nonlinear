@@ -2,9 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { MayBeOff } from '../../parts/button.tsx'
 import { useGoesAway } from '../../parts/hanging.ts'
-import { TextLink } from '../../parts/link.tsx'
-import { Words } from '../../parts/long-words.tsx'
-import { PageHead, type PageTab } from '../../parts/page-head.tsx'
+import { PageHead } from '../../parts/page-head.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { TeamView } from '../../wire/TeamView.ts'
@@ -13,29 +11,22 @@ import './step.css'
 
 export interface TeamStepProps {
   team: Pick<TeamView, 'name'>
-  /** The pages of the team's settings. This one is a step behind the first. */
-  tabs: readonly PageTab[]
 }
 
-/** A page one step behind "General" in the settings of a team. The first of the `tabs` leads
-    back there. `said`: what VoiceOver hears, from `useSaid`. `kept`: what was begun here. What of
-    it has lost its place stands above everything else. */
-export function TeamStep({ team, tabs, page, name, width, said, kept, children }: TeamStepProps & { page?: string | undefined; name: string; width: number; said?: string; kept?: Kept; children: ReactNode }) {
-  const [first] = tabs
+/** What a page of a team's settings has in it: one column that scrolls. */
+export function TeamPage({ place, children }: { place: string; children: ReactNode }) {
+  return <div className="settings team-page" data-place={place}><div>{children}</div></div>
+}
+
+/** A page of a team's settings with lists and editors of its own. `said`: what VoiceOver hears,
+    from `useSaid`. `kept`: what was begun here. What of it has lost its place stands above
+    everything else. */
+export function TeamStep({ name, width, said, kept, children }: { name: string; width: number; said?: string; kept?: Kept; children: ReactNode }) {
   return (
     <div className="team-step">
-      <PageHead title={`${team.name} settings`} tabs={tabs} {...(first && { page: page ?? first.id })} />
+      <PageHead title={name} />
       <Scroller label={name} className="team-step-scroll">
         <div style={{ width }}>
-          {!page && <div className="team-step-way">
-            {first && (
-              <>
-                <TextLink href={first.href}>{first.name}</TextLink>
-                <Icon name="chevron" size={14} color="mut" />
-              </>
-            )}
-            <h2><Words>{name}</Words></h2>
-          </div>}
           {said !== undefined && <p className="unseen team-step-said" role="status">{said}</p>}
           {kept && (
             <YouWereWriting
@@ -53,14 +44,16 @@ export function TeamStep({ team, tabs, page, name, width, said, kept, children }
 }
 
 /** What hardly anybody needs, folded. `count`: how many things there are to set in it. `isBegun`:
-    something in it isn't saved, so it is open at first. */
-export function MoreOptions({ count, about, isBegun = false, children }: { count: number; about: string; isBegun?: boolean; children: ReactNode }) {
+    something in it isn't saved, so it is open at first. `stays`: why it can't be closed, as in `More`. */
+export function MoreOptions({ count, about, isBegun = false, stays, children }: { count: number; about: string; isBegun?: boolean; stays?: string | undefined; children: ReactNode }) {
   const [isOpen, setOpen] = useState(isBegun)
+  if (stays !== undefined && !isOpen) setOpen(true)
   return (
     <div className="more-options">
       <MayBeOff
         ref={useGoesAway<HTMLButtonElement>()}
         again
+        off={stays}
         className="more-options-button"
         aria-expanded={isOpen}
         onPress={() => {

@@ -90,7 +90,6 @@ function runTrash(switchTo: number | null) {
     const [open, setOpen] = useState<number | null>(1)
     const tree = Templates({
       team,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],
@@ -165,7 +164,6 @@ function runInPlaceTitle(mode: 'visible' | 'drop-draft' | 'editing') {
     const [drafts, setDrafts] = useState<Record<string, Draft>>({ Title: { from: 'First', text: 'Second' } })
     const tree = Templates({
       team,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],
@@ -251,7 +249,6 @@ test('a refusal to add a template shows a toast when the name is cleared while i
     const [drafts, setDrafts] = useState<Record<string, Draft>>({ Name: { from: '', text: 'Question' } })
     const tree = Templates({
       team,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],
@@ -306,7 +303,6 @@ test('a refusal to rename a template shows a toast when the name is cleared whil
     const [drafts, setDrafts] = useState<Record<string, Draft>>({ Name: { from: 'Found on the way', text: 'Mine' } })
     const tree = Templates({
       team,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],
@@ -374,7 +370,6 @@ test('removing sub-issues marks the toast as the only way back and consolidates 
   function Screen() {
     const tree = Templates({
       team,
-      tabs: [],
       known,
       types: ['bug'],
       estimates: [],

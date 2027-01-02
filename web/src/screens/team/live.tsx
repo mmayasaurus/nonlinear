@@ -11,19 +11,21 @@ import type { LabelView } from '../../wire/LabelView.ts'
 import type { MadeLike } from '../../wire/MadeLike.ts'
 import type { RepoChoice } from '../../wire/RepoChoice.ts'
 import type { TeamView } from '../../wire/TeamView.ts'
+import { WhatIsSaved } from '../preferences/head.tsx'
 import { useNeighbor } from '../issue/pieces.tsx'
 import { useStillSays } from '../panes/still-says.ts'
 import { useIsBuilt } from '../shell/around.ts'
 import { useNotedEdit, useNotedField } from '../shell/noted.ts'
-import { isAt, useChoice, useGo } from '../shell/router.tsx'
+import { isAt, useChoice, useGo, useWords } from '../shell/router.tsx'
 import { addressOf, type ScreenProps } from '../shell/screen.ts'
 import { useUndoing } from '../shell/undoing.tsx'
 import { PuttingInTrash } from '../trash/putting.tsx'
 import { LiveAutomations } from '../rules/live.tsx'
-import { LiveTemplates, useTemplates } from '../templates/live.tsx'
+import { LiveTemplates } from '../templates/live.tsx'
 import { TriageSettings } from '../triage/live.tsx'
-import { CyclesLine, EstimatesLine, More } from './planning.tsx'
-import { Problem } from '../panes/sending.tsx'
+import { CyclesLine, EstimatesLine } from './planning.tsx'
+import { teamSettingsPageNames, type TeamSettingsPageId } from '../settings/table.ts'
+import { TeamPage } from './step.tsx'
 import { General } from './general.tsx'
 import { TeamGitHub } from './github.tsx'
 import { GitSettings } from './git-settings.tsx'
@@ -44,29 +46,26 @@ import './settings.css'
 
 // The settings of a team, and adding one, with what the store has.
 
-/** The pages, in the order of their tabs. The list of screens names them too. */
-export const teamPages = { general: 'General', statuses: 'Statuses', labels: 'Labels', fields: 'Custom fields', templates: 'Templates', proof: 'Proof', github: 'GitHub', automations: 'Automations' } as const
-
+/** The settings of one team: each page of `teamSettingsPages` in ../settings/table.ts. */
 export function SettingsOfTeam({ team, page = 'general' }: ScreenProps) {
   if (!team) return null
-  const tabs = Object.entries(teamPages).filter(([id]) => id !== 'templates').map(([id, name]) => ({
-    id,
-    name,
-    href: addressOf('/team/:team/settings/:page?', { team: team.prefix, ...(id !== 'general' && { page: id }) }),
-  }))
-  if (page === 'automations') return <LiveAutomations key={team.id} team={team} tabs={tabs} />
-  if (page === 'templates') return <TemplatesPage key={team.prefix} team={team} tabs={tabs} />
+  if (page === 'automations') return <LiveAutomations key={team.id} team={team} />
+  if (page === 'templates') return <TemplatesPage key={team.prefix} team={team} />
   return (
     <div className="screen">
       <div className="screen-inside">
         <Lost team={team} />
-        {page === 'fields' ? <LiveFields key={team.id} team={team} tabs={tabs} /> : <>
-        <PageHead title={`${team.name} settings`} tabs={tabs} page={page} />
-        <Page key={`${team.prefix} ${page}`} team={team} page={page} />
-        </>}
+        <PageHead title={teamSettingsPageNames[page] ?? 'General'}><SavedNow /></PageHead>
+        <Page key={`${team.prefix} ${page}`} team={team} page={page as TeamSettingsPageId} />
       </div>
     </div>
   )
+}
+
+/** Whether everything that was changed has arrived. While something in the window waits, nothing is said. */
+function SavedNow() {
+  const unsaved = useUnsaved().filter(({ state }) => state !== 'said')
+  return <WhatIsSaved saving={unsaved.length === 0 ? 'saved' : unsaved.some(({ needsYou }) => needsYou) ? 'failed' : unsaved.every(({ state }) => state === 'saving') ? 'saving' : undefined} />
 }
 
 /** Names that somebody was writing for something that has gone since: a label in the trash, a
@@ -97,16 +96,42 @@ function Lost({ team }: { team: TeamView }) {
   )
 }
 
-function Page({ team, page }: { team: TeamView; page: string }) {
-  if (page === 'labels') return <LabelsPage team={team} />
-  if (page === 'statuses') return <StatusesPage team={team} />
-  if (page === 'proof') return <ProofPage team={team} />
+function Page({ team, page }: { team: TeamView; page: TeamSettingsPageId }) {
+  if (page === 'planning') return <PlanningPage team={team} />
+  if (page === 'issue-fields') return (
+    <TeamPage place="team-issue-fields">
+      <StatusesPage team={team} />
+      <LabelsPage team={team} />
+      <LiveFields key={team.id} team={team} />
+    </TeamPage>
+  )
+  if (page === 'reviews') return <ProofPage team={team} />
   if (page === 'github') return <GitHubPage team={team} />
   return <GeneralPage team={team} />
 }
 
-function TemplatesPage({ team, tabs }: Pick<React.ComponentProps<typeof LiveTemplates>, 'team' | 'tabs'>) {
-  return <LiveTemplates team={team} tabs={tabs} counts={useCounts(team.prefix)} />
+function TemplatesPage({ team }: { team: TeamView }) {
+  return <LiveTemplates team={team} counts={useCounts(team.prefix)} />
+}
+
+function PlanningPage({ team }: { team: TeamView }) {
+  const edit = useNotedEdit()
+  const off = useNotNow()
+  const counts = useCounts(team.prefix)
+  const { answer: cycles } = useAnswer(team.cycles ? { cycles: { team: team.prefix, show: 0 } } : undefined, { team: team.prefix, parts: ['teams', 'trash'] })
+  return (
+    <TeamPage place="team-planning">
+      <TriageSettings team={team} counts={counts} />
+      <EstimatesLine off={off} value={team.estimates ?? { scale: 'off', longer: false, zero: false, split_above: null }}
+        onChange={(to, from) => edit([{ what: { team: team.prefix }, changes: [{ field: 'estimates', from: { ...from }, to: { ...to } }] }])} />
+      <CyclesLine off={off} planned={cycles} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
+        onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
+          field: 'cycles',
+          from: was.on ? { weeks: was.weeks, weekday: was.weekday, ahead: was.ahead, carry: was.carry ?? true } : null,
+          to: on ? { weeks, weekday, ahead, carry: carry ?? true } : null,
+        }] }])} />
+    </TeamPage>
+  )
 }
 
 function ProofPage({ team }: { team: TeamView }) {
@@ -117,13 +142,16 @@ function ProofPage({ team }: { team: TeamView }) {
   // A type that an issue has can get a choice of its own, also if no rule names it yet.
   const types = useMemo(() => [...new Set(rows.flatMap(({ type }) => type ?? []))].sort(), [rows])
   // The basics name only the lead team. A shared project is listed once for each team.
-  const { answer: listed } = useAnswer('projects', { parts: ['projects', 'teams'] })
+  const { answer: listed, problem } = useAnswer('projects', { parts: ['projects', 'teams'] })
   const ofTeam = useMemo(() => {
     if (!listed) return null
     const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
-  return <Proof reviewers={(pulls) => <ReviewSettings pulls={pulls} {...{ team, ofTeam, off, edit }} />} triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
+  // From a project's settings one comes to the reviews of that project.
+  // One that has gone is no reason to show what holds for the whole team.
+  const [at] = useWords('project')
+  return <Proof reviewers={<ReviewSettings key={at} at={/^[1-9]\d*$/.test(at) ? Number(at) : 0} {...{ team, ofTeam, problem, off, edit }} />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {
@@ -134,32 +162,13 @@ function GeneralPage({ team }: { team: TeamView }) {
   const edit = useNotedEdit()
   const go = useGo()
   const off = useNotNow()
-  const { answer, problem } = useTemplates(team.prefix)
-  const counts = useCounts(team.prefix)
-  const { answer: cycles } = useAnswer(team.cycles ? { cycles: { team: team.prefix, show: 0 } } : undefined, { team: team.prefix, parts: ['teams', 'trash'] })
   const [isAsking, setAsking] = useState(false)
   const close = () => {
     setAsking(false)
   }
   return (
     <>
-      <General planning={<>
-        <TriageSettings team={team} counts={counts} />
-        <EstimatesLine off={off} value={team.estimates ?? { scale: 'off', longer: false, zero: false, split_above: null }}
-          onChange={(to, from) => edit([{ what: { team: team.prefix }, changes: [{ field: 'estimates', from: { ...from }, to: { ...to } }] }])} />
-        <CyclesLine off={off} planned={cycles} value={{ on: !!team.cycles, weeks: 2, weekday: 1, ahead: 2, carry: true, rest_weeks: 0, adds_begun: false, adds_done: false, ...team.cycles }}
-          onChange={({ on, weeks, weekday, ahead, carry }, was) => edit([{ what: { team: team.prefix }, changes: [{
-            field: 'cycles',
-            from: was.on ? { weeks: was.weeks, weekday: was.weekday, ahead: was.ahead, carry: was.carry ?? true } : null,
-            to: on ? { weeks, weekday, ahead, carry: carry ?? true } : null,
-          }] }])} />
-        {answer && <More templates={{
-          href: addressOf('/team/:team/settings/:page?', { team: team.prefix, page: 'templates' }),
-          count: answer.length,
-          for_agents: answer.filter(({ shape }) => shape.default_for === 'agents' || shape.default_for === 'both').length,
-        }} />}
-        {problem && <li><Problem>{problem}</Problem></li>}
-      </>} {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
+      <General {...{ team, off, useUnsaved, edit }} useField={useNotedField} onTrash={() => { setAsking(true) }} />
       {isAsking && (
         <PuttingInTrash
           what={{ kind: 'team', id: team.prefix }}
@@ -388,7 +397,7 @@ export function NewTeam({ close }: ScreenProps) {
     if (!like) return
     const text = `${name} added.`
     const note = like.took.length > 0
-      ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} came along.`
+      ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} were copied.`
       : undefined
     const expected = `${name} (${prefix})`
     const found = store.call({ window: { can_go_back: { limit: 50 } } }).then(

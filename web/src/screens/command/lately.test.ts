@@ -62,7 +62,9 @@ test('keeps newest first without duplicates up to 50 and merges pending in visit
   expect(normalizeAddress('/issue/TST-1?found=done_means&line=31')).toBe('/issue/TST-1')
   expect(normalizeAddress('/chats?chat=3&said=42&words=wool')).toBe('/chats?chat=3')
   expect(normalizeAddress('/docs?doc=5&found=5.1.30.88')).toBe('/docs?doc=5')
-  expect(normalizeAddress('/preferences/practice?away=1')).toBe('/preferences/practice')
+  // An address from before leads to where its page is now.
+  expect(normalizeAddress('/preferences/practice?away=1')).toBe('/settings/practice')
+  expect(normalizeAddress('/crew/accounts')).toBe('/settings/accounts')
 
   expect(splitAddress('/team/TST/issues?view=list#top')).toEqual({ path: '/team/TST/issues', choices: '?view=list' })
   const recent = latelyIds(
@@ -139,10 +141,10 @@ test('resolves up to 8 live places with current names, excluding current page an
     ['/issue/OTH-3', 'OTH-3, Moved here', undefined],
     ['/project/1/brain', 'Wool: Shared brain', 'Test'],
     ['/team/TST/issues?view=list', 'All issues', 'Test · List'],
-    ['/preferences/backups', 'Preferences: Backups', undefined],
+    ['/settings/backups', 'Settings: Backups', undefined],
     ['/search?words=indigo', 'Search', '“indigo”'],
-    ['/crew?agent=7', 'Crew and accounts: Crew', 'agent-a'],
-    ['/team/OTH/settings/labels', 'Other settings: Labels', undefined],
+    ['/crew?agent=7', 'Crew', 'agent-a'],
+    ['/team/OTH/settings/issue-fields', 'Other settings: Issue fields', undefined],
     ['/waiting', 'Waiting on you', undefined],
   ])
   expect(places.at(-1)?.replaces).toBe('go to /waiting')
@@ -192,7 +194,7 @@ test('deduplicates Inbox/Waiting entries keeping the last opened, distinguishes 
     ['/issue/TST-1/file/8?version=2', 'notes.md', 'TST-1, Dye wool · Version 2', undefined],
     ['/project/1', 'Wool', 'Test', 'go to /project/1'],
     ['/project/3', 'Wool', 'Other', 'go to /project/3'],
-    ['/preferences/backups', 'Preferences: Backups', undefined, 'go to /preferences/backups'],
+    ['/settings/backups', 'Settings: Backups', undefined, 'go to /settings/backups'],
   ])
   // While already on any Inbox entry, Inbox is omitted from Lately.
   const onInbox = resolveLately(['/inbox?open=15', '/mine'], '/inbox?open=99', {
@@ -207,7 +209,7 @@ test('deduplicates Inbox/Waiting entries keeping the last opened, distinguishes 
 
 test('canonicalizes default sub-pages so current page and duplicates never appear twice', () => {
   const places = resolveLately(
-    ['/preferences/general', '/preferences', '/team/tst/issues', '/team/TST/issues'],
+    ['/preferences/general', '/settings', '/team/tst/issues', '/team/TST/issues'],
     '/preferences',
     { built, basics, rowOf: () => undefined, calledNow: (id) => id, icons },
   )

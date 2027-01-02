@@ -1,10 +1,10 @@
 ---
-title: "Settings of a team: General"
+title: "Team settings > General"
 chapter: Issues and the board
 screens: [/team/:team/settings/general]
 does: [change-a-team, add-a-team]
 related: [new-team, team-statuses, team-proof]
-words: [team settings, rename team, prefix, trash team, general]
+words: [team settings, rename team, prefix, trash team, general, issue links]
 files: [web/src/screens/team/live.tsx, web/src/screens/team/general.tsx, web/src/screens/trash/into-trash.tsx, web/src/screens/rules/rule-form.tsx]
 gallery: []
 checked: 2026-12-31 c2a2120e79
@@ -14,12 +14,8 @@ Open the team menu in the sidebar and choose `button:Team settings`. Here you ca
 
 ## Good to know
 
-- Choose a scale for [Estimates](guide:estimates) to say how big issues are.
-- Turn on [Cycles](guide:cycles) to plan work in weeks and choose what happens to unfinished issues.
-- Turn on [Triage](guide:triage) to review incoming work. In **General** → **More options**, choose [Templates](guide:templates) to set defaults for new issues.
-
-- Use the tabs at the top to switch between **General**, **Statuses**, **Labels**, [Custom fields](guide:custom-fields), **Proof**, **GitHub** and [Automations](guide:automations).
+- The list at the left has the other pages: [Planning](guide:team-planning), [Issue fields](guide:team-statuses), [Templates](guide:templates), [Reviews](guide:team-proof), [GitHub](guide:team-github) and [Automations](guide:automations). Use **Find a setting** above the list to search by current or former names.
 - The **Automations** preview checks the last 30 days without applying run limits or changing issues. To [schedule an issue](guide:schedules) from a template, choose `button:New automation` and then `button:Schedule issue…`.
 - A team’s issue prefix cannot be changed once created because issues, `word:branch|branches`, and `word:pull request|pull requests` already carry those letters.
 - Trashing a team sends its own projects, issues, files, labels, and Shared brain entries to `screen:/trash` together (any project shared with another active team passes to that team). Trashing is blocked while any agent holds a `word:claim` in that team.
-- Switching teams in the sidebar while on a team settings tab opens the same tab for the other team.
+- `button:Back to app` brings you back to where you were.

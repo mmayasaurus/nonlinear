@@ -7,7 +7,7 @@ import { Refused } from '../../store/carrier.ts'
 import { useAnswer, useBasics, useIssue, useNotNow, usePref, useRows, useStanding, useStore } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useFinished } from '../issues/finished.ts'
-import { Setting } from '../preferences/head.tsx'
+import { Setting } from '../settings/section.tsx'
 import { useWords } from '../shell/router.tsx'
 import { Compare, type Mark } from './compare.tsx'
 import { practice, Problem, type PracticeProps, type Snapshot } from './parts.tsx'
@@ -17,7 +17,7 @@ import { sample } from './sample.ts'
 export function LivePracticeSetting() {
   const { copy } = useBasics()
   if (typeof copy !== 'object') return <Everyday general />
-  return 'practice' in copy ? <Setting name="Practice"><Button href={practice}>Compare 20</Button></Setting> : null
+  return 'practice' in copy ? <Setting id="practice" name="Practice"><Button href={practice}>Compare 20</Button></Setting> : null
 }
 
 export function LivePractice() {
@@ -159,7 +159,7 @@ function Everyday({ general = false }: { general?: boolean }) {
 
   if (!view) {
     const loading = <><Problem error={problem} />{problem && <Button off={off} onPress={() => { lookNow(true) }}>Try again</Button>}</>
-    return general ? <Setting name="Practice">{loading}</Setting> :
+    return general ? <Setting id="practice" name="Practice">{loading}</Setting> :
       <div className="prefs" aria-busy={!problem}><PageHead title="Practice" />{loading}</div>
   }
   const run = (work: () => Promise<void>) => {

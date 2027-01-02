@@ -11,7 +11,7 @@ Connect GitHub `word:repository|repositories` to a team so Nonlinear watches `wo
 
 ## Steps
 
-1. Open `screen:/team/:team/settings/github` (press the team name at the top left, choose `button:Team settings`, then press the **GitHub** tab).
+1. Open `screen:/team/:team/settings/github` (press the team name at the top left, choose `button:Team settings`, then **GitHub**).
 2. If GitHub’s free command-line program (`gh`) is not installed yet, press `button:Open cli.github.com` to install it, then return and press `button:Check again`.
 3. If `gh` is not signed in yet, press `button:Sign in…`. Complete GitHub’s sign-in in Terminal; this page updates automatically once you are signed in.
 4. Press `button:Add a repository` to list your GitHub repositories (use the search box at the top to filter by name).

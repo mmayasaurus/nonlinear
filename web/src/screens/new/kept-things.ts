@@ -4,6 +4,7 @@ import type { DraftLine as Kept, SharedBasics } from '../../store/store.ts'
 import type { Field } from '../../wire/Field.ts'
 import type { What } from '../../wire/What.ts'
 import { namedOf, readWhom, WHOM } from '../house-rules/who.tsx'
+import { SETTINGS } from '../settings/table.ts'
 import { isAccountDraft } from '../crew/account-draft.ts'
 import { agentOfDraft } from '../crew/agent-draft.ts'
 import { read as readAutomation } from '../rules/draft.ts'
@@ -195,16 +196,16 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (first && about === 'crew') {
     if (name.startsWith('talk ')) return {
-      title: 'Talk between agents', words: first.text.trim(), at: { screen: '/crew/:page?', choices: { talk: 'change' } },
+      title: 'Talk between agents', words: first.text.trim(), at: { screen: '/crew', choices: { talk: 'change' } },
     }
-    if (/^model \d+$/.test(name)) return { title: 'Model settings', words: first.from, at: { screen: '/crew/:page?', parts: { page: 'models' } } }
+    if (/^model \d+$/.test(name)) return { title: 'Model settings', words: first.from, at: { screen: SETTINGS, parts: { page: 'models' } } }
     if (name.startsWith('monthly ')) return {
       title: `Monthly plan price for ${first.from || name.slice(8)}`,
       words: first.text.trim(),
       at: { screen: '/usage/:page?', choices: { plan: name.slice(8) } },
     }
-    if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
-    if (isAccountDraft(name)) return { title: `Another name for the account ${first.from}`, words: first.text.trim(), at: { screen: '/crew/:page?', parts: { page: 'accounts' } } }
+    if (name.startsWith('account ')) return { title: 'A new AI account', words: all(['account name']), at: { screen: SETTINGS, parts: { page: 'accounts' } } }
+    if (isAccountDraft(name)) return { title: `Another name for the account ${first.from}`, words: first.text.trim(), at: { screen: SETTINGS, parts: { page: 'accounts' } } }
     const agent = agentOfDraft(name)
     if (agent) {
       const its = known.crew.find((one) => one.id === agent.id)
@@ -212,7 +213,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       return {
         title: agent.id === undefined ? 'A new agent' : `A change to ${its?.name ?? 'an agent'}`,
         words: written.join('\n') || 'Something that you chose',
-        at: { screen: '/crew/:page?' },
+        at: { screen: '/crew' },
         ...(agent.id !== undefined && !its && { isGone: true }),
       }
     }
@@ -224,19 +225,19 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   }
   if (name === 'long chat tokens' || name === 'long chat percent' || name === 'long chat after') {
     const title = name === 'long chat after' ? 'Times the context must be shortened' : name === 'long chat tokens' ? 'Context in tokens' : 'Context in percent'
-    if (about === 'owner') return { title, words, at: { screen: '/preferences/:page?', parts: { page: 'chats' } } }
-    if (about.startsWith('crew-')) return { title, words, at: { screen: '/crew/:page?', choices: { agent: about.slice(5) } } }
+    if (about === 'owner') return { title, words, at: { screen: SETTINGS, parts: { page: 'chats' } } }
+    if (about.startsWith('crew-')) return { title, words, at: { screen: '/crew', choices: { agent: about.slice(5) } } }
     if (about.startsWith('chat-')) return { title, words, at: { screen: '/chats', choices: { chat: about.slice(5) } } }
     if (about.startsWith('project-')) return { title, words, at: { screen: '/project/:project/settings', parts: { project: about.slice(8) } } }
   }
-  if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: '/preferences/:page?' } }
+  if (about === 'owner' && name === 'name') return { title: 'Your name', words, at: { screen: SETTINGS } }
   if (about === 'owner' && name === 'waits_for_me') return { title: 'The limit on new work', words, at: { screen: '/waiting' } }
-  if (about === 'owner' && name.startsWith('finding.')) return { title: 'Finding settings', words, at: { screen: '/preferences/:page?', parts: { page: 'finding' } } }
+  if (about === 'owner' && name.startsWith('finding.')) return { title: 'Search settings', words, at: { screen: SETTINGS, parts: { page: 'search' }, choices: { setting: name } } }
   if (about === 'crew' && name.startsWith(KEY_FORM)) {
     const { customName, address } = keptIn(words) ?? {}
     return {
       title: 'A new API key', words: [customName, address].filter(Boolean).join('\n') || 'Something that you chose',
-      at: { screen: '/crew/:page?', parts: { page: 'accounts' } },
+      at: { screen: SETTINGS, parts: { page: 'accounts' } },
     }
   }
   if (about === 'welcome') {
@@ -342,7 +343,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
   if (/^rule-(new|\d+)$/.test(about)) {
     const forWhom = readWhom(textOf(WHOM)).map((key) => namedOf(key, known).name)
     const words = [textOf('words'), forWhom.length ? `For: ${forWhom.join(', ')}` : ''].filter(Boolean).join('\n')
-    return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: '/crew/:page?', parts: { page: 'rules' } } }
+    return { title: about === 'rule-new' ? 'A new rule for agents' : 'Changes to a rule for agents', words, at: { screen: SETTINGS, parts: { page: 'rules' } } }
   }
   if (/^room-(everyone|project-\d+|one-\d+|pair-\d+-\d+)$/.test(about) || (isIssue(about) && (name.startsWith('become ') || drafts.some((one) => Object.hasOwn(roomExtras, one.name))))) {
     const post = /^become ([mc]\d+)/.exec(name)?.[1]
@@ -425,7 +426,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     }
     if (name === 'new-field') return {
       title: `A custom field${inTeam}`, words: readField(words).name,
-      at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'fields' } },
+      at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'issue-fields' }, choices: { setting: 'team-fields' } },
       ...(!its && { isGone: true }),
     }
     if (name.startsWith('new project ')) {
@@ -440,7 +441,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       return {
         title: `A new status${inTeam}`,
         words: all(['new status name']),
-        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'statuses' } },
+        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'issue-fields' }, choices: { setting: 'team-statuses' } },
         ...(!its && { isGone: true }),
       }
     }
@@ -448,7 +449,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       return {
         title: `A new label${inTeam}`,
         words: all(['new label name', 'new label group']),
-        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'labels' } },
+        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'issue-fields' }, choices: { setting: 'team-labels' } },
         ...(!its && { isGone: true }),
       }
     }
@@ -456,7 +457,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       return {
         title: `Another name for the group ${name.slice(GROUP_NAME.length)}${inTeam}`,
         words,
-        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'labels' } },
+        at: { screen: '/team/:team/settings/:page?', parts: { team: what.team, page: 'issue-fields' }, choices: { setting: 'team-labels' } },
         ...(!its && { isGone: true }),
       }
     }
@@ -485,7 +486,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     return {
       title: ofField ?? 'The name of a status',
       words,
-      ...(its ? { at: { screen: '/team/:team/settings/:page?', parts: { team: its.prefix, page: 'statuses' } } } : { isGone: true }),
+      ...(its ? { at: { screen: '/team/:team/settings/:page?', parts: { team: its.prefix, page: 'issue-fields' }, choices: { setting: 'team-statuses' } } } : { isGone: true }),
     }
   }
   if ('label' in what && name === 'name') {
@@ -495,7 +496,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
     return {
       title: ofField ?? 'The name of a label',
       words,
-      ...(team !== undefined && { at: { screen: '/team/:team/settings/:page?', parts: { team, page: 'labels' } } }),
+      ...(team !== undefined && { at: { screen: '/team/:team/settings/:page?', parts: { team, page: 'issue-fields' }, choices: { setting: 'team-labels' } } }),
       ...(isGone && { isGone: true }),
     }
   }

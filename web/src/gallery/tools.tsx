@@ -31,7 +31,7 @@ export function ToolsInSettings({ isEmpty = false, more = 0 }: { isEmpty?: boole
   if (more && inventory.accounts[1]) inventory.accounts[1].unknown = ['tool', 'skill']
   return (
     <ToolsPage
-      inventory={isEmpty ? { at, accounts: [], rows: [], questions: [] } : inventory} accountsHref="/crew/accounts" tab={tab} onTab={setTab} off={undefined} problem={undefined}
+      inventory={isEmpty ? { at, accounts: [], rows: [], questions: [] } : inventory} accountsHref="/settings/accounts" tab={tab} onTab={setTab} off={undefined} problem={undefined}
       checking={false} onCheck={() => { setAt(Date.now()) }}
       answers={(question) => <Answers question={question} refused={undefined} saving={false} off={undefined} onAnswer={setSame} />}
     />

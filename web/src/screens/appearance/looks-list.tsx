@@ -25,7 +25,7 @@ interface LooksListProps {
   onName: (id: number, name: string, from: string) => void
   onTrash: (look: SavedLook) => void
   /** In a small window it stands in here. */
-  save: ReactNode
+  save?: ReactNode
   off?: string | undefined
 }
 

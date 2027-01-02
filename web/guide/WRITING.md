@@ -23,7 +23,7 @@ per line. Put lists in square brackets. Quote a title that has a colon in it.
   Before a release, no article may still say `not yet` — `untried` in
   `src/guide/articles.ts` lists those that do.
 - Only a screen has `screens`. Use the addresses from `src/screens/all.ts`.
-  Give each page its own address, such as `/preferences/look`. List tasks
+  Give each page its own address, such as `/settings/appearance`. List tasks
   under `does` and up to three related articles under `related`, by ID.
 - If needed, `keys` lists shortcut areas, `walk` names a guided way, `phone`
   lists phone screens and `was` lists earlier IDs that still lead here.
@@ -51,7 +51,7 @@ Use names from the code so they can change with the app.
 | `` `word:claim` `` | A word with its explanation from `src/words/about.ts` (use `` `word:claim|claims` `` for another form) |
 | `[More about claims](guide:claims)` | A link to another article |
 | `![The trash](gallery:prefs?show=Trash)` | A place for a picture. It shows nothing yet. |
-| `` `setting:notices.stuck` `` | Reserved for the settings table. Leave this out until the table exists. |
+| `` `setting:word-count` `` | The setting’s name, with a link to its row. The names are in `src/screens/settings/table.ts`. |
 
 Check each `button:` label and `non:` command yourself because no test checks them.
 Don’t type a shortcut by hand or link to the web. A block of code stays as

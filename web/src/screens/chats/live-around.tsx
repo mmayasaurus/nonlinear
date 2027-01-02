@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { usePref, usePrefValue } from '../../store/hooks.tsx'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { useIsBuilt } from '../shell/around.ts'
-import { addressOf } from '../shell/screen.ts'
+import { SETTINGS, settingHref } from '../settings/table.ts'
 import { AROUND_PREF, aroundOf, AT_ONCE_PREF, hiddenIn, NEVER_PREF, OWN_PREF, readAround, SHOW_PERMISSIONS } from './around.ts'
 import { AroundSettings } from './around-settings.tsx'
 import type { Around } from './around-field.tsx'
@@ -32,7 +32,7 @@ export function useLiveAround(chat: number, running: number): Around {
       if (where === 'here') setHidden([...hidden, id])
       else setNever([...never, id])
     },
-    settingsHref: isBuilt('/preferences/:page?', 'chats') ? addressOf('/preferences/:page?', { page: 'chats' }) : undefined,
+    settingsHref: isBuilt(SETTINGS, 'chats') ? settingHref('around') : undefined,
     settings: <AroundSettings chat={chat} />,
   }
 }

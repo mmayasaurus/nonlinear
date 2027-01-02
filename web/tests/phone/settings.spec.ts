@@ -33,7 +33,7 @@ for (const { name, ...look } of looks) {
 
 test('what it tells: four that are on at first, and the others behind one line', async ({ page }) => {
   await open(page, 'PhoneSettings')
-  for (const name of ['Agent question', 'Agent stuck', 'Work needs your review', 'Nonlinear problem']) {
+  for (const name of ['Agent question', 'Agent stuck', 'Work needs your review', 'Problem with Nonlinear']) {
     await expect(flip(page, name)).toBeChecked()
   }
   await page.getByText('Agent stuck').click()
@@ -102,7 +102,7 @@ test('taking it off is done on the Mac, and it says what a lost phone keeps', as
   await open(page, 'PhoneSettings')
   await tap(page, button(page, 'Disconnect this phone'))
   const sheet = page.getByRole('dialog', { name: 'Disconnect this phone' })
-  await expect(sheet).toContainText('To remove Nonlinear from this phone, cancel the phone on your Mac in Preferences under Phones.')
+  await expect(sheet).toContainText('To remove Nonlinear from this phone, disconnect it from your Mac.')
   await expect(sheet).toContainText('So erase it with Apple’s Find My.')
   await tap(page, button(page, 'Close'))
   await expect(sheet).toHaveCount(0)

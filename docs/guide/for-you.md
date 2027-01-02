@@ -31,7 +31,7 @@ use the plans you pay for already. A paid key can cost you money with each reque
 3. If you see **Link non** on the last step, leave it checked. It puts a link to the app’s `non` command at
    `~/.local/bin/non` for your agents. To add the link later, choose **Nonlinear → Link non…**
    in the Mac menu bar.
-4. **Open "Crew and accounts"** on the left, then "AI accounts". To add one, choose
+4. **Open "Settings"** on the left, then "AI accounts". To add one, choose
    "Add an account", pick the company and click "Next". Use a program for your agents or an
    API key for chats. If Nonlinear can’t confirm your plan, check in the program. Press "Refresh"
    to check again.
@@ -53,7 +53,7 @@ Two things that help, once it runs:
 
 - **Tell each project about Nonlinear.** The text for that is at the end of
   [the guide for agents](for-agents.md). You can ask an agent to put it into the project.
-- **Hooks,** under "Crew and accounts", can wait. A hook is a small command that your AI program
+- **Hooks,** in Settings > AI accounts > Activity from each program, can wait. A hook is a small command that your AI program
   runs by itself, so that Nonlinear knows sooner when an agent has stopped. In Claude it works
   from the moment that the agent has signed on, also if the agent knows its name only from the
   text that you pasted. Who signed on from a conversation counts before a name that its folder
@@ -92,8 +92,8 @@ the whole internet to that agent.
   come along with somebody else's project. So Nonlinear asks you once for each new folder and name,
   in "Waiting on you", whether that is one of your agents. Until you say yes, nothing is done there
   under that name. Your answer also counts for every worktree of the same project, and in every
-  folder below that has no such file of its own. You find all of these folders in Crew and accounts,
-  under "Agent names in folders". There you can change an answer, or turn the question off. While it is
+  folder below that has no such file of its own. You find all of these folders in
+  Settings > Permissions > Folders that name an agent. There you can change an answer, or turn the question off. While it is
   off, a name in such a file counts at once, except where you have said no.
 
 ## If something looks wrong
@@ -128,7 +128,7 @@ the page says so.
   can't find it, restart the Mac.
 - Your agents can go on working. They try later to tell Nonlinear about it.
 - After a restart of the Mac, Nonlinear opens by itself only if you turned that on, in
-  "Preferences" under "General".
+  Settings > General.
 
 ### The wrong thing was deleted
 
@@ -166,7 +166,7 @@ for each day of a month, then one for each month of a year. The second folder ge
 Choose one that isn't on this Mac, such as iCloud Drive. Then your work is safe even if the Mac is
 lost.
 
-**To get something back:** open "Preferences", then "Backups", and press "Preview backup". Nothing
+**To get something back:** open "Settings", then "Backups", and press "Preview backup". Nothing
 changes while you look. "Restore this backup…" takes all of Nonlinear back to that time, and
 what happened since then isn't in it. Nonlinear first makes a backup of how it is now, so you can
 restore your current data later. If the database is damaged, Nonlinear can’t make that backup.

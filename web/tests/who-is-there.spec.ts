@@ -713,7 +713,7 @@ test.describe('talk between agents', () => {
     await open(page, 'talk')
     await enter(page, /^More options/)
     await expect(button(page, /^More options/)).toBeFocused()
-    const hears = page.getByRole('button', { name: /Hears from other agents at most/ })
+    const hears = page.getByRole('button', { name: /Notifications from other agents per hour/ })
     await expect(hears).toContainText('6 times an hour')
     await hears.focus()
     await page.keyboard.press('Enter')
@@ -759,7 +759,7 @@ test.describe('talk between agents', () => {
   test('a custom number stays until the save is confirmed, also after a refusal or newer typing', async ({ page }) => {
     await open(page, 'talk')
     await button(page, /^More options/).click()
-    const hears = page.getByRole('button', { name: /Hears from other agents at most/ })
+    const hears = page.getByRole('button', { name: /Notifications from other agents per hour/ })
     const ask = async () => {
       await hears.click()
       await page.getByRole('option', { name: 'Another number…' }).click()
@@ -797,7 +797,7 @@ test.describe('talk between agents', () => {
 
   test('everybody at once is a switch, a no is said, and today says who was told how often', async ({ page }) => {
     await open(page, 'talk')
-    const all = page.getByRole('switch', { name: 'Agents may write to everybody at once' })
+    const all = page.getByRole('switch', { name: 'Allow agents to message everyone at once' })
     await expect(all).toHaveAccessibleDescription('Each broadcast uses every active agent’s plan.')
     await all.focus()
     await page.keyboard.press('Space')
