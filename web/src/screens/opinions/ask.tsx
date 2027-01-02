@@ -92,7 +92,10 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
       return true
     }
     if (issue) {
-      send({ owner: { request_opinions: { id: issue.id, who, until, options: { ...options, question: idea } } } }, done)
+      const request = { ...options }
+      if (idea === issue.description) delete request.question
+      else request.question = idea
+      send({ owner: { request_opinions: { id: issue.id, who, until, options: request } } }, done)
     } else if (project) {
       send({ owner: { ask_about_idea: { team: project.team, project: project.id, idea, who, until, options } } }, (id) => {
         if (done() && id) go.to(addressOf('/issue/:issue', { issue: id }))

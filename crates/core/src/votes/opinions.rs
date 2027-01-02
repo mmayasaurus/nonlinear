@@ -284,7 +284,7 @@ impl Store {
             )? {
                 return Err(invalid("This round has ended. Read the opinions again."));
             }
-            finish(tx, round, issue, true)
+            finish(tx, round, issue, false)
         })
     }
 
@@ -326,6 +326,16 @@ fn request(
     until: Option<Ms>,
     options: &OpinionOptions,
 ) -> Result<i64, CoreError> {
+    // Older windows send the issue description even when the owner didn't change it.
+    let mut options = options.clone();
+    if let Some(question) = &options.question
+        && tx
+            .conn
+            .prepare_cached("SELECT 1 FROM issues WHERE id=?1 AND description=?2")?
+            .exists(params![issue.id, question])?
+    {
+        options.question = None;
+    }
     at_most_if_any(LONG, options.question.as_deref(), "The question", SHORTER)?;
     let crew = recipients(tx, who, until)?;
     if crew.len() != who.len() {
@@ -347,7 +357,7 @@ fn request(
         issue,
         &crew,
         until,
-        &serde_json::to_string(options)?,
+        &serde_json::to_string(&options)?,
         None,
     )
 }

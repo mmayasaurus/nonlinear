@@ -553,6 +553,36 @@ fn an_opinion_reads_and_changes_nothing() {
 }
 
 #[test]
+fn only_a_different_question_is_kept_with_the_opinions() {
+    let b = Bench::quick();
+    b.agent("agent-a", "one");
+    let mut new = new_issue("A long description");
+    new.description = "a".repeat(100_001);
+    let mut ask = options(false);
+    ask.question = Some(new.description.clone());
+    let id = common::create(&b, new);
+    let request = |options: &nonlinear_wire::OpinionOptions| {
+        b.store
+            .request_opinions(&owner_ctx(), &id, &["agent-a".into()], None, options)
+    };
+    let question = || {
+        b.store
+            .opinions(Actor::Owner, &id, Some(1), None)
+            .unwrap()
+            .rounds
+            .remove(0)
+            .options
+            .question
+    };
+    let round = request(&ask).unwrap();
+    assert!(question().is_none());
+    b.store.end_opinions(&owner_ctx(), round).unwrap();
+    ask.question = Some("Which approach?".into());
+    request(&ask).unwrap();
+    assert_eq!(question(), ask.question);
+}
+
+#[test]
 fn the_summary_names_who_said_it() {
     use nonlinear_wire::{OpinionLine, OpinionReply, OpinionSummary};
     let b = Bench::quick();
@@ -611,15 +641,16 @@ fn the_summary_names_who_said_it() {
     assert_eq!(result.summary.unwrap().agree[0].by, vec![a.id]);
     assert!(send(&writer, a.id, 1).is_err());
 
-    // The invitation can be in flight when the owner asks the same agent to summarize.
+    // The owner ends early with two replies. The outstanding invitation can still be in flight.
+    let other = b.agent("agent-c", "three");
     let next = b
         .store
         .request_opinions(
             &owner_ctx(),
             &id,
-            &["agent-a".into(), "agent-b".into()],
+            &["agent-a".into(), "agent-b".into(), "agent-c".into()],
             None,
-            &options(false),
+            &options(true),
         )
         .unwrap();
     let invite = b.store.notice_for(writer.id).unwrap().unwrap();
@@ -627,7 +658,23 @@ fn the_summary_names_who_said_it() {
     b.store
         .opinion(&a.ctx(), &id, next, &opinion("Compare", 3.))
         .unwrap();
+    b.store
+        .opinion(&other.ctx(), &id, next, &opinion("Another", 3.))
+        .unwrap();
     b.store.end_opinions(&owner_ctx(), next).unwrap();
+    let ended = b
+        .store
+        .opinions(Actor::Owner, &id, Some(1), None)
+        .unwrap()
+        .rounds
+        .remove(0);
+    assert!(ended.ended.is_some() && !ended.second);
+    assert_eq!(ended.opinions.len(), 2);
+    let inbox = b
+        .store
+        .inbox(nonlinear_core::InboxFilter::Everything, None, 10)
+        .unwrap();
+    assert_eq!(inbox.lines[0].kind, InboxKind::OpinionsEnded);
     b.store
         .choose_summary_writer(&owner_ctx(), next, "agent-b")
         .unwrap();

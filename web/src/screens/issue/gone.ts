@@ -19,7 +19,7 @@ export function goneFrom(
   name: string,
   { vote, fields, request }: { request?: OpinionRound | null | undefined; vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
 ): string | null {
-  if (name === WHY) return issue.status_kind === 'triage' ? null : placeInWords(name)
+  if (name === WHY) return issue.status_kind === undefined || issue.status_kind === 'triage' ? null : placeInWords(name)
   if (request !== undefined) {
     const plan = /^plan (\d+) /.exec(name)
     if (plan) return request?.round === Number(plan[1]) && !request.built ? null : placeInWords(name)

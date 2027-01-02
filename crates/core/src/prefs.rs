@@ -826,6 +826,7 @@ fn what_the_window_and_phone_keep_each_draft_with() -> Result<(), CoreError> {
                 "draft.owner.name-2-3",
                 "draft.owner.waits_for_me",
                 "draft.opinions.opinion idea",
+                "draft.opinions.opinion idea time",
                 "draft.welcome.team",
                 "draft.welcome.team-2",
                 "draft.welcome.prefix",
