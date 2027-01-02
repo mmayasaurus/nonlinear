@@ -34,7 +34,7 @@ export interface RepeatsProps extends TeamStepProps, Pick<ComeBackProps, 'crew' 
 
 /** The issues of a team that come back by themselves. */
 export function Repeats(props: RepeatsProps) {
-  const { team, tabs, repeats, templates, crew, today, onLook, onSave, off } = props
+  const { repeats, templates, crew, today, onLook, onSave, off } = props
   /** What the dialog is about. It stays while that fades away. `no`: how often it has opened. */
   const [asked, setAsked] = useState<{ seen: Repeating | null; no: number }>({ seen: null, no: 0 })
   const [isOpen, setOpen] = useState(false)
@@ -65,7 +65,7 @@ export function Repeats(props: RepeatsProps) {
   }
   const { seen, no } = asked
   return (
-    <TeamStep team={team} tabs={tabs} name="Recurring issues" width={820}>
+    <TeamStep name="Recurring issues" width={820}>
       {repeats.length === 0 ? (
         <Empty title="No recurring issues yet" icon="undo" actions={<WhileHere><Button off={off} onPress={() => { begin(null) }}>Add recurring issue</Button></WhileHere>}>
           Schedule tasks that are easy to forget, like testing a backup every month.
@@ -111,7 +111,7 @@ function One({ one, crew, today, onTurn, onMakeNow, onTrash, onChange, off }: Om
   return (
     <>
       <div className="repeat-words">
-        <h3><Words>{name}</Words></h3>
+        <h2><Words>{name}</Words></h2>
         <p>{repeatWords(one.repeat)}</p>
         {isGone ? (
           <p className="repeat-why"><Icon name="trash" size={15} /><span>The template is in Trash. Restore it or choose another.</span></p>

@@ -63,7 +63,7 @@ export function Crew({ around, members, saidOf, projects, useAllDrafts, write }:
   return (
     <Place name="Crew" tab="crew" around={around}>
       {groups.length === 0 && (
-        <div className="nothing-waits"><Empty icon="crew" title="No agents in Crew yet">Add agents on your Mac under Crew and accounts.</Empty></div>
+        <div className="nothing-waits"><Empty icon="crew" title="No agents in Crew yet">Add agents on your Mac under Crew.</Empty></div>
       )}
       {groups.length > 0 && (
         <Groups

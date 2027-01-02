@@ -5,6 +5,11 @@
     font-weight: 600;
   }
 
+  /* Only where there is room for a name beside it. */
+  .long-name {
+    display: none;
+  }
+
   .fill-details {
     display: grid;
     gap: 6px;
@@ -16,7 +21,7 @@
     margin-block: 12px;
     font-size: 13px;
 
-    h3 {
+    :is(h2, h3) {
       margin: 0 0 10px;
       font-size: 14px;
     }
@@ -92,34 +97,58 @@
     }
   }
 
-  .prefs .long-chat {
-    margin: 0;
+  :is(.prefs, .team-page) .long-chat {
+    margin-block: 0;
 
-    h3 {
-      font-size: 17px;
-      margin-bottom: 14px;
+    :is(h2, h3) {
+      font-size: 16px;
+      line-height: 22px;
+      margin-bottom: 11px;
     }
 
     .long-options {
-      padding: 12px 14px;
+      padding: 10px 16px;
       border: 1px solid var(--line);
       border-radius: 10px;
+      background: var(--card);
+      --ko: var(--card);
     }
 
     .long-stays { color: var(--ink); }
 
-    .long-options > .long-at, .long-when, .more-options, .more-options-inside {
-      border-top: 1px solid var(--line);
-      margin-inline: -14px;
-      padding: 10px 14px 0;
+    /* As every row of Settings: the name at the left, what it is set to at the right. */
+    .long-name {
+      display: block;
+    }
+    .long-choice,
+    .long-options > .long-at {
+      font-size: 14px;
+
+      > strong {
+        flex: 1;
+        font-weight: 600;
+      }
     }
 
-    .long-options > .long-at { margin-top: 12px; }
+    .long-options > .long-at, .long-when, .more-options, .more-options-inside {
+      border-top: 1px solid var(--line);
+      margin-inline: -16px;
+      padding: 10px 16px 0;
+    }
+
+    .long-options > .long-at { margin-top: 10px; }
     .more-options-inside { margin-top: 8px; }
   }
 
   .long-choice .segments {
     max-width: 100%;
     flex-wrap: wrap;
+  }
+  /* "Default" says what it would do and where that comes from. In a narrow window it goes on in a second line. */
+  .long-choice .picker-button {
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+    text-align: left;
   }
 }

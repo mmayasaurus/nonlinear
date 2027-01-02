@@ -7,8 +7,8 @@
     border-right: 1px solid var(--line);
   }
 
-  /* The pages of the crew fill what is around them, as in the window. */
-  .one-screen > main:has(> .crew-screen) {
+  /* The pages of the crew and of Settings fill what is around them, as in the window. */
+  .one-screen > main:has(> .crew-screen, > .prefs) {
     display: flex;
     overflow: hidden;
   }

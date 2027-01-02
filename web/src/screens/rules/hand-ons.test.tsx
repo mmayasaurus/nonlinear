@@ -91,7 +91,6 @@ test('throwing away a refused hand-on draft uses the shared undoable disposal an
       known,
       types: ['docs'],
       areas: [],
-      tabs: [],
       rules: [],
       timesHref: ({ id }) => `#rule-${String(id)}`,
       onSave: () => Promise.resolve(1),

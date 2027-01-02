@@ -15,7 +15,7 @@ export function AgentLines({ name, href, room, give, onContext, rulesHref, onCha
     <MenuItem icon="write" off={offToWrite(off)} onAction={onChange}>
       {isWriting ? 'Resume draft' : 'Edit'}
     </MenuItem>
-    {onContext && <MenuItem icon="brain" off={off} onAction={onContext}>Memory and rules…</MenuItem>}
+    {onContext && <MenuItem icon="brain" off={off} onAction={onContext}>Memory and rule files…</MenuItem>}
     <MenuItem icon="send" onAction={onShowSignOn}>
       Sign-on instructions
     </MenuItem>

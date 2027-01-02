@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
 import type { Op } from '../../wire/Op.ts'
-import { asOneLine, askingOnItsWay, folderOnItsWay, lastOf, NO, partsOf, savedFolders, sayElsewhere, sayFolders, sayTurnedElsewhere, seenNext, WAYS, YES } from './folders.ts'
+import { asOneLine, askingOnItsWay, folderOnItsWay, lastOf, NO, partsOf, savedFolders, sayElsewhere, sayTurnedElsewhere, seenNext, WAYS, YES } from './folders.ts'
 
 const unsaved = (...ops: Op[]) => ops.map((op) => ({ op, needsYou: false }))
 const refused = (...ops: Op[]) => ops.map((op) => ({ op, needsYou: true }))
@@ -61,13 +61,6 @@ test('the switch is on its way too, and all of it together is saved, or isn’t'
   expect(savedFolders(unsaved(answer(40, YES), 'whoami'))).toBe('saved')
   expect(savedFolders(unsaved(turned(true)))).toBe('saving')
   expect(savedFolders([...unsaved(turned(true)), ...refused(inTheList(3, true))])).toBe('failed')
-})
-
-test('the card says how many there are, and how many wait', () => {
-  expect(sayFolders({ ask: true, folders: 5, waiting: 1 })).toBe('Ask once per new folder · 5 folders, 1 waits for you')
-  expect(sayFolders({ ask: true, folders: 1, waiting: 0 })).toBe('Ask once per new folder · 1 folder')
-  expect(sayFolders({ ask: true, folders: 1_200, waiting: 50 })).toBe('Ask once per new folder · 1,200 folders, 50 wait for you')
-  expect(sayFolders({ ask: false, folders: 0, waiting: 0 })).toBe('Don’t ask about new folders · No folders yet')
 })
 
 type Said = boolean | null | 'open'

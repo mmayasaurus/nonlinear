@@ -528,8 +528,8 @@ pub fn the_rest_is_edited(b: &Bench, crew: i64, says: Says) {
         &[(
             "owner",
             "owner.chat_context",
-            "Memory · Work in a project · All agents · As in its own app",
-            "Memory · Work in a project · All agents · Off",
+            "Memory · Project chats · All agents · Use the AI program’s settings",
+            "Memory · Project chats · All agents · Off",
         )],
     );
     let sidebar = SetFavorites {

@@ -78,7 +78,6 @@ beforeEach(() => {
   switches.clear()
 })
 
-const tabs = [{ id: 'general', name: 'General', href: '#general' }]
 
 test('Repeats tracks Put it in the trash per line, and keeps refusals, switches and Make one now as not removing it', async () => {
   let settleTrash!: { yes: () => void; no: (why: unknown) => void }
@@ -93,7 +92,6 @@ test('Repeats tracks Put it in the trash per line, and keeps refusals, switches 
   const view = () => (
     <Repeats
       team={{ name: 'Test' }}
-      tabs={tabs}
       repeats={repeats}
       templates={templates}
       crew={crew}

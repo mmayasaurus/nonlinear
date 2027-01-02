@@ -1,3 +1,4 @@
+import { SETTINGS } from '../settings/table.ts'
 import { Notifications } from '../yours/bell.tsx'
 import { useState, type ReactNode } from 'react'
 import type { ReturnTo } from '../../parts/hanging.ts'
@@ -33,7 +34,7 @@ export function useProjectLinks(project: ProjectView) {
     planHref, off,
     onNew: isBuilt('/new') ? onNew : undefined,
     settingsHref: isBuilt('/project/:project/settings') ? addressOf('/project/:project/settings', { project: project.id }) : undefined,
-    rulesHref: isBuilt('/crew/:page?', 'rules') ? rulesPageOf('for', `project-${String(project.id)}`) : undefined,
+    rulesHref: isBuilt(SETTINGS, 'rules') ? rulesPageOf('for', `project-${String(project.id)}`) : undefined,
     onCopy: () => { copyLater('the project link', Promise.resolve(planHref)) },
   }
 }

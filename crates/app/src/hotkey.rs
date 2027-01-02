@@ -1,5 +1,5 @@
 //! Only the everyday app asks for a shortcut. Keep the previous one until a second press
-//! arrives from the Mac and the same Preferences window asks how it went.
+//! arrives from the Mac and the same Settings window asks how it went.
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -36,8 +36,8 @@ thread_local! {
 }
 
 const FAILED: &str =
-    "Your Mac couldn’t set the Quick Add shortcut. Choose another in Preferences → General.";
-const TAKEN: &str = "The Quick Add shortcut is in use. Choose another in Preferences → General.";
+    "Your Mac couldn’t set the Quick Add shortcut. Choose another in Settings > General.";
+const TAKEN: &str = "The Quick Add shortcut is in use. Choose another in Settings > General.";
 
 pub fn start(open: impl Fn() + 'static) -> Result<(), String> {
     if !mac::listen_for_shortcuts() {

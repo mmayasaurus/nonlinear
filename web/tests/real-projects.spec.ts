@@ -42,7 +42,7 @@ test('the Projects heading leaves the fold alone and Back restores the filtered 
   await expect(heading(page, 'Work 19')).toBeVisible()
   await expect(page.locator('.project-faces a')).toHaveAttribute('href', /^\/crew\?agent=\d+$/)
   await heading(page, 'Work 19').getByRole('button').click()
-  await expect(page.getByRole('menuitem', { name: 'Rules' })).toHaveAttribute('href', `/crew/rules?for=project-${String(last)}`)
+  await expect(page.getByRole('menuitem', { name: 'Rules' })).toHaveAttribute('href', `/settings/rules?for=project-${String(last)}`)
   await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.keyboard.press('Meta+[')

@@ -1,7 +1,7 @@
 ---
 title: Chats
 chapter: Working with agents
-screens: [/chats, /chat/:chat, /crew/models, /crew/conversations, /preferences/chats]
+screens: [/chats, /chat/:chat, /settings/models, /settings/chats]
 does: [work-in-a-project, chat-memory, save-chat]
 related: [chat-messages, chat-suggestions, ai-accounts]
 words: [context used, handoff, reminder, conversation, models, bring in, keep conversations, llama.cpp, Ollama, LM Studio, prompt, streaming, side by side, tabs, sidebar, quote, code]
@@ -18,11 +18,11 @@ Open `screen:/chats` from the sidebar, `key:chats` or `key:command`. Choose a mo
 - Nonlinear asks programs to answer without tools. In the trial app, choose **Work in a project** for folder access.
 - Between replies, click the model name, then click it again at the top. Check the folder and [Permissions](guide:permissions). **Go ahead** stays on within the same AI and account. Your Mac normally asks before you switch either. If a model can’t work there, choose `button:Project access…`, then `button:Just talk`.
 - A message marks the switch. The new model receives the conversation. In long chats, it writes a handoff.
-- Nonlinear reminds you when context is 80% full. In `screen:/preferences/chats`, choose **Remind me**, **Do nothing** or **Refresh context automatically**.
+- Nonlinear reminds you when context is 80% full. In `screen:/settings/chats`, choose **Remind me**, **Do nothing** or **Refresh context automatically**.
+- Under **Chat history** there, set a time limit. Preview what moves to [Trash](guide:trash), optionally including chats begun here.
 - To refresh, click the percentage or token count, then **Refresh context…**. The agent writes a handoff without tools. Review or correct it. Choose **Refresh context now**. Permissions stay the same. Refreshing never extends **Go ahead**.
-- In `screen:/crew/models`, choose `button:Add a model` for Splash, llama.cpp or a running program like Ollama or LM Studio. Local models have no memory of their own.
+- In `screen:/settings/models`, choose `button:Add a model` for Splash, llama.cpp, Ollama or LM Studio. Local models have no memory of their own.
 - `button:Bring in conversations…` copies files or pasted text without changing originals. Choose `button:Go on from here…` to start a draft.
-- Set a time limit in `screen:/crew/conversations`. Preview what moves to [Trash](guide:trash), optionally including chats begun here.
 - Choose `button:New chat` or `button:Every model…`. Check prices and spending limits before choosing **Connect with an API key**.
 - Click the model name for effort and instructions. After a failed reply, try `button:Go on with another model…`.
 - Unsent messages, quotes and files stay in [Drafts](guide:drafts). Choose `button:Stop` to keep the reply so far, then `button:Continue` or `button:Ask again`.

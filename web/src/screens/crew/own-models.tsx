@@ -1,3 +1,4 @@
+import { settingsHref } from '../settings/table.ts'
 import { useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Dialog } from '../../parts/dialog.tsx'
@@ -50,11 +51,11 @@ export function OwnModels() {
   const trigger = useRef<HTMLButtonElement>(null)
   const loading = (!list.answer && !list.problem) || (!rows.answer && !rows.problem)
   return <CrewScreen page="models" isLoading={loading} action={<Button compactIcon="plus" data-setting="add-model" ref={trigger} off={list.answer ? off : list.problem ?? 'Checking the programs…'} onPress={() => { setAdding(true) }}>Add a model</Button>}>
-    <Settings label="On this Mac" place="models" intro="On this Mac, you choose what runs each model. Nonlinear downloads nothing." foot={<>
+    <Settings label="On this Mac" place="models" intro="Run AI models on your own computers without an account." foot={<>
       <Refused what="Couldn’t show the models.">{list.problem ?? rows.problem ?? problem}</Refused>
       <Button onPress={() => {
         store.call({ window: { chats: 'mac_refresh' } }).then(refresh, () => { setProblem('Couldn’t check the models. Try again.') })
-      }}>Look again</Button>
+      }}>Refresh</Button>
       <ModelLimit />
     </>}>
       {ordered.length > 0 && <li>
@@ -70,19 +71,15 @@ export function OwnModels() {
 
 function ModelLimit() {
   const [limit, setLimit] = usePref<number>('own.models_at_once', 1)
-  const [open, show] = useState(false)
   const [text, edit] = useState<string>()
   const off = useNotNow()
   const field = useRef<HTMLDivElement>(null)
   const count = Number(text ?? limit)
   const valid = Number.isSafeInteger(count) && count > 0
   return <>
-    <Button look="text" aria-expanded={open} onPress={() => { show(!open) }}>More options</Button>
-    {open && <>
-      <div ref={field}><Field label="Models at once" hint="When a new model needs room, Nonlinear stops the first one it started."
+      <div ref={field} data-setting="models-at-once"><Field label="Maximum models running at once" hint="When a new model needs room, Nonlinear stops the first one it started."
         value={text ?? String(limit)} onChange={edit} off={off} error={valid ? undefined : 'Enter a whole number of at least one.'} /></div>
       {valid && count !== limit && <Goes returnTo={() => field.current?.querySelector("input") ?? null}><Button off={off} onPress={() => { setLimit(count); edit(undefined) }}>Save</Button></Goes>}
-    </>}
   </>
 }
 
@@ -104,12 +101,12 @@ function AddModel({ list, close, refresh, returnTo }: { returnTo: () => HTMLButt
     else if (kind === 'llama_cpp') register.send({ window: { chats: 'mac_llama' } }, (id) => { if (id !== undefined) ask(id) })
   }
   if (running) return <AlreadyRunning returnTo={returnTo} kind={running} back={() => { setRunning(undefined) }} close={close} refresh={refresh} />
-  return <Dialog returnTo={returnTo} title="What shall run it?" sub="Choose a program on this Mac. Nonlinear downloads nothing." isOpen onClose={close} close="Cancel" width={640}>
+  return <Dialog returnTo={returnTo} title="Which program should run this model?" sub="Nonlinear doesn’t download models." isOpen onClose={close} close="Cancel" width={640}>
     <ul className="settings-list">
       {(['splash', 'llama_cpp'] as const).map((kind) => {
         const row = list.find((one) => one.kind === kind)
         const llama = kind === 'llama_cpp'
-        return <SettingsLine key={kind} name={llama ? 'llama.cpp' : 'Splash'} state={llama ? 'Choose a GGUF file for llama-server.' : 'Choose a model folder for Splash.'} action={
+        return <SettingsLine key={kind} name={llama ? 'llama.cpp' : 'Splash'} state={llama ? 'Choose a downloaded model file (.gguf) for llama.cpp.' : 'Choose a model folder for Splash.'} action={
           <Button off={off} isPending={busy} onPress={() => { choose(kind, llama ? 'file' : 'folder') }}>{llama ? 'Choose model file…' : 'Choose folder…'}</Button>
         }>
           {!row?.is_there && <Button off={off} look="quiet" isPending={busy} onPress={() => { choose(kind, 'engine') }}>{llama ? 'Locate llama-server…' : 'Locate Splash…'}</Button>}
@@ -178,13 +175,13 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
   const running = typeof state === 'object' && ('running' in state || 'starting' in state)
   const canUnload = row.runs === 'this_mac' && row.loaded && (engine?.kind === 'ollama' || engine?.kind === 'lm_studio')
   const other = row.loaded === undefined ? 'Check the program and model' : row.loaded ? 'Loaded' : 'Not known to be loaded'
-  const summary = row.is_away ? 'Put away' : !engine ? 'Program status unknown' : !engine.is_ours ? other : state === 'not_running' ? 'Not running' : 'failed' in state ? state.failed.says : 'starting' in state ? 'Starting…' : 'Running'
+  const summary = row.is_away ? 'Hidden' : !engine ? 'Program status unknown' : !engine.is_ours ? other : state === 'not_running' ? 'Not running' : 'failed' in state ? state.failed.says : 'starting' in state ? 'Starting…' : 'Running'
   const away = () => {
     active()
     change.send({ window: { chats: { mac_change: { model: row.id, change: { away: !row.is_away } } } } }, refresh)
   }
   return <SettingsLine id={String(row.id)} name={row.name} beside={engine?.name} state={summary} action={
-    row.is_away ? <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} onPress={away}>Bring back</Button></Goes> : canUnload ? <Goes returnTo={() => toggle.current}><Button off={off} isPending={change.isSaving} onPress={() => {
+    row.is_away ? <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} onPress={away}>Show model</Button></Goes> : canUnload ? <Goes returnTo={() => toggle.current}><Button off={off} isPending={change.isSaving} onPress={() => {
       active()
       change.send({ window: { chats: { mac_unload: { model: row.id } } } }, refresh)
     }}>Unload</Button></Goes> : engine?.is_ours && <Button off={off} isPending={change.isSaving} onPress={() => {
@@ -199,14 +196,14 @@ function ModelLine({ row, engine, refresh, active }: { active: () => void; row: 
     {engine?.is_ours === false && !row.is_away && row.loaded === undefined && <p>Open the program and check its port. If it restarted, choose Add a model and reconnect it.</p>}
     {row.size === null ? <p>Its size isn’t known.</p> : <p>Files on disk take {sizeInWords(row.size)}. Memory use may differ.</p>}
     {!row.is_away && <>
-      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Continue editing' : 'More options'}</Button>}
-      <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} look="quiet" onPress={away}>Put away</Button></Goes>
+      {row.can_start.length > 0 && <Button off={off} look="quiet" onPress={open}>{draft ? 'Resume draft' : 'Model settings…'}</Button>}
+      <Goes returnTo={() => toggle.current}><Button ref={toggle} off={off} look="quiet" onPress={away}>Hide model</Button></Goes>
     </>}
     <Refused what="Couldn’t change this model.">{change.refused}</Refused>
     {start && <StartModel model={row.id} onClose={() => { setStart(false) }} onStarted={refresh} />}
     {tuning && <Dialog label="Model settings" width={860} isOpen close="Close" stays={Object.keys(tuning).length > 0} onClose={close}>
       <MacModel numbersOnly={engine?.kind === 'llama_cpp'} model={{ name: row.name, runningFor: running ? row.chats.length : null, groups: [{ title: 'At startup', settings: row.can_start }], values: row.start, wouldWait: [] }}
-        changed={tuning} onChanged={edit} saving={settings} off={off} back="/crew/models"
+        changed={tuning} onChanged={edit} saving={settings} off={off} back={settingsHref('models')}
         onBack={close}
         onReset={(usual) => {
           // Only what the saved settings have otherwise still waits to be saved.
@@ -241,14 +238,14 @@ function ExtraFile({ row, refresh, picture = false }: { row: MacModelView; refre
   }
   return <section>
     <h2>{picture ? 'Pictures' : 'Helper model'}</h2>
-    <p>{picture ? 'Choose the matching GGUF projector so this model can read pictures.' : 'A smaller model can guess ahead so answers come faster.'} Your choice applies at the next start.</p>
+    <p>{picture ? 'Choose the matching vision file (.gguf) so this model can read pictures.' : 'A smaller model can predict the next words to speed up replies.'} Changes take effect the next time the model starts.</p>
     {file && <p><Words>{file}</Words></p>}
     <Button ref={chooseButton} off={off} isPending={pick.isSaving || change.isSaving} onPress={() => {
       pick.send({ window: { chats: { mac_pick: { engine: row.engine, what: 'file' } } } }, (picked) => {
         if (picked) choose(picked.picked)
       })
-    }}>{picture ? 'Choose projector file…' : 'Choose helper file…'}</Button>
-    {file && <Goes returnTo={() => chooseButton.current}><Button off={off} onPress={() => { choose(null) }}>{picture ? 'Stop using this projector' : 'Stop using this helper'}</Button></Goes>}
+    }}>{picture ? 'Choose vision file…' : 'Choose helper file…'}</Button>
+    {file && <Goes returnTo={() => chooseButton.current}><Button off={off} onPress={() => { choose(null) }}>{picture ? 'Stop using this vision file' : 'Stop using this helper'}</Button></Goes>}
     <Refused what="Couldn’t change the file.">{pick.refused ?? change.refused}</Refused>
   </section>
 }
@@ -317,7 +314,7 @@ function AlreadyRunning({ kind, back, close, refresh, returnTo }: { returnTo: ()
     <Refused what="Couldn’t list the models.">{scan.refused}</Refused>
     {catalog && <>
       {catalog.exposed && <p>Other computers may be able to reach this program. Check its network settings.</p>}
-      {catalog.web_access && <p>This program allows requests from unknown web pages. Check its CORS settings.</p>}
+      {catalog.web_access && <p>Unknown websites can send requests to this program. Check which websites it allows in its CORS settings.</p>}
       {catalog.hidden > 0 && <p>Models in Ollama’s cloud aren’t shown ({catalog.hidden}).</p>}
       {total > 12 && <Field label="Find a model" value={search} onChange={setSearch} />}
       <Refused what="Couldn’t finish the list. Choose Look at models again.">{pageError}</Refused>

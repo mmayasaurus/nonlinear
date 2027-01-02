@@ -62,7 +62,7 @@ function Ask({ about, issue, close }: { about: About; issue?: IssueView; close: 
   const [chosen, setChosen] = useState('idea' in about ? about.project ?? (projects.length === 1 ? projects[0]?.id : undefined) : issue?.project)
   const project = projects.find((one) => one.id === chosen)
   const triage = !issue && project && !teams.find((team) => team.prefix === project.team)?.statuses.some((one) => one.kind === 'triage' && !one.hidden)
-    ? 'Go to Team settings > Statuses and show Triage.' : undefined
+    ? 'Turn on Use Triage in Team settings > Planning.' : undefined
   const agents = votersOf(crew, issue?.team ?? project?.team)
   const first = suggested(agents)
   const [selected, setSelected] = useState(again?.asked.map((one) => one.crew))

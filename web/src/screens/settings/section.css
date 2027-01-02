@@ -1,0 +1,163 @@
+/* The sections, rows and folds of Settings, and of a team's settings. */
+@layer screens {
+  .set-section {
+    outline: none;
+
+    & + & {
+      margin-top: 26px;
+    }
+
+    @media (max-height: 700px) {
+      & + & {
+        margin-top: 16px;
+      }
+    }
+  }
+  .set-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-height: 28px;
+    margin-bottom: 8px;
+
+    h2 {
+      font-size: 16px;
+      line-height: 22px;
+    }
+  }
+  .set-heading-end {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    color: var(--mut);
+    font-size: 13px;
+  }
+  .set-note {
+    margin: -3px 0 10px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.42;
+    text-wrap: pretty;
+  }
+
+  .set-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    --ko: var(--card);
+  }
+
+  .set-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 20px;
+    min-height: 52px;
+    padding: 8px 16px;
+
+    .set-card > * + &,
+    .set-card > * > * + &,
+    .set-card > * + .team-while-on > &,
+    .set-more > &,
+    [data-key] + [data-key] > & {
+      border-top: 1px solid var(--line);
+    }
+    &[data-wide] {
+      display: block;
+      padding-block: 12px;
+
+      .set-value {
+        display: block;
+        margin-top: 8px;
+      }
+    }
+
+    @media (max-height: 700px) {
+      min-height: 44px;
+      padding-block: 6px;
+    }
+  }
+  .set-group {
+    padding: 12px 16px 4px;
+    border-top: 1px solid var(--line);
+    color: var(--mut);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .set-words {
+    flex: 1 1 200px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    h3 {
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.4;
+    }
+  }
+  .set-hint {
+    margin-top: 2px;
+    color: var(--mut);
+    font-size: 13px;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  .set-value {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px 10px;
+    min-width: 0;
+    max-width: 100%;
+
+    /* Its name stands at the left, so it ends where everything else at the right does. */
+    .switch {
+      gap: 0;
+      padding: 0;
+    }
+  }
+
+  .set-card > * + .set-more {
+    border-top: 1px solid var(--line);
+  }
+  .set-more-button {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 11px 16px;
+    border-radius: 9px;
+    text-align: left;
+
+    strong {
+      font-weight: 600;
+    }
+    > span {
+      color: var(--mut);
+    }
+    &[data-hovered] strong {
+      color: var(--acc);
+    }
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: -2px;
+    }
+  }
+  .set-more-caret {
+    display: flex;
+    align-self: center;
+
+    [aria-expanded='true'] > & {
+      rotate: 90deg;
+    }
+  }
+}

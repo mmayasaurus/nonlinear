@@ -162,7 +162,7 @@ test('an undo that brings somebody back without an AI account says so', () => {
     return null
   }
   renderToStaticMarkup(<Screen />)
-  expect(said.map(({ note }) => note)).toEqual(['agent-b has no AI account. Choose one under Crew and accounts.', undefined])
+  expect(said.map(({ note }) => note)).toEqual(['agent-b has no AI account. Choose one in Crew.', undefined])
 })
 
 test('whoever is retired has their face in the question too', () => {

@@ -2,33 +2,30 @@ import { activeScreen } from '../../parts/panes/active.ts'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../parts/button.tsx'
 import { Ask } from '../../parts/popup.tsx'
-import { Scroller } from '../../parts/scroller.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useAnswer, useNotNow, useSend, useStanding, useStore } from '../../store/hooks.tsx'
 import { useChosenLook } from '../../theme/chosen-look.ts'
 import { useOwnFonts } from '../../theme/own-fonts.ts'
 import type { OwnFont } from '../../wire/OwnFont.ts'
 import type { TrashId } from '../../wire/TrashId.ts'
-import { PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
+import { PreferencesColumn, PreferencesHead, type Saving, type Written } from '../preferences/head.tsx'
 import { useChoice } from '../shell/router.tsx'
 import { useUndoing } from '../shell/undoing.tsx'
 import type { SavedLook, WholeLook } from '../yours/made-of.ts'
-import { Appearance, type AppearancePart } from './appearance.tsx'
+import { Appearance } from './appearance.tsx'
 import { useTryOn } from './chosen.tsx'
 import type { BadFont } from './fonts.tsx'
 import { asKept, asLook, sameAs, themeAlone, usualWhole, withBothSides } from './wear.ts'
 
-const parts: readonly AppearancePart[] = ['colors', 'fonts', 'icons']
 /** Above this many bytes a font makes the start of every window slower. */
 const BIG = 20 * 1024 * 1024
 const none: readonly OwnFont[] = []
 
-/** Preferences, Appearance, with what the store has. */
+/** Settings, Appearance, with what the store has. */
 export function LiveAppearance({ saving, written }: { saving: Saving | undefined; written: Written | undefined }) {
   const store = useStore()
   const undoing = useUndoing()
   const off = useNotNow()
-  const [part, setPart] = useChoice<AppearancePart>('part', 'colors', parts)
   const { look, on } = useChosenLook()
   const tryOn = useTryOn()
   const { answer: looks, problem } = useAnswer({ window: 'looks' }, { parts: ['looks'] })
@@ -75,8 +72,8 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
   if (!looks) {
     return (
       <div className="prefs" aria-busy={problem === undefined || undefined}>
-        <PreferencesHead on="look" saving={saving} written={written} />
-        <Scroller label="Preferences, Appearance" className="prefs-scroll">{problem !== undefined && <p role="alert">{problem}</p>}</Scroller>
+        <PreferencesHead on="appearance" saving={saving} written={written} />
+        <PreferencesColumn label="Settings, Appearance" place="preferences-look">{problem !== undefined && <p role="alert">{problem}</p>}</PreferencesColumn>
       </div>
     )
   }
@@ -85,8 +82,6 @@ export function LiveAppearance({ saving, written }: { saving: Saving | undefined
       <Appearance
         saving={saving}
         written={written}
-        part={part}
-        onPart={setPart}
         look={look}
         isSetAnew={isWished}
         on={on}

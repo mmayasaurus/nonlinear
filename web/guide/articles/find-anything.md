@@ -22,4 +22,4 @@ Use `screen:/search` to look across teams, or search inside an issue view withou
 
 - On a board or list, `button:Search in this view` tells you below the bar if matches sit inside folded columns (pressing Enter opens the first one), and offers `button:Search everything` to continue in `screen:/search`.
 - The [command menu](guide:command-menu) also shows search results. Press `key:command` and type your question.
-- If you remember the idea but can’t recall the exact words, you can turn on search by meaning in `screen:/preferences/finding`.
+- If you remember the idea but can’t recall the exact words, you can turn on search by meaning in `screen:/settings/search`.

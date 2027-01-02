@@ -7,18 +7,18 @@ gallery: [CrewFolders, CrewFoldersOff]
 checked: 2026-12-30 2bca44ef07
 tried: not yet
 ---
-When an agent starts in a folder whose `.fleet-agent` file names one of your agents, Nonlinear asks you once before letting that name take issues or make changes. You can change any folder’s answer or turn off the prompt on `screen:/crew/folders`.
+When an agent starts in a folder whose `.fleet-agent` file names one of your agents, Nonlinear asks you once before the agent can claim issues or make changes under that name. You can change any folder’s answer or turn off the question in `screen:/settings/permissions`.
 
 ## Steps
 
-1. Open `screen:/crew/folders` by pressing `button:Manage folders…` at the bottom of `screen:/crew/crew` (or search for **folders** in **Find a setting** in the settings list on the left).
+1. Open `screen:/settings/permissions` and go to **Folders that name an agent** at the bottom.
 2. Find the folder under **Folders**. Each row shows the agent name written in its file, the full folder path, and when you answered (or a **Waiting on you** link if the question is still open).
 3. Press `button:Yes` on the right to allow that agent name in that folder, or `button:No` to block it there.
-4. To stop Nonlinear from asking before trusting newly seen folders, turn off **Ask once per new folder** at the top.
+4. To trust agent names in new folders automatically, turn off **Ask before trusting an agent name in a new folder** at the top of this section.
 
 ## Good to know
 
 - Saying `button:Yes` lets the agent work under that name in that folder, its git worktrees (extra working folders linked to the same git `word:repository`), and subfolders without a `.fleet-agent` file of their own.
 - Saying `button:No` keeps anyone from working under that name in that folder; the agent can still read Nonlinear.
-- Turning off **Ask once per new folder** closes any open folder questions and lets both unanswered and new folders count right away. Every folder you already set to `button:No` stays **No**.
+- Turning off **Ask before trusting an agent name in a new folder** closes all open folder questions. Nonlinear immediately trusts names in new folders and folders you haven’t answered about. Previous `button:No` answers still apply.
 - Folder answers and the toggle are changed back right here rather than with `key:undo`.

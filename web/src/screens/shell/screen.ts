@@ -46,7 +46,7 @@ export interface ScreenProps extends At {
 
 export interface Screen {
   /** Where it is, beginning with a slash: `/waiting`, `/issue/:issue`, `/team/:team/issues`,
-      `/preferences/:page?`. A part with a colon stands for something: `:team` for a team's
+      `/settings/:page?`. A part with a colon stands for something: `:team` for a team's
       prefix, `:project` for a project's number, `:issue` for an issue's ID, `:page` for one of
       `pages`, and anything else for a plain word. Only letters, digits, `-` and `_`: the server
       takes nothing else for the address of a screen. */
@@ -219,13 +219,14 @@ export interface Known {
 
 /** What an address leads to.
     - `screen`: this one, with what it is given.
-    - `elsewhere`: the same thing has another address, and that one is the right one.
+    - `elsewhere`: the same thing has another address, and that one is the right one. `whole`: it
+      has its choices with it already.
     - `nowhere`: nothing is there. `why` says what is missing, and `named` what the address
       called it. `nothing`: the window has no screen at all. `no team`: every screen there is needs
       a team, and there is none. `screen` is the one that makes a team, if it is there. */
 export type Leads =
   | { to: 'screen'; screen: Built; at: At; parts: Readonly<Record<string, string>> }
-  | { to: 'elsewhere'; address: string }
+  | { to: 'elsewhere'; address: string; whole?: true }
   | { to: 'nowhere'; why: 'address' | 'team' | 'project' | 'issue' | 'page' | 'nothing' | 'no team'; named?: string; screen?: Built }
 
 /** The address of a screen: `addressOf('/issue/:issue', { issue: 'TST-14' })`. A part that can
@@ -248,7 +249,7 @@ export function addressOf(address: string, parts: Readonly<Record<string, string
   return `/${made.join('/')}`
 }
 
-export function agentPage(id: number, crew = addressOf('/crew/:page?')) {
+export function agentPage(id: number, crew = '/crew') {
   return `${crew}${crew.includes('?') ? '&' : '?'}agent=${String(id)}`
 }
 
@@ -325,9 +326,10 @@ const sampleParts: Readonly<Record<string, readonly [string, string]>> = {
 
 /** Addresses that the lines of a list can make, of every form that each has. The server has
     to take every one of them for the address of a screen, also of a line that isn't built yet.
-    They are written into ../addresses.txt, where a test of the server reads them. */
-export function samples(lines: readonly Line[]): string[] {
-  const made = new Set<string>()
+    They are written into ../addresses.txt, where a test of the server reads them. `old`: those from
+    before, which still lead somewhere. */
+export function samples(lines: readonly Line[], old: readonly string[] = []): string[] {
+  const made = new Set<string>(old)
   for (const line of lines) {
     if (isAlways(line)) continue
     const names = line.address.split('/').flatMap((part) => (part.startsWith(':') ? [part.replace(/^:|\?$/g, '')] : []))

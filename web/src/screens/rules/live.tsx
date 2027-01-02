@@ -37,7 +37,7 @@ import { addressOf } from '../shell/screen.ts'
 import { changedSince, useUndoing } from '../shell/undoing.tsx'
 import { TeamStep } from '../team/step.tsx'
 import { defaults, type Effect, type RuleDraft, type RuleView } from './made-of.ts'
-import { Rules, sameAutomation, type RulesProps } from './rules.tsx'
+import { Rules, sameAutomation } from './rules.tsx'
 import { Sentence, triggers, triggerOf, type Trigger } from './kinds.tsx'
 
 const skipped = () => { toast({ text: 'Skipped the next scheduled issue.' }) }
@@ -83,7 +83,7 @@ function saved(team: TeamView, known: Known, id: number, draft: RuleDraft, origi
   }
 }
 
-export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesProps['tabs'] }) {
+export function LiveAutomations({ team }: { team: TeamView }) {
   const store = useStore()
   const { fields, problem: fieldProblem, loading } = useFields(team.prefix)
   const known = { ...useBasics(), fields }
@@ -135,7 +135,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   }))
   const rule = rules.find((one) => one.id === selected)
   if (all && selected !== undefined && !rule) select(undefined)
-  const step = { team, tabs, page: 'automations', name: 'Automations', width: 860 }
+  const step = { name: 'Automations', width: 860 }
   useEffect(() => {
     if (resume && all && !loading) setResume('')
   }, [resume, all, loading, setResume])
@@ -304,7 +304,7 @@ export function LiveAutomations({ team, tabs }: { team: TeamView; tabs: RulesPro
   </>
   const scheduleButton = <Button icon={triggers.clock.icon} off={off ?? templates.problem ?? (forms.length || schedules.drafts.new ? undefined : 'Add an issue template first.')}
     onPress={() => { edit(undefined); remember(0); schedule(null) }}>{schedules.drafts.new ? 'Resume editing schedule' : triggers.clock.name}</Button>
-  return <Rules {...{ team, tabs, known, rows, types, areas, off, rules, useDrafts }} write={store.write}
+  return <Rules {...{ team, known, rows, types, areas, off, rules, useDrafts }} write={store.write}
     live={{ runs, historyState, kind, filter, schedule: scheduleButton, onTrash, editFirst: editFirst ?? rules.find(({ id }) => String(id) === resume), resumeNew: resume === 'new', returnFrom: editFirst ? undefined : returnFrom, endTrial: () => { setDraft(undefined) },
       scheduleDrafts: schedules.drafts,
       onRuns: (id) => { edit(undefined); remember(id); select(id) }, extra, onSchedule: (id) => { edit(undefined); remember(id); schedule(all.find((one) => one.id === id)) },

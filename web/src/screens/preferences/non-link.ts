@@ -6,7 +6,7 @@ import { failed } from './mac-notices.tsx'
 
 const CHECKING = 'Checking the link…'
 
-/** Preferences shows trouble in the row. Welcome has already moved on when the Mac answers. */
+/** Settings shows trouble in the row. Welcome has already moved on when the Mac answers. */
 export function useNonLink(headline?: string) {
   const store = useStore()
   const everyday = useBasics().copy === 'everyday'

@@ -12,7 +12,7 @@ If an account is close to its limit, you can leave an issue with the agent or ha
 
 ## Steps
 
-1. Open `screen:/crew/crew`. Look under **On shift**, **Resting** and **Out of plan**. Check the account beside the agent and when the agent can come back, if the provider gave a time.
+1. Open `screen:/crew`. Look under **On shift**, **Resting** and **Out of plan**. Check the account beside the agent and when the agent can come back, if the provider gave a time.
 2. If you see a warning about an issue, compare the amount used with the time left until the plan fills up again. If you leave the issue with the agent and the plan runs out, the issue waits.
 3. To hand it over, check any suggested replacement or choose `button:Choose another agent…`. If the agent is already resting, look for `button:Give it to…` beside the issue. Check the [claim](guide:give-or-end-claim) before you confirm.
 
@@ -22,4 +22,4 @@ Messages between agents use their plans too. In Crew, find **Talk between agents
 
 Choose **A little** or **More** to limit how often agents hear from each other. **As much as they like** can use up a plan. With **Off**, your messages still get through. Messages from other agents wait until the recipient looks.
 
-Under `button:More options`, you can set each limit separately. Check **Agents may write to everybody at once** too. A message to everybody uses every active agent’s plan.
+Under `button:More options`, you can set each limit separately. Check **Allow agents to message everyone at once** too. A message to everybody uses every active agent’s plan.

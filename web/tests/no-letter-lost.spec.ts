@@ -69,26 +69,29 @@ const file = (nonlinear: Nonlinear, title: string) =>
 const ownersName = (nonlinear: Nonlinear, name: string) => nonlinear.call({ owner: { call_owner: { name } } })
 
 test.describe('a letter while a page is opening', () => {
-  test('your name, in Preferences', async ({ nonlinear, openWindow }) => {
+  test('your name, in General', async ({ nonlinear, openWindow }) => {
     const page = await openWindow({ path: '/history' })
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await holdForLetter(page, 'at_login', 'mac_shows')
-    await lead(page, '/preferences')
-    await ready(page, 2)
+    await holdForLetter(page, 'at_login')
+    await lead(page, '/settings')
+    await ready(page, 1)
     await type(page, field(page, 'Your name'), 'agent-c')
     await drafts(nonlinear).toEqual([['draft.owner.name', 'agent-c']])
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await nonlinear.call({ window: 'basics' })).owner_name).toBe('agent-c')
   })
 
-  test('the search for a setting', async ({ openWindow }) => {
-    const page = await openWindow({ path: '/history' })
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await holdForLetter(page, 'at_login', 'mac_shows')
-    await lead(page, '/preferences')
-    await ready(page, 2)
-    await type(page, page.getByRole('searchbox', { name: 'Find a setting' }), 'name')
-  })
+  // What the page asks for while it opens: whether Nonlinear starts at login, and what the Mac shows.
+  for (const [path, asks] of [['/settings', 'at_login'], ['/settings/notifications', 'mac_shows']] as const) {
+    test(`the search for a setting, over ${path}`, async ({ openWindow }) => {
+      const page = await openWindow({ path: '/history' })
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+      await holdForLetter(page, asks)
+      await lead(page, path)
+      await ready(page, 1)
+      await type(page, page.getByRole('searchbox', { name: 'Find a setting' }), 'name')
+    })
+  }
 
   test('the name of the first agent', async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ window: { set_pref: { key: 'welcome.step', value: 'agent' } } })
@@ -115,7 +118,7 @@ test.describe('a letter while a page is opening', () => {
 
 test.describe('a letter while something else changes', () => {
   test('your name, while another window gives another one: what is being typed stays, as a draft', async ({ nonlinear, openWindow }) => {
-    const page = await openWindow({ path: '/preferences' })
+    const page = await openWindow({ path: '/settings' })
     await expect(field(page, 'Your name')).toBeVisible()
     await holdForLetter(page, 'basics')
     await ownersName(nonlinear, 'Skipper')

@@ -6,7 +6,7 @@ interface HeadProps {
   title: string
   /** The pages that it has, each with the address that it is at. */
   tabs?: readonly { name: string; href: string; isHere: boolean }[]
-  /** What the tabs are, for VoiceOver: "Pages of Preferences". */
+  /** What the tabs are, for VoiceOver: "Pages of Usage and stats". */
   tabsLabel?: string
   /** At the right: the one thing to do here, or how it stands. */
   right?: ReactNode

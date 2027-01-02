@@ -230,7 +230,7 @@ function Making({ team, crew, onClose, isThere, has = [], onAddEach, adding = nu
         </div>
         <div className="project-new-two">
           <div>
-            <p className="project-label">Mark</p>
+            <p className="project-label">Color</p>
             <MarkPick
               value={color}
               onChange={(to: PickedColor) => {

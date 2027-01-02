@@ -12,14 +12,13 @@ import { Words } from '../../../parts/long-words.tsx'
 import { Segments } from '../../../parts/segments.tsx'
 import { toast } from '../../../parts/toast.tsx'
 import { useDrafts, useIssue, useNotNow, useRows } from '../../../store/hooks.tsx'
-import { crewPages } from '../../crew/settings-search.ts'
-import { preferencesPages } from '../../preferences/settings-search.ts'
+import { SETTINGS, settingsPageNames, teamSettingsPageNames } from '../../settings/table.ts'
 import { useKept, useScreenKeys } from '../around.ts'
 import { Head } from '../head.tsx'
 import { useChoice } from '../router.tsx'
 import { addressOf, type AlwaysProps, type Line, type ScreenProps } from '../screen.ts'
 import { real } from './real.tsx'
-import { MadeUpCrew, MadeUpPreferences } from './settings.tsx'
+import { MadeUpCrew, MadeUpSettings, MadeUpWorktrees } from './settings.tsx'
 
 /** What goes wrong on purpose, for the tests: `?breaks=count` at the first address. */
 const asked = new URLSearchParams(window.location.search)
@@ -264,7 +263,6 @@ function Shortcuts({ isOpen, onClose }: AlwaysProps) {
   )
 }
 
-const settings = { general: 'General', statuses: 'Statuses', labels: 'Labels' }
 const ofProject = { issues: 'Issues', brain: 'Shared brain' }
 
 /** As ../../all.ts will be once screens are built: some lines have a screen, and "My issues"
@@ -279,8 +277,9 @@ const all: readonly Line[] = [
     address: '/team/:team/settings/:page?',
     is: 'team-settings',
     name: ({ team }) => `Settings of ${team?.name ?? ''}`,
-    pages: settings,
-    screen: withPages('/team/:team/settings/:page?', 'Settings', settings),
+    settings: true,
+    pages: teamSettingsPageNames,
+    screen: withPages('/team/:team/settings/:page?', 'Team settings', teamSettingsPageNames),
   },
   {
     address: '/project/:project/:page?',
@@ -298,25 +297,18 @@ const all: readonly Line[] = [
     screen: Issue,
   },
   { address: '/usage/:page?', name: 'Usage and stats', place: 'foot', icon: 'stats', pages: { plans: 'AI plans', work: 'Work' } },
-  {
-    address: '/crew/:page?',
-    name: 'Crew and accounts',
-    place: 'foot',
-    icon: 'crew',
-    key: 'crew',
-    settings: true,
-    pages: crewPages,
-    screen: MadeUpCrew,
-  },
+  { address: '/crew', name: 'Crew', place: 'foot', icon: 'crew', key: 'crew', screen: MadeUpCrew },
+  { address: '/worktrees', name: 'Worktrees', screen: MadeUpWorktrees },
   { address: '/trash', name: 'Trash', place: 'foot', icon: 'trash', screen: withPages('/trash', 'Trash', {}) },
   {
-    address: '/preferences/:page?',
-    name: 'Preferences',
+    address: SETTINGS,
+    name: 'Settings',
     place: 'foot',
     icon: 'display',
+    key: 'settings',
     settings: true,
-    pages: preferencesPages,
-    screen: MadeUpPreferences,
+    pages: settingsPageNames,
+    screen: MadeUpSettings,
   },
   { address: '/projects/new', is: 'new-project', name: 'Add a project', over: true, makes: true, screen: (props) => <NewThing {...props} name="Add a project" /> },
   // Reachable by address, without changing what the team menu offers in this window.

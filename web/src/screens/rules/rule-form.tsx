@@ -267,7 +267,7 @@ export function RuleForm({ live, schedule, endTrial, hasConflict, isOpen, draft,
           </div>
           {live && whyNot && <p role="alert">{whyNot}</p>}
           {(!live || draft.then.length > 0) && <WouldHave tried={tried} live={live} preview={live && <Sentence rule={draft} known={known} />} />}
-          {live && <MoreOptions count={2} about="Run limits">
+          {live && <MoreOptions count={2} about="Run limits" stays={options.minute === null || options.hour === null ? 'More options stays open while a run limit is off.' : undefined}>
             {(['minute', 'hour'] as const).map((key) => <div className="automation-actions" key={key}>
               <Field label={key === 'minute' ? 'Runs per minute' : 'Runs per issue per hour'} value={options[key] === null ? '' : String(options[key])}
                 onChange={(value) => { if (/^\d*$/.test(value) && Number.isFinite(Number(value))) set({ options: { ...options, [key]: value === '' ? null : Number(value) } }) }} />

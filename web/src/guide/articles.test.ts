@@ -8,7 +8,7 @@ test('each name in the guide leads to an article or a name in the app', () => {
   for (const article of articles) {
     const file = `guide/articles/${article.id}.md`
     for (const form of formsIn(article.text)) {
-      if ('button' in form || 'non' in form || 'picture' in form || 'setting' in form) continue
+      if ('button' in form || 'non' in form || 'picture' in form) continue
       if (named(form, {})) continue
       for (const [kind, value] of Object.entries(form)) {
         missing.push(`${file}: ${kind === 'article' ? 'guide' : kind}:${value}`)

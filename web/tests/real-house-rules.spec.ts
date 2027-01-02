@@ -5,7 +5,7 @@ import { expect, expectRefusalIsSaid, expectWellMade, looks, test } from './nonl
 const rule = (words: string, on = true) => ({ id: 0, words, is_for: ['everybody' as const], on })
 
 test('a rule is written, changed, switched off, thrown away and brought back, and its agent hears it', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/crew/rules', mayComplain: true })
+  const page = await openWindow({ path: '/settings/rules', mayComplain: true })
   const agent = await nonlinear.asAgent('agent-a')
   const told = async () => (await agent.call('rules')).text
 
@@ -62,7 +62,7 @@ test('a rule is written, changed, switched off, thrown away and brought back, an
 })
 
 test('a rule for one agent stands under it, and the page says what that agent gets', async ({ nonlinear, openWindow }) => {
-  const page = await openWindow({ path: '/crew/rules?for=crew-1' })
+  const page = await openWindow({ path: '/settings/rules?for=crew-1' })
   await page.getByRole('button', { name: 'Write a rule' }).click()
   await page.getByRole('textbox', { name: 'What should be different?' }).fill('Slow down at dates')
   await page.getByRole('button', { name: 'Add rule' }).click()
@@ -81,13 +81,13 @@ for (const { name, ...look } of looks) {
   test(`the rules: ${name}`, async ({ nonlinear, openWindow }) => {
     await nonlinear.call({ owner: { save_house_rule: { from: null, to: rule('Explain new words the first time you use them'), not_a_key: false } } })
     await nonlinear.call({ owner: { save_house_rule: { from: null, to: rule('Write a short note before changing an older test', false), not_a_key: false } } })
-    const page = await openWindow({ path: '/crew/rules', ...look })
+    const page = await openWindow({ path: '/settings/rules', ...look })
     await expect(page.getByRole('list', { name: 'Rules for every agent' })).toBeVisible()
     await expectWellMade(page)
     await page.getByRole('button', { name: 'Custom instructions…' }).click()
     await expect(page.getByRole('dialog', { name: 'Custom instructions' })).toBeVisible()
     await expectWellMade(page)
-    const gets = await openWindow({ path: '/crew/rules?gets=1', ...look })
+    const gets = await openWindow({ path: '/settings/rules?gets=1', ...look })
     await expect(gets.getByRole('region', { name: 'Word for word' })).toBeVisible()
     await expectWellMade(gets)
   })

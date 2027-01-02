@@ -12,7 +12,7 @@ Use **Stop everything** to interrupt work across the crew. If you want agents to
 
 ## Steps
 
-1. Open `screen:/crew/crew` and choose `button:Stop everything…`. Check which agents Nonlinear can stop and which it can only ask to stop.
+1. Open `screen:/crew` and choose `button:Stop everything…`. Check which agents Nonlinear can stop and which it can only ask to stop.
 2. Choose `button:Stop after the current step` to let agents finish a step, or `button:Stop everything now` to interrupt them. Either choice stops commands you started from an issue’s **Code** tab at once.
 3. Check **Stopped** and **Asked to stop**. Agents you started elsewhere hear the request at their next step. To be sure they’ve stopped, close them where you started them. Under **Chats**, check whether a reply is still finishing.
 4. If Crew says the stop hasn’t been saved, keep Nonlinear open. Follow the message and choose `button:Try again`. Once saved, the stop holds even after your Mac restarts.

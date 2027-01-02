@@ -406,7 +406,7 @@ impl Store {
                 how,
                 private,
                 expand: false,
-                meaning: Err("Search by meaning is off. Turn it on in Preferences, under Finding."),
+                meaning: Err("Search by meaning is off. Turn it on in Settings > Search."),
             },
         )
     }
@@ -446,7 +446,7 @@ impl Store {
         } else if prefs.enabled && !prefs.meaning && self.finding_after_backup()? {
             Err(super::AFTER_BACKUP)
         } else if !prefs.enabled || !prefs.meaning {
-            Err("Search by meaning is off. Turn it on in Preferences, under Finding.")
+            Err("Search by meaning is off. Turn it on in Settings > Search.")
         } else {
             meaning
         };
