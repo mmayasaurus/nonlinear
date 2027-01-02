@@ -136,25 +136,36 @@ function onChange(tell: () => void) {
   }
 }
 
+const bars = new Set<HTMLElement>()
+
+function tellHowFarAbove() {
+  const { style, dataset } = document.documentElement
+  if (bars.size === 0) {
+    style.removeProperty('--toasts-above')
+    delete dataset['barBelow']
+    return
+  }
+  dataset['barBelow'] = ''
+  // Where a bar stands while nothing stays. What stays moves the whole page up, and the bar with it.
+  const moved = Math.max(0, reach - 8)
+  const above = [...bars].map((bar) => window.innerHeight - bar.getBoundingClientRect().top - moved - 20)
+  style.setProperty('--toasts-above', `${String(Math.max(0, ...above.map(Math.round)))}px`)
+}
+
 /** For a bar at the bottom of the window that has buttons, such as the one for several issues:
     messages come above it and not on top of it, and lie behind what its buttons
-    open. Only one at a time. */
+    open. Two pages side by side each have one: the messages stay above both. */
 export function useBelowToasts(bar: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const { current } = bar
     if (!current) return
-    const { style, dataset } = document.documentElement
-    dataset['barBelow'] = ''
-    const watching = new ResizeObserver(() => {
-      // Where the bar stands while nothing stays. What stays moves the whole page up, and the bar with it.
-      const moved = Math.max(0, reach - 8)
-      style.setProperty('--toasts-above', `${String(Math.max(0, Math.round(window.innerHeight - current.getBoundingClientRect().top - moved - 20)))}px`)
-    })
+    bars.add(current)
+    const watching = new ResizeObserver(tellHowFarAbove)
     watching.observe(current)
     return () => {
       watching.disconnect()
-      style.removeProperty('--toasts-above')
-      delete dataset['barBelow']
+      bars.delete(current)
+      tellHowFarAbove()
     }
   }, [bar])
 }
@@ -218,13 +229,16 @@ export function Toasts({ children }: { children?: ReactNode }) {
     window.addEventListener('pointermove', ({ clientX, clientY }) => {
       if (isPressing && Math.hypot(clientX - from.x, clientY - from.y) > 5) over()
     }, { capture: true, signal })
-    // The click comes after the pointer is let go. After a drag there is none.
+    // The click comes after the pointer is let go, and a message to oneself after the click. After a drag there is none.
+    const after = new MessageChannel()
+    after.port1.onmessage = over
     for (const end of ['pointerup', 'pointercancel', 'dragstart']) {
-      window.addEventListener(end, () => { setTimeout(over) }, { capture: true, signal })
+      window.addEventListener(end, () => { after.port2.postMessage(null) }, { capture: true, signal })
     }
     return () => {
       watching.disconnect()
       listening.abort()
+      after.port1.close()
       clearTimeout(longest)
       isPressing = false
       reach = 0
