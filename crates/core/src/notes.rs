@@ -30,6 +30,8 @@ pub(crate) enum Place {
     /// On lines of the code of this issue.
     Code(crate::issues::Found),
     Page(i64),
+    /// A suggestion for this page. `pages/suggest.rs` has what can be done with one.
+    Suggestion(i64),
 }
 
 impl Place {
@@ -40,11 +42,13 @@ impl Place {
                 crate::access::in_team_or_holds(conn, id, issue)
             }
             (Place::Code(_), _) => Ok(true),
-            (Place::Page(id), _) => match crate::pages::for_note(conn, actor, *id) {
-                Ok(_) => Ok(true),
-                Err(CoreError::NotFound(_)) => Ok(false),
-                Err(error) => Err(error),
-            },
+            (Place::Page(id) | Place::Suggestion(id), _) => {
+                match crate::pages::for_note(conn, actor, *id) {
+                    Ok(_) => Ok(true),
+                    Err(CoreError::NotFound(_)) => Ok(false),
+                    Err(error) => Err(error),
+                }
+            }
         }
     }
 
@@ -52,7 +56,7 @@ impl Place {
         match self {
             Place::Canvas(canvas) => canvas.issue,
             Place::Code(issue) => Some(issue.id),
-            Place::Page(_) => None,
+            Place::Page(_) | Place::Suggestion(_) => None,
         }
     }
 
@@ -61,7 +65,7 @@ impl Place {
         Ok(match self {
             Place::Canvas(canvas) => canvas.row.outside,
             // A passage may have been copied from another program.
-            Place::Page(_) => true,
+            Place::Page(_) | Place::Suggestion(_) => true,
             Place::Code(issue) => conn
                 .prepare_cached("SELECT outside FROM issues WHERE id=?1")?
                 .query_row([issue.id], |r| r.get(0))?,
@@ -73,7 +77,7 @@ impl Place {
         if let Place::Canvas(canvas) = self {
             about["canvas"] = json!(canvas.row.id);
         }
-        if let Place::Page(page) = self {
+        if let Place::Page(page) | Place::Suggestion(page) = self {
             about["page"] = json!(page);
         }
         about
@@ -159,15 +163,25 @@ fn recipient(
 }
 
 pub(crate) fn place_of(conn: &Connection, actor: Actor, note: i64) -> Result<Place, CoreError> {
-    let (kind, at): (String, i64) = conn
-        .prepare_cached("SELECT pin_kind,pin_ref FROM notes WHERE id=?1 AND trashed_at IS NULL")?
-        .query_row([note], |r| Ok((r.get(0)?, r.get(1)?)))
+    let sql = format!(
+        "SELECT pin_kind,pin_ref,{} FROM notes WHERE id=?1 AND trashed_at IS NULL",
+        crate::pages::IS_SUGGESTION
+    );
+    let (kind, at, suggests): (String, i64, bool) = conn
+        .prepare_cached(&sql)?
+        .query_row([note], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .optional()?
         .ok_or_else(missing)?;
     match kind.as_str() {
         "canvas" => Ok(Place::Canvas(Box::new(canvas::get(conn, actor, at)?))),
         "lines" => code_of(conn, actor, at),
-        "page" => crate::pages::for_note(conn, actor, at).map(|_| Place::Page(at)),
+        "page" => crate::pages::for_note(conn, actor, at).map(|_| {
+            if suggests {
+                Place::Suggestion(at)
+            } else {
+                Place::Page(at)
+            }
+        }),
         _ => Err(missing()),
     }
 }
@@ -182,6 +196,9 @@ fn issue_of(conn: &Connection, actor: Actor, note: i64) -> Result<Option<String>
 
 pub(crate) fn becomes(tx: &Tx, note: i64, issue: i64) -> Result<(), CoreError> {
     let place = place_of(tx.conn, tx.ctx.actor, note)?;
+    if matches!(place, Place::Suggestion(_)) {
+        return Err(missing());
+    }
     if let Some(there) = issue_of(tx.conn, Actor::Owner, note)? {
         return Err(CoreError::Invalid(format!(
             "Note {note} already has an issue. Add your changes to {there}."
@@ -268,23 +285,24 @@ fn add_pinned(
         json!({"note":id,(kind):target}),
     )?;
     if kind == "page" && who == Some("owner") {
-        tell_page_note(tx, target)?;
+        tell_on_page(tx, nonlinear_wire::InboxKind::PageNote, target)?;
     }
     Ok(id)
 }
 
-fn tell_page_note(tx: &Tx, page: i64) -> Result<(), CoreError> {
+/// The bell of the page's project decides, for a note as for a suggestion.
+pub(crate) fn tell_on_page(
+    tx: &Tx,
+    kind: nonlinear_wire::InboxKind,
+    page: i64,
+) -> Result<(), CoreError> {
     let project: Option<i64> =
         tx.conn
             .query_row("SELECT project_id FROM pages WHERE id=?1", [page], |r| {
                 r.get(0)
             })?;
     let about = crate::inbox::About::default();
-    crate::inbox::tell(
-        tx,
-        nonlinear_wire::InboxKind::PageNote,
-        project.map_or(about, |id| about.project(id)),
-    )
+    crate::inbox::tell(tx, kind, project.map_or(about, |id| about.project(id)))
 }
 
 /// What stands in `pin` for a note on code. The issue is the row's own, because its ID can change.
@@ -630,11 +648,13 @@ impl Store {
                 NotesOf::Issue(name) => issue = Some(crate::issues::find_issue(conn, &name)?.id),
                 NotesOf::For(name) => who = Some(people::person(conn, &json!(name))?.crew.map_or(Actor::Owner, Actor::Crew).author()?),
             }
-            let mut stmt = conn.prepare(
-                "SELECT id,pin,state,body,author,at,for_who,picture,plain FROM notes WHERE trashed_at IS NULL
+            let sql = format!(
+                "SELECT id,pin,state,body,author,at,for_who,picture,plain FROM notes WHERE trashed_at IS NULL AND NOT ({})
                 AND (?1 IS NULL OR (pin_kind='canvas' AND pin_ref=?1)) AND (?2 IS NULL OR issue_id=?2) AND (?3 IS NULL OR for_who=?3)
                 AND (?4 IS NULL OR (pin_kind='page' AND pin_ref=?4)) ORDER BY id",
-            )?;
+                crate::pages::IS_SUGGESTION
+            );
+            let mut stmt = conn.prepare(&sql)?;
             let mut rows = stmt.query(params![canvas, issue, who, page])?;
             let mut texts = std::collections::HashMap::new();
             let mut result = Vec::new();
@@ -775,11 +795,22 @@ impl Store {
         self.write(ctx, "answer_note", &(note, text, did, change_ref), |tx| {
             let place = place_of(tx.conn, ctx.actor, note)?;
             words(text)?;
+            let mut change_ref = change_ref;
+            if matches!(place, Place::Suggestion(_)) {
+                if did {
+                    return Err(CoreError::Invalid(
+                        "This is a suggestion. Nobody marks it as done. Send your reply without that.".into(),
+                    ));
+                }
+                // What was read, and no step: nothing is decided by a reply.
+                crate::pages::may_reply(tx.conn, ctx, note, change_ref.take(), tx.now)?;
+            }
             if let Some(reference) = change_ref {
                 match &place {
                     Place::Canvas(canvas) if reference.parse::<i64>().is_ok_and(|n| n > 0 && n <= canvas.row.change) => (),
                     Place::Canvas(_) => return Err(CoreError::Invalid("Use a change number from this canvas.".into())),
                     Place::Code(_) => return Err(CoreError::Invalid("Only canvas notes use change numbers. Send your reply without one.".into())),
+                    Place::Suggestion(_) => (),
                     Place::Page(page) => {
                         let number = reference.parse::<u32>().map_err(|_| CoreError::Invalid("Use a version number from this page.".into()))?;
                         crate::pages::note_text(tx.conn, *page, Some(number))?;
@@ -797,11 +828,12 @@ impl Store {
                 not_yet(tx.conn, note)?;
             }
             tx.event("note.answer", place.issue(), Value::Null, place.event(json!({"note":note,"reply":id})))?;
-            if let Place::Page(page) = place && tx.conn.prepare_cached(
+            // To accept a suggestion without a word is nothing that somebody answers.
+            if let Place::Page(page) | Place::Suggestion(page) = place && tx.conn.prepare_cached(
                 "SELECT 1 FROM notes WHERE id=?1 AND (author='owner' OR for_who='owner'
-                    OR EXISTS(SELECT 1 FROM note_replies WHERE note_id=?1 AND author='owner'))"
+                    OR EXISTS(SELECT 1 FROM note_replies WHERE note_id=?1 AND author='owner' AND body<>''))"
             )?.exists([note])? {
-                tell_page_note(tx, page)?;
+                tell_on_page(tx, nonlinear_wire::InboxKind::PageNote, page)?;
             }
             Ok(id)
         })
@@ -815,6 +847,11 @@ impl Store {
         }
         self.write(ctx, "settle_note", &(note, settled), |tx| {
             let place = place_of(tx.conn, ctx.actor, note)?;
+            if matches!(place, Place::Suggestion(_)) {
+                return Err(CoreError::Invalid(
+                    "This is a suggestion. Accept or decline it instead.".into(),
+                ));
+            }
             tx.conn.execute(
                 "UPDATE notes SET state=?1,settled_at=?2 WHERE id=?3",
                 params![
@@ -855,12 +892,14 @@ impl Store {
                 issue: None,
             };
             if let Actor::Crew(crew) = actor
-                && let Some(first) = waiting(conn, crew, canvas)?.into_iter().next()
+                && let Some(first) = waiting(conn, crew, canvas)?
+                    .into_iter()
+                    .find(|one| !matches!(one.on, On::Suggestion(..)))
             {
                 news.note = Some(first.note);
                 match first.on {
                     On::Canvas(id) => news.canvas = Some(id),
-                    On::Page(id) => news.page = Some(id),
+                    On::Page(id) | On::Suggestion(id, _) => news.page = Some(id),
                     On::Lines(spot) => news.issue = Some(spot.issue),
                 }
                 return Ok(news);
@@ -925,6 +964,37 @@ pub(crate) enum On {
     Canvas(i64),
     Lines(Box<CodeSpot>),
     Page(i64),
+    /// With what was done with it since, if anything was: the last step, whose it was, and why.
+    Suggestion(i64, Option<Step>),
+}
+
+pub(crate) struct Step {
+    pub what: String,
+    /// The name of an agent. Nobody if it was the owner.
+    pub by: Option<String>,
+    pub why: String,
+}
+
+/// The last thing that somebody else did with a suggestion and that its author hasn't heard.
+fn step(conn: &Connection, note: i64, who: &str) -> Result<Option<Step>, CoreError> {
+    let found: Option<(String, String, String)> = conn
+        .prepare_cached(
+            "SELECT change_ref,author,body FROM note_replies WHERE note_id=?1 AND author<>?2
+             AND change_ref IS NOT NULL AND trashed_at IS NULL
+             AND id>coalesce((SELECT reply_id FROM note_seen WHERE note_id=?1 AND who=?2),0)
+             ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row(params![note, who], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()?;
+    let Some((what, author, why)) = found else {
+        return Ok(None);
+    };
+    let by = (author != "owner")
+        .then(|| shown(conn, author))
+        .transpose()?;
+    Ok(Some(Step { what, by, why }))
 }
 
 /// Whom a note on code is for besides its author: whoever works on the issue now, and whoever it was
@@ -968,6 +1038,7 @@ pub(crate) fn waiting(
         let on = match place_of(conn, Actor::Crew(crew), note) {
             Ok(Place::Canvas(canvas)) => On::Canvas(canvas.row.id),
             Ok(Place::Page(page)) => On::Page(page),
+            Ok(Place::Suggestion(page)) => On::Suggestion(page, step(conn, note, &who)?),
             Ok(Place::Code(issue)) => match serde_json::from_str(&r.get::<_, String>(2)?)? {
                 PinnedTo::Lines(spot) => On::Lines(Box::new(CodeSpot {
                     issue: issue.name,

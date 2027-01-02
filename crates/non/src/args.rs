@@ -210,7 +210,7 @@ pub(crate) enum Command {
         /// Mark the work done
         #[arg(long)]
         did: bool,
-        /// Drawing change or page version number
+        /// Drawing change, page version or suggestion revision
         #[arg(long)]
         change: Option<i64>,
     },
@@ -430,12 +430,48 @@ pub(crate) enum Command {
         /// Below each block named issues, print the issues it lists now
         #[arg(long, conflicts_with = "raw")]
         live: bool,
-        /// List for --live-offset, in page order from 1
+        /// List for --live-offset, counting from 1
         #[arg(long, requires = "live", value_name = "N")]
         live_list: Option<usize>,
         /// Skip this many matches. For several lists, add --live-list N
         #[arg(long, requires = "live")]
         live_offset: Option<u32>,
+        /// Show suggested changes instead of the page
+        #[arg(long, conflicts_with_all = ["section", "version", "raw", "live"])]
+        suggestions: bool,
+    },
+    /// Read a suggested change to a page, or answer it. A reading shows the numbers for --version and --revision
+    ///
+    /// The owner chooses which agents can decide on a page. Reply with non note NUMBER.
+    #[command(
+        about = "Read, decide or withdraw a page suggestion",
+        after_help = "Example:\n  non suggestion 12 --decline --why \"The limit is 20 minutes.\" --version 7 --revision 9"
+    )]
+    Suggestion {
+        /// Suggestion number
+        #[arg(value_name = "NUMBER")]
+        id: i64,
+        /// Put it on the page
+        #[arg(long, group = "answer", requires_all = ["version", "revision"])]
+        accept: bool,
+        /// Leave the page as it is
+        #[arg(long, group = "answer", requires_all = ["version", "revision", "why"])]
+        decline: bool,
+        /// Take back your own
+        #[arg(long, group = "answer")]
+        withdraw: bool,
+        /// Undo your answer
+        #[arg(long, group = "answer")]
+        undo: bool,
+        /// Reason in one line
+        #[arg(long)]
+        why: Option<String>,
+        /// Page version you read
+        #[arg(long, value_name = "N")]
+        version: Option<u32>,
+        /// Revision of the suggestion you read
+        #[arg(long, value_name = "N")]
+        revision: Option<u32>,
     },
     /// Show issues you own or claimed, in any team
     #[command(after_help = "Example:\n  non mine")]
@@ -523,7 +559,7 @@ Example:
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
-        /// Show this section in full. A shortened brief lists the sections
+        /// Section to show in full. A shortened brief lists them
         #[arg(long, value_name = "NAME")]
         part: Option<String>,
     },
@@ -565,7 +601,7 @@ Example:
         /// The issues, in the order in which they're claimed
         #[arg(help = "Issue IDs in claim order", value_name = "ID", required = true)]
         ids: Vec<String>,
-        /// Claim even if another issue blocks it. This is recorded
+        /// Claim even if it is blocked. This is recorded
         #[arg(long)]
         anyway: bool,
     },
@@ -724,16 +760,16 @@ Example:
         /// The issue
         #[arg(value_name = "ID")]
         id: String,
-        /// What you did, and what you saw
+        /// What you did and saw
         #[arg(value_name = "TEXT")]
         text: Vec<String>,
-        /// The line of "Done means" this proof supports
+        /// "Done means" line this proof supports
         #[arg(long, value_name = "NUMBER")]
         line: Option<u32>,
-        /// A file that is on the issue already
+        /// A file already on the issue
         #[arg(long, value_name = "FILE-NUMBER")]
         file: Option<i64>,
-        /// Which version of the file, if somebody else added the newest
+        /// File version, if somebody else added the newest
         #[arg(long, value_name = "NUMBER", requires = "file")]
         version: Option<u32>,
     },
@@ -773,10 +809,10 @@ Example:
         /// Repeat --choice for each answer. Use extra lines to explain it.
         #[arg(long = "choice", value_name = "TEXT")]
         choices: Vec<String>,
-        /// What you would choose
+        /// Your choice
         #[arg(long, value_name = "TEXT")]
         pick: Option<String>,
-        /// Why you would choose that
+        /// Why you chose it
         #[arg(long, value_name = "TEXT")]
         reason: Option<String>,
         /// What you do while you wait
@@ -924,7 +960,7 @@ pub(crate) struct Edits {
     /// 1 urgent, 2 high, 3 medium, 4 low, 0 none
     #[arg(long, value_name = "0-4", value_parser = priority)]
     pub priority: Option<u8>,
-    /// A label. In a group that allows one, it replaces the other
+    /// In a group that allows one label, it replaces the other
     ///
     /// Repeat this option for each value.
     #[arg(long = "label", value_name = "LABEL")]
@@ -1136,6 +1172,16 @@ pub(crate) enum Hooks {
 }
 
 #[derive(Debug, Args)]
+pub(crate) struct Suggest {
+    /// Suggest the change and leave the page as it is
+    #[arg(long)]
+    pub suggest: bool,
+    /// Reason for a suggestion, in one line
+    #[arg(long)]
+    pub why: Option<String>,
+}
+
+#[derive(Debug, Args)]
 pub(crate) struct PageText {
     /// Page title or number
     pub page: String,
@@ -1163,6 +1209,8 @@ pub(crate) enum PageCommand {
         /// Save conflicts for the owner to review
         #[arg(help = "Save conflicts for owner review", long)]
         beside: bool,
+        #[command(flatten)]
+        suggest: Suggest,
     },
     /// Append Markdown to a page you have read
     Add {
@@ -1171,6 +1219,8 @@ pub(crate) enum PageCommand {
         /// Add the text at the end of this section
         #[arg(long)]
         under: Option<String>,
+        #[command(flatten)]
+        suggest: Suggest,
     },
     /// Create a page
     New {
@@ -1406,7 +1456,7 @@ pub(crate) enum NoteCommand {
         #[arg(long, required_unless_present = "file")]
         canvas: Option<i64>,
         /// File in the work folder and its lines, like src/a.rs:40-42
-        #[arg(help = "Path in the work folder and line numbers, like src/a.rs:40-42", long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
+        #[arg(help = "Path in the work folder and lines, like src/a.rs:40-42", long, value_name = "FILE:LINES", requires = "issue", conflicts_with_all = ["canvas", "thing", "part"])]
         file: Option<String>,
         /// Issue whose code it is
         #[arg(help = "Issue ID for this file", long, requires = "file")]
@@ -1445,7 +1495,7 @@ pub(crate) enum Asks {
     #[command(after_help = AFTER_ID.to_owned()
         + "Example:\n  non ask answered ABC-12 \"Take the bell\"")]
     Answered {
-        /// The issue's ID, or the question's number
+        /// Issue ID or question number
         #[arg(value_name = "ID-OR-NUMBER")]
         which: String,
         /// The owner's words
@@ -1457,10 +1507,10 @@ pub(crate) enum Asks {
 #[derive(Debug, Args)]
 #[group(required = true, multiple = false)]
 pub(crate) struct Verdict {
-    /// It does what it should, and this is how you know
+    /// How you know it does what it should
     #[arg(long, value_name = "TEXT")]
     pub pass: Option<String>,
-    /// It doesn't, and this is what you found
+    /// What doesn’t work
     #[arg(long, value_name = "TEXT")]
     pub fail: Option<String>,
 }
