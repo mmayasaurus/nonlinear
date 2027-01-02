@@ -623,9 +623,18 @@ fn said_before(
              WHERE issue_id = (SELECT issue_id FROM attachments WHERE id = ?1)
                  AND attachment_id = ?1"
         }
+        // What was told counts towards the agent's limit for an hour, so whatever
+        // else other agents said to it may have to wait longer now.
         "room.told" => {
-            "SELECT comment_id, message_id FROM room_names
-             WHERE id IN (SELECT value FROM json_each(?1))"
+            "WITH told AS (SELECT id, crew_id FROM room_names
+                 WHERE id IN (SELECT value FROM json_each(?1)))
+             SELECT comment_id, message_id FROM room_names WHERE id IN (SELECT id FROM told)
+             UNION
+             SELECT comment_id, message_id FROM room_names
+             WHERE told_at IS NULL AND read_at IS NULL AND by_crew IS NOT NULL
+                 AND (crew_id IN (SELECT crew_id FROM told)
+                     OR (crew_id IS NULL AND issue_id IN (SELECT issue_id FROM claims
+                         WHERE crew_id IN (SELECT crew_id FROM told) AND ended_at IS NULL)))"
         }
         // A file says that it comes from outside if its issue does.
         "issue.outside" => {

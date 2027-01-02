@@ -56,11 +56,12 @@ fn stream(server: &Server, key: &str) -> Arc<Mutex<String>> {
 fn wait_for_stream(server: &Server, streamed: &Mutex<String>) {
     let newest = server.store.newest().unwrap().event;
     let since = Instant::now();
-    while !streamed
-        .lock()
-        .unwrap()
-        .contains(&format!("\"at\":{newest}"))
-    {
+    // Several changes at once are told as one, by the number of the last. So one that came
+    // after this moment can be the first that is named.
+    while !streamed.lock().unwrap().split("\"ok\":{\"at\":").skip(1).any(|told| {
+        let number = told.split(',').next().unwrap_or_default();
+        number.parse().is_ok_and(|at: i64| at >= newest)
+    }) {
         assert!(since.elapsed() < Duration::from_secs(20), "{streamed:?}");
         thread::sleep(Duration::from_millis(50));
     }

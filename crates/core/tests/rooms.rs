@@ -433,4 +433,19 @@ fn an_older_message_that_looks_different_is_named_and_a_new_one_is_not() {
             .unwrap();
     });
     assert_eq!(again, Some(vec![filed]));
+    // The one message an hour has been told. What came meanwhile has to wait longer now.
+    let c = b.agent("agent-c", "codex");
+    let before = b.store.crew_talk().unwrap().settings;
+    let mut one = before;
+    one.numbers.an_hour = Some(1);
+    b.store.set_crew_talk(&owner_ctx(), before, one).unwrap();
+    let ask = |text: &str| {
+        let pair = RoomId::Pair(a.id, c.id);
+        b.store.say(&c.ctx(), &say(pair, text, vec![])).unwrap().id
+    };
+    let first = ask("One");
+    let notice = b.store.notice_for(a.id).unwrap().unwrap();
+    let second = ask("Two");
+    let full = named(&|| b.store.told(a.id, &notice).unwrap());
+    assert_eq!(full, Some(vec![first, second]));
 }
