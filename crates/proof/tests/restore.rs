@@ -1335,8 +1335,8 @@ fn is_the_same(old: &Look, new: &Look) {
             "asks" => 1,
             // The line of the notice, and that of the vote that ended.
             "inbox" => 2,
-            // From when on GitHub's changes count again.
-            "settings" => 2,
+            // From when on GitHub's changes count again, and the readings of the AI accounts.
+            "settings" => 4,
             // Memory and rule files stay off, saving asks, and the stricter of a project's and an
             // AI's permissions counts, until the owner chooses again. The Mac asks again before another
             // AI works in a chat's folder.
@@ -1381,7 +1381,12 @@ fn is_the_same(old: &Look, new: &Look) {
                 ],
                 vec![Cell::Text("pulls.github".into()), Cell::Text(String::new())],
             ];
-            assert_eq!(&is[was.len()..], &expected_settings, "settings");
+            let usage = was.len() + expected_settings.len();
+            assert_eq!(&is[was.len()..usage], &expected_settings, "settings");
+            let keys: Vec<_> = is[usage..].iter().map(|row| row[0].clone()).collect();
+            let usage =
+                ["usage.before_restore", "usage.restored"].map(|key| Cell::Text(key.into()));
+            assert_eq!(keys, usage, "settings");
         }
         if table == "prefs" {
             let mut off: Vec<_> = is[was.len()..]
