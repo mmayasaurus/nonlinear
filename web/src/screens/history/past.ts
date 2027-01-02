@@ -158,6 +158,7 @@ const deeds: Record<string, string> = {
   'automation.save': 'saved an automation',
   'milestone.save': 'saved a milestone',
   'update.discard': 'discarded a project update draft',
+  'update.edit': 'edited a project update',
   'update.draft': 'drafted a project update',
   'update.publish': 'published a project update',
   'automation.run': 'ran an automation',

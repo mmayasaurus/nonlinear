@@ -74,6 +74,18 @@ for (const [name, size, look] of [
   })
 }
 
+test('choosing a different default names the old one and waits for confirmation', async ({ page }) => {
+  await openStill(page)
+  await inList(page).getByRole('button', { name: 'Bug', exact: true }).press('Enter')
+  await page.getByRole('radio', { name: 'My agents' }).press('Enter')
+  const question = page.getByRole('dialog', { name: /Replace it/ })
+  await expect(question).toContainText('Found on the way')
+  await expect(sent(page)).toHaveCount(0)
+  await question.getByRole('button', { name: 'Replace' }).press('Enter')
+  await answered(page)
+  await expect(sent(page)).toHaveCount(1)
+})
+
 test('the first template is open, with what is to be filled in marked, and who gets it', async ({ page }) => {
   await openStill(page)
   const list = page.getByRole('navigation', { name: 'Templates' })

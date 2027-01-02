@@ -669,3 +669,167 @@ fn what_was_done_from_the_start_says_when_it_was_reopened() {
     let now = b.store.cycles(Actor::Owner, "TST").unwrap();
     assert_eq!(now[0].reopened, [(id, at)]);
 }
+
+#[test]
+fn moving_a_later_cycle_changes_only_its_neighbors() {
+    let b = Bench::quick();
+    change_it(
+        &b,
+        What::Team("TST".into()),
+        Field::Cycles,
+        Value::Null,
+        json!({"weeks":1,"weekday":1,"ahead":4,"carry":true}),
+    )
+    .unwrap();
+    let before = b.store.cycles(Actor::Owner, "TST").unwrap();
+    let selected = &before[2];
+    let first = selected
+        .starts_on
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .yesterday()
+        .unwrap()
+        .to_string();
+    let last = selected
+        .ends_on
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .tomorrow()
+        .unwrap()
+        .to_string();
+    let from = (selected.starts_on.clone(), selected.ends_on.clone());
+    let events = b
+        .store
+        .cycle_dates(&owner_ctx(), selected.id, &first, &last, &from)
+        .unwrap();
+    let after = b.store.cycles(Actor::Owner, "TST").unwrap();
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[4], before[4]);
+    assert_eq!(
+        after[1]
+            .ends_on
+            .parse::<jiff::civil::Date>()
+            .unwrap()
+            .tomorrow()
+            .unwrap()
+            .to_string(),
+        first
+    );
+    assert_eq!(
+        after[3]
+            .starts_on
+            .parse::<jiff::civil::Date>()
+            .unwrap()
+            .yesterday()
+            .unwrap()
+            .to_string(),
+        last
+    );
+    assert!(
+        b.store
+            .cycle_dates(&owner_ctx(), selected.id, &first, &last, &from)
+            .is_err()
+    );
+    b.store.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(b.store.cycles(Actor::Owner, "TST").unwrap(), before);
+}
+
+#[test]
+fn the_running_cycle_keeps_its_start_and_can_end_today() {
+    let (b, _, _) = planned();
+    // Make sure today is neither the first nor the last day.
+    let days = b.store.cycles(Actor::Owner, "TST").unwrap()[0].days.len();
+    b.clock.sleep((9 - days as i64) * common::DAY);
+    b.store.tick().unwrap();
+    let all = || b.store.cycles(Actor::Owner, "TST").unwrap();
+    let before = all();
+    let (running, next) = (&before[1], &before[2]);
+    let today = &running.days.last().unwrap().day;
+    let tomorrow = today
+        .parse::<jiff::civil::Date>()
+        .unwrap()
+        .tomorrow()
+        .unwrap()
+        .to_string();
+    let from = (running.starts_on.clone(), running.ends_on.clone());
+    assert!(
+        b.store
+            .cycle_dates(&owner_ctx(), running.id, today, &running.ends_on, &from)
+            .is_err()
+    );
+    assert!(
+        b.store
+            .cycle_dates(&owner_ctx(), running.id, &from.0, &from.0, &from)
+            .is_err()
+    );
+    let changed = b
+        .store
+        .cycle_dates(&owner_ctx(), running.id, &from.0, today, &from)
+        .unwrap();
+    let shortened = all();
+    assert_eq!(shortened[1].ends_on, *today);
+    assert_eq!(shortened[2].starts_on, tomorrow);
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(all(), before);
+    let changed = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            next.id,
+            &tomorrow,
+            &next.ends_on,
+            &(next.starts_on.clone(), next.ends_on.clone()),
+        )
+        .unwrap();
+    assert_eq!(all(), shortened);
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(all(), before);
+}
+
+#[test]
+fn a_long_plan_keeps_its_boundaries_and_undo() {
+    let b = Bench::quick();
+    let weekly = json!({"weeks":1,"weekday":1,"ahead":200,"carry":true});
+    let team = What::Team("TST".into());
+    change_it(&b, team.clone(), Field::Cycles, Value::Null, weekly.clone()).unwrap();
+    let plan = || {
+        b.store
+            .cycles_showing(Actor::Owner, "TST", Some(0))
+            .unwrap()
+    };
+    let before = plan();
+    assert_eq!(before.len(), 201);
+    let running = &before[0];
+    let (first, last) = (&running.starts_on, &running.ends_on);
+    let changed = b
+        .store
+        .cycle_dates(
+            &owner_ctx(),
+            running.id,
+            first,
+            &before[13].ends_on,
+            &(first.clone(), last.clone()),
+        )
+        .unwrap();
+    let later = plan();
+    assert_eq!(later[1].starts_on, before[14].starts_on);
+    assert_eq!(later[150].ends_on, before[163].ends_on);
+    b.store.undo(&owner_ctx(), changed[0], None).unwrap();
+    assert_eq!(plan(), before);
+    let quarterly = json!({"weeks":13,"weekday":1,"ahead":300,"carry":true});
+    change_it(&b, team.clone(), Field::Cycles, weekly, quarterly.clone()).unwrap();
+    let after = plan();
+    assert_eq!(after.len(), 301);
+    assert_eq!(after[1].ends_on, before[13].ends_on);
+    assert!(
+        change_it(
+            &b,
+            team,
+            Field::Cycles,
+            quarterly,
+            json!({"weeks":4294967295_u32,"weekday":1,"ahead":300,"carry":true})
+        )
+        .is_err()
+    );
+    assert_eq!(plan(), after);
+}

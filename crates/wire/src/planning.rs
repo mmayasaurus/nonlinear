@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]
 pub struct CycleSettings {
-    pub weeks: u8,
+    pub weeks: u32,
     /// Sunday is zero.
     pub weekday: u8,
-    pub ahead: u8,
+    pub ahead: u32,
     pub carry: bool,
 }
 

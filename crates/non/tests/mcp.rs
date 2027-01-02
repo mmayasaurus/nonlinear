@@ -495,6 +495,16 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     let mut mcp = Mcp::start(&a);
     let folder = here(&a);
     mcp.does("claim", json!({ "ids": [id], "folder": folder }));
+    let number = project.to_string();
+    let draft = a.ok(&["update", &number, "--health", "on-track", "First"]);
+    team.owner(json!({"owner":{"publish_update":{"project":project,"draft":draft,"health":"on_track","text":"First"}}}));
+    let plan = a.ok(&["projects", &number]);
+    let version = &plan["updates"]["updates"][0]["revision"];
+    mcp.does("update",json!({"project":number,"correct":version,"health":"at-risk","text":"Corrected","folder":folder}));
+    let plan = a.ok(&["projects", &number]);
+    let update = &plan["updates"]["updates"][0];
+    assert_eq!(update["text"], "Corrected");
+    assert_eq!(update["previous"][0]["text"], "First");
     let listed = mcp.does("projects", json!({}));
     assert!(
         listed.starts_with(&format!("Project {project} · TST · ")),

@@ -773,6 +773,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
             | Op::Projects
             | Op::ProjectPlan { .. }
             | Op::DraftUpdate { .. }
+            | Op::EditUpdate { .. }
             | Op::Repo { .. }
             | Op::ToMerge { .. }
             | Op::Started { .. }

@@ -367,21 +367,39 @@ impl Show {
             }
             blocks.push(field(&label, &text, false));
         }
-        blocks.push(match plan.updates.updates.first() {
-            Some(update) => format!(
-                "Latest update: {}, by {}, {}\n{}",
-                update.health.called(),
-                self.who(&update.drafted_by),
-                self.at(update.at),
-                quoted_from(&update.text, false)
-            ),
-            None => "No updates yet.".into(),
-        });
+        if plan.updates.updates.is_empty() {
+            blocks.push("No updates on this page.".into());
+        }
+        for update in &plan.updates.updates {
+            let edited = if update.previous.is_empty() {
+                ""
+            } else {
+                " · Edited"
+            };
+            blocks.push(format!(
+                "Update {}{edited}: {}, by {}, {} · To correct your own update use --correct {}\n{}",
+                update.id, update.health.called(), self.who(&update.drafted_by),
+                self.at(update.at), update.revision, quoted_from(&update.text, false)
+            ));
+            for earlier in &update.previous {
+                blocks.push(field(
+                    &format!("Earlier version · {}", earlier.health.called()),
+                    &earlier.text,
+                    false,
+                ));
+            }
+        }
+        if plan.updates.more
+            && let Some(last) = plan.updates.updates.last()
+        {
+            blocks.push(format!("For earlier updates use --before {}", last.id));
+        }
+        blocks.push("Use on-track, at-risk or off-track for the health of an update.".into());
         let facts = &plan.since;
-        let since = if plan.updates.updates.is_empty() {
+        let since = if one.said.is_none() {
             "the project began"
         } else {
-            "that update"
+            "the latest update"
         };
         let mut counts = Vec::new();
         for (what, issues) in [
@@ -407,9 +425,10 @@ impl Show {
         });
         if let Some(draft) = &plan.draft {
             blocks.push(format!(
-                "Draft by {} for the owner to review: {}\n{}",
+                "Draft by {} for the owner to review: {} · To revise it use --over {}\n{}",
                 self.who(&draft.drafted_by),
                 draft.health.called(),
+                draft.id,
                 quoted_from(&draft.text, false)
             ));
         }

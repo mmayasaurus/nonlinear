@@ -827,6 +827,7 @@ fn words(
         }
         "house_rule.save" => return its(text("words"), Text::Own),
         // The words are on the project's page.
+        "update.edit" => return its(text("text"), Text::Own),
         "update.draft" | "update.publish" | "update.discard" => {
             let name = match number("project") {
                 Some(id) => one(conn, "SELECT name FROM projects WHERE id = ?1", id)?,

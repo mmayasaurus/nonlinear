@@ -57,6 +57,15 @@ struct Late {
 impl Store {
     /// The overview of a project, by its number or its name. An agent sees those of its teams.
     pub fn project_plan(&self, ctx: &Ctx, project: &str) -> Result<ProjectPlan, CoreError> {
+        self.project_plan_before(ctx, project, None)
+    }
+
+    pub fn project_plan_before(
+        &self,
+        ctx: &Ctx,
+        project: &str,
+        before: Option<i64>,
+    ) -> Result<ProjectPlan, CoreError> {
         self.read(|conn| {
             let actor = ctx.actor;
             let all = visible_projects(conn, actor)?;
@@ -81,9 +90,11 @@ impl Store {
             })?;
             let since = last_count(conn, one.id)?;
             let since = count(conn, one.id, since, self.now(), &planned.milestones)?;
+            let mut drafts = drafts(conn, actor, one.id)?.into_iter();
             Ok(ProjectPlan {
-                updates: updates(conn, actor, one.id, None)?,
-                draft: draft(conn, actor, one.id)?,
+                updates: updates(conn, actor, one.id, before)?,
+                draft: drafts.next(),
+                other_drafts: drafts.collect(),
                 since: named(&since, &visible_names(conn, actor, &since.issues())?),
                 planned,
                 others,
@@ -96,9 +107,30 @@ impl Store {
         self.read(|conn| updates(conn, Actor::Owner, project, Some(before)))
     }
 
+    /// Correct only the words and health. Counts, date and authors stay as published.
+    pub fn edit_update(
+        &self,
+        ctx: &Ctx,
+        project: &str,
+        revision: i64,
+        health: ProjectHealth,
+        text: &str,
+    ) -> Result<i64, CoreError> {
+        fits(text)?;
+        self.write(
+            ctx,
+            "edit_update",
+            &(project, revision, health, text),
+            |tx| {
+                let project = find(&visible_projects(tx.conn, tx.ctx.actor)?, project)?.id;
+                correct(tx, project, revision, health, text)
+            },
+        )
+    }
+
     /// Writes the draft of an update, or writes it anew. Gives back its number, which is another one each time:
     /// so nobody saves over words that they haven't seen, or publishes them. `over` is the one that the owner
-    /// began with. An agent writes over another agent's, and the history keeps those words.
+    /// began with. An agent writes only its own draft.
     pub fn draft_update(
         &self,
         ctx: &Ctx,
@@ -163,17 +195,7 @@ impl Store {
         fits(text)?;
         self.write(ctx, "publish_update", &(project, draft, health, text), |tx| {
             Thing::find(tx.conn, &What::Project(project))?;
-            if number_of_draft(tx.conn, project)? != draft {
-                return Err(another_draft());
-            }
-            let there: Option<i64> = tx
-                .conn
-                .query_row(
-                    "SELECT id FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
-                    [project],
-                    |r| r.get(0),
-                )
-                .optional()?;
+            let there = current_draft(tx, project, draft)?.map(|row| row.id);
             let since = last_count(tx.conn, project)?;
             let milestones = crate::milestones::list(tx.conn, &[project])?;
             let counted = count(tx.conn, project, since, tx.now, &milestones)?;
@@ -200,7 +222,7 @@ impl Store {
                     tx.conn.last_insert_rowid()
                 }
             };
-            // Its words stand in its row, which never changes again.
+            // Corrections leave the publication date and the counted facts alone.
             tx.event(
                 "update.publish",
                 None,
@@ -212,6 +234,56 @@ impl Store {
     }
 }
 
+fn correct(
+    tx: &crate::Tx,
+    project: i64,
+    revision: i64,
+    health: ProjectHealth,
+    text: &str,
+) -> Result<i64, CoreError> {
+    Thing::find(tx.conn, &What::Project(project))?;
+    let stale =
+        || CoreError::Invalid("This update changed. Read it again before editing it.".into());
+    let (id, author, was, previous): (i64, String, String, String) = tx
+        .conn
+        .query_row(
+            "SELECT u.id,u.drafted_by,u.health,u.text FROM events e
+         JOIN updates u ON u.id=e.after->>'update'
+         WHERE e.id=?1 AND e.kind IN ('update.publish','update.edit')
+           AND u.project_id=?2 AND u.state='out' AND e.id=(
+             SELECT max(id) FROM events WHERE kind IN ('update.publish','update.edit')
+             AND json_extract(after,'$.update')=u.id)",
+            params![revision, project],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?
+        .ok_or_else(stale)?;
+    if tx.ctx.actor != Actor::Owner && tx.ctx.actor.author()? != author {
+        return Err(CoreError::Forbidden(
+            "Only the author or the owner can correct this update. Ask one of them to edit it."
+                .into(),
+        ));
+    }
+    let word = word_of(health);
+    if previous == text && was == word {
+        return Err(CoreError::Invalid(
+            "The update is unchanged. Edit the text or project health first.".into(),
+        ));
+    }
+    tx.conn.execute(
+        "UPDATE updates SET health=?2,text=?3 WHERE id=?1",
+        params![id, word, text],
+    )?;
+    let side = |health: &str, text: &str| json!({"project":project,"update":id,"health":health,"text":text});
+    tx.event(
+        "update.edit",
+        None,
+        side(&was, &previous),
+        side(&word, text),
+    )?;
+    Ok(newest_event(tx.conn)?)
+}
+
 fn save_draft(
     tx: &crate::Tx,
     project: i64,
@@ -219,37 +291,17 @@ fn save_draft(
     health: ProjectHealth,
     text: &str,
 ) -> Result<i64, CoreError> {
-    if tx.ctx.actor == Actor::Owner && number_of_draft(tx.conn, project)? != over {
-        return Err(another_draft());
-    }
-    let was: Option<(i64, String, String, String)> = tx
-        .conn
-        .query_row(
-            "SELECT id, health, text, drafted_by FROM updates
-             WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
-            [project],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
+    let was = current_draft(tx, project, over)?;
     let author = tx.ctx.actor.author()?;
-    if let Some((_, _, _, by)) = &was
-        && by == "owner"
-        && tx.ctx.actor != Actor::Owner
-    {
-        return Err(CoreError::Invalid(
-            "The owner already has a draft for this project. Share your update in a comment."
-                .into(),
-        ));
-    }
     let word = word_of(health);
     let id = match &was {
-        Some((id, ..)) => {
+        Some(old) => {
             tx.conn.execute(
-                "UPDATE updates SET health = ?2, text = ?3, drafted_by = ?4, at = ?5
+                "UPDATE updates SET health = ?2, text = ?3, at = ?4
                  WHERE id = ?1",
-                params![id, word, text, author, tx.now],
+                params![old.id, word, text, tx.now],
             )?;
-            *id
+            old.id
         }
         None => {
             tx.conn.execute(
@@ -265,7 +317,7 @@ fn save_draft(
     tx.event(
         "update.draft",
         None,
-        was.map_or(Value::Null, |(_, health, text, _)| side(&health, &text)),
+        was.map_or(Value::Null, |old| side(&old.health, &old.text)),
         side(&word, text),
     )?;
     // What was done since a draft was written is counted from here. It is the number of these words, too.
@@ -282,15 +334,14 @@ fn save_draft(
 
 fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), CoreError> {
     Thing::find(tx.conn, &What::Project(project))?;
-    if number_of_draft(tx.conn, project)? != away.then_some(draft) {
-        return Err(another_draft());
-    }
     let at = away.then_some(tx.now);
     let (id, before) = tx
         .conn
         .query_row(
-            "SELECT id, trashed_at FROM updates WHERE project_id = ?1 AND upto = ?2
-             AND state = 'draft' AND (trashed_at IS NULL) = ?3",
+            "SELECT id, trashed_at FROM updates u WHERE project_id = ?1 AND upto = ?2
+             AND state = 'draft' AND (trashed_at IS NULL) = ?3
+             AND (?3 OR NOT EXISTS (SELECT 1 FROM updates newer WHERE newer.project_id = ?1
+                AND newer.drafted_by = u.drafted_by AND newer.state = 'draft' AND newer.trashed_at IS NULL))",
             params![project, draft, away],
             |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<i64>>(1)?)),
         )
@@ -316,6 +367,20 @@ fn discard(tx: &crate::Tx, project: i64, draft: i64, away: bool) -> Result<(), C
 
 pub(crate) fn take_back(tx: &crate::Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
     let project = event.after["project"].as_i64().ok_or_else(another_draft)?;
+    if event.kind == "update.edit" {
+        let words: UpdateWords = serde_json::from_value(event.before.clone())?;
+        correct(tx, project, event.id, words.health, &words.text)?;
+        return Ok("Restored the earlier update.".into());
+    }
+    if event.kind == "update.draft" {
+        if event.before.is_null() {
+            discard(tx, project, event.id, true)?;
+        } else {
+            let words: UpdateWords = serde_json::from_value(event.before.clone())?;
+            save_draft(tx, project, Some(event.id), words.health, &words.text)?;
+        }
+        return Ok("Took back the draft change.".into());
+    }
     let draft = event.after["draft"].as_i64().ok_or_else(another_draft)?;
     let away = event.before["discarded"] == true;
     discard(tx, project, draft, away)?;
@@ -335,11 +400,56 @@ fn fits(text: &str) -> Result<(), CoreError> {
     Ok(())
 }
 
-/// The event that wrote the draft that is there now.
-fn number_of_draft(conn: &Connection, project: i64) -> Result<Option<i64>, CoreError> {
-    let sql =
-        "SELECT upto FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL";
-    Ok(conn.query_row(sql, [project], |r| r.get(0)).optional()?)
+struct SavedDraft {
+    id: i64,
+    health: String,
+    text: String,
+}
+
+// A revision identifies one exact draft. Without one, look in the caller's
+// own place only. An owner reviewing a suggestion keeps its original author.
+fn current_draft(
+    tx: &crate::Tx,
+    project: i64,
+    over: Option<i64>,
+) -> Result<Option<SavedDraft>, CoreError> {
+    let author = tx.ctx.actor.author()?;
+    let owner = tx.ctx.actor == Actor::Owner;
+    let found = tx
+        .conn
+        .query_row(
+            "SELECT id,health,text,upto FROM updates
+         WHERE project_id=?1 AND state='draft' AND trashed_at IS NULL
+         AND (drafted_by=?2 OR (?3 AND ?4 IS NOT NULL)) AND (?4 IS NULL OR upto=?4)",
+            params![project, author, owner, over],
+            |r| {
+                Ok((
+                    SavedDraft {
+                        id: r.get(0)?,
+                        health: r.get(1)?,
+                        text: r.get(2)?,
+                    },
+                    r.get::<_, i64>(3)?,
+                ))
+            },
+        )
+        .optional()?;
+    if over.is_some() && found.is_none() || owner && over.is_none() && found.is_some() {
+        return Err(another_draft());
+    }
+    if let Some((_, revision)) = &found
+        && over.is_none()
+    {
+        let by: String =
+            tx.conn
+                .query_row("SELECT actor FROM events WHERE id=?1", [revision], |r| {
+                    r.get(0)
+                })?;
+        if by != author {
+            return Err(another_draft());
+        }
+    }
+    Ok(found.map(|row| row.0))
 }
 
 fn another_draft() -> CoreError {
@@ -422,7 +532,7 @@ pub(crate) fn planned_projects(
     let mut said: HashMap<i64, HealthSaid> = HashMap::new();
     let mut query = conn.prepare(
         "SELECT project_id, health, published_by, at FROM updates
-         WHERE id IN (SELECT max(id) FROM updates WHERE state = 'out'
+         WHERE state = 'out' AND (project_id,upto) IN (SELECT project_id,max(upto) FROM updates WHERE state = 'out'
              AND project_id IN (SELECT value FROM json_each(?1)) GROUP BY project_id)",
     )?;
     let mut rows = query.query([&ids])?;
@@ -464,7 +574,7 @@ fn last_count(conn: &Connection, project: i64) -> Result<Option<(i64, Ms)>, Core
     Ok(conn
         .query_row(
             "SELECT upto, at FROM updates WHERE project_id = ?1 AND state = 'out'
-             ORDER BY id DESC LIMIT 1",
+             ORDER BY upto DESC LIMIT 1",
             [project],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -617,7 +727,9 @@ fn updates(
 ) -> Result<UpdatesPage, CoreError> {
     let mut query = conn.prepare_cached(
         "SELECT id, health, text, facts, facts_form, drafted_by, published_by, at FROM updates
-         WHERE project_id = ?1 AND state = 'out' AND id < ?2 ORDER BY id DESC LIMIT ?3",
+         WHERE project_id = ?1 AND state = 'out' AND upto < coalesce(
+            (SELECT upto FROM updates WHERE id = ?2 AND project_id = ?1 AND state = 'out'),9223372036854775807)
+         ORDER BY upto DESC LIMIT ?3",
     )?;
     let limit = i64::try_from(SHOWN + 1).unwrap_or(i64::MAX);
     let mut rows = query.query((project, before.unwrap_or(i64::MAX), limit))?;
@@ -649,8 +761,29 @@ fn updates(
                 });
             }
         }
+        let id = r.get(0)?;
+        let mut versions = conn.prepare_cached(
+            "SELECT id,before FROM events WHERE kind IN ('update.publish','update.edit')
+             AND json_extract(after,'$.update')=?1 ORDER BY id DESC",
+        )?;
+        let mut history = versions.query([id])?;
+        let mut previous = Vec::new();
+        let mut revision = None;
+        while let Some(row) = history.next()? {
+            if revision.is_none() {
+                revision = Some(row.get(0)?);
+            }
+            if let Some(words) =
+                serde_json::from_str::<Option<UpdateWords>>(&row.get::<_, String>(1)?)?
+            {
+                previous.push(words);
+            }
+        }
         let update = ProjectUpdate {
-            id: r.get(0)?,
+            id,
+            previous,
+            revision: revision
+                .ok_or_else(|| CoreError::Internal("The publication event is missing.".into()))?,
             health: health_of(r.get(1)?)?,
             text: r.get(2)?,
             facts: UpdateFacts::default(),
@@ -677,29 +810,35 @@ fn updates(
     })
 }
 
-fn draft(conn: &Connection, actor: Actor, project: i64) -> Result<Option<UpdateDraft>, CoreError> {
-    type Row = (String, String, String, Ms, i64);
-    let found: Option<Row> = conn
-        .query_row(
-            "SELECT health, text, drafted_by, at, upto FROM updates WHERE project_id = ?1 AND state = 'draft' AND trashed_at IS NULL",
-            [project],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )
-        .optional()?;
-    let Some((health, text, by, at, written)) = found else {
-        return Ok(None);
+fn drafts(conn: &Connection, actor: Actor, project: i64) -> Result<Vec<UpdateDraft>, CoreError> {
+    let by = match actor {
+        Actor::Owner => None,
+        Actor::Crew(_) => Some(actor.author()?),
+        Actor::ReadOnly | Actor::System => return Ok(Vec::new()),
     };
-    let [done, ..] = happened(conn, project, written)?;
-    let names = visible_names(conn, actor, &done)?;
-    Ok(Some(UpdateDraft {
-        id: written,
-        health: health_of(health)?,
-        text,
-        drafted_by: shown(conn, by)?,
-        at,
-        done_since: done
-            .iter()
-            .filter_map(|id| names.get(id).cloned())
-            .collect(),
-    }))
+    let mut query = conn.prepare_cached(
+        "SELECT health,text,drafted_by,at,upto,id FROM updates
+         WHERE project_id=?1 AND state='draft' AND trashed_at IS NULL AND (?2 IS NULL OR drafted_by=?2)
+         ORDER BY drafted_by='owner' DESC,id",
+    )?;
+    let mut rows = query.query(params![project, by])?;
+    let mut drafts = Vec::new();
+    while let Some(row) = rows.next()? {
+        let written = row.get(4)?;
+        let [done, ..] = happened(conn, project, written)?;
+        let names = visible_names(conn, actor, &done)?;
+        drafts.push(UpdateDraft {
+            id: written,
+            number: row.get(5)?,
+            health: health_of(row.get(0)?)?,
+            text: row.get(1)?,
+            drafted_by: shown(conn, row.get(2)?)?,
+            at: row.get(3)?,
+            done_since: done
+                .iter()
+                .filter_map(|id| names.get(id).cloned())
+                .collect(),
+        });
+    }
+    Ok(drafts)
 }

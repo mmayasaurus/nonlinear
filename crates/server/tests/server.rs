@@ -788,6 +788,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             not_a_key: true,
         },
         OwnerOp::SaveTemplate {
+            replace: None,
             from: None,
             to: nonlinear_wire::IssueTemplate {
                 name: "Bug".into(),
@@ -1330,9 +1331,19 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Projects, true),
         (
             Op::ProjectPlan {
+                before: None,
                 project: "1".into(),
             },
             true,
+        ),
+        (
+            Op::EditUpdate {
+                project: "1".into(),
+                revision: 1,
+                health: nonlinear_wire::ProjectHealth::AtRisk,
+                text: "A correction.".into(),
+            },
+            false,
         ),
         (
             Op::DraftUpdate {
@@ -1690,6 +1701,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No update has been published yet.
+            Op::EditUpdate { .. } => 400,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
@@ -1740,6 +1753,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No update has been published yet.
+            Op::EditUpdate { .. } => 400,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,

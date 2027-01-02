@@ -163,7 +163,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "house_rule.save" => (&[Part::Rules], Others::None),
         "house_rule.trash" | "house_rule.put_back" => (&[Part::Rules, Part::Trash], Others::None),
         "issue.milestone" => (&[], Others::None),
-        "milestone.save" | "project.waits_for" | "update.publish" => {
+        "milestone.save" | "project.waits_for" | "update.publish" | "update.edit" => {
             (&[Part::Projects], Others::None)
         }
         "update.draft" | "update.discard" => (&[Part::Projects, Part::Inbox], Others::None),

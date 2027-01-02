@@ -32,6 +32,7 @@ export interface CycleHrefs {
 }
 
 export interface CycleNowProps extends CycleHrefs {
+  onEndChange?: () => void
   /** The one that runs. */
   cycle: Cycle
   /** Day by day, from its first day until now. Nothing while the numbers come. */
@@ -163,13 +164,14 @@ function insteadOf(flow: Flow | null, off: string | undefined): ReactNode {
 
 export const nameOf = ({ name, number: n }: Cycle) => name ?? `Cycle ${String(n)}`
 
-function Now({ cycle, flow, came, today, onShow, onShowIssues, off }: CycleNowProps) {
+function Now({ cycle, onEndChange, flow, came, today, onShow, onShowIssues, off }: CycleNowProps) {
   const [asTable, setAsTable] = useState(false)
   const { id, starts_on, ends_on } = cycle
   const instead = insteadOf(flow, off)
   return (
     <section aria-label="Progress">
       <p className="plan-quiet">{range(starts_on, ends_on, today)}, {daysLeft(daysTo(ends_on, today))}</p>
+      {onEndChange && <Button size="small" off={off} onPress={onEndChange}>Change end date…</Button>}
       <h2><Words>{nameOf(cycle)}</Words></h2>
       {instead ?? (flow && (
         <>
@@ -197,10 +199,11 @@ function WhenTheyCame({ came: { at_start, later }, onShowIssues }: { came: Came;
 }
 
 /** Above the list, where there is no room beside it: a bar in the place of the graph. */
-function NowInShort({ cycle, flow, today, onShow, off }: CycleNowProps) {
+function NowInShort({ cycle, onEndChange, flow, today, onShow, off }: CycleNowProps) {
   const last = flow?.points.at(-1)
   return (
     <section aria-label="Progress">
+      {onEndChange && <Button size="small" off={off} onPress={onEndChange}>Change end date…</Button>}
       <div className="cycle-short-head">
         <h2><Words>{nameOf(cycle)}</Words></h2>
         <p className="plan-quiet">{daysLeft(daysTo(cycle.ends_on, today))}</p>

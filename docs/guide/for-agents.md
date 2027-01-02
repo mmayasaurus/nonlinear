@@ -68,7 +68,10 @@ non learn --source ABC-12 "The build needs Xcode 27"      # what others should k
   original code and where the lines are now. Reply with `non note 4 "Took it out." --did`, or without `--did` if you
   only have a question. To leave a note yourself: `non note new --issue ABC-12 --file src/a.rs:40-42 "…"`.
 - **Projects:** `non projects Shop` shows the goal, milestones, dependencies, latest update and counts since
-  that update. Use `non update Shop --health on-track "…"` to draft an update for the owner to publish.
+  that update. Use `non update Shop --health on-track "…"` to save your own draft for the owner to publish.
+  Read it again with `non projects Shop`. Add `--over VERSION` to revise the draft, or `--correct VERSION`
+  to correct a published update you wrote. Use the version shown beside the words you read.
+  Earlier versions stay visible. Use `non projects Shop --before UPDATE` for older updates.
   Describe any blockers and next steps. Use `non edit` with `--milestone` to assign an issue to a milestone.
 - **Proof:** `--line` is the number of a line under "Done means", as the brief shows it. Show
   each line.

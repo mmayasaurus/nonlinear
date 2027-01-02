@@ -342,6 +342,9 @@ pub(crate) enum Command {
         after_help = "Example:\n  non projects 3"
     )]
     Projects {
+        /// Show updates older than this update number
+        #[arg(long, value_name = "UPDATE", requires = "name")]
+        before: Option<i64>,
         /// Number or name. Leave it out to list all of them
         #[arg(help = "Number or name", value_name = "PROJECT")]
         name: Vec<String>,
@@ -349,12 +352,18 @@ pub(crate) enum Command {
     /// Draft an update on how a project is going. The owner reviews and publishes it
     ///
     /// Nonlinear adds what was done, added, sent back and stuck since the last update, so write
-    /// what the numbers don't say. A new draft replaces the last one.
+    /// what the numbers don't say. Each author has a separate draft. See non projects PROJECT for version numbers.
     #[command(
-        about = "Draft a project update for the owner",
+        about = "Draft or correct an update",
         after_help = "Example:\n  non update 3 --health at-risk \"The import stops after the first page.\""
     )]
     Update {
+        /// Correct your published update at this version
+        #[arg(long, value_name = "VERSION", conflicts_with = "over")]
+        correct: Option<i64>,
+        /// Save over this version of your draft
+        #[arg(long, value_name = "VERSION")]
+        over: Option<i64>,
         /// Number or name from non projects
         #[arg(value_name = "PROJECT")]
         project: String,

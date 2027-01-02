@@ -9,7 +9,7 @@ const some = (count: number) => Array.from({ length: count }, (_, i) => `TST-${S
 const course = (all: number, done: number, weeks: [came: number, went: number, rested?: boolean][]) => {
   const point = (day: string, came = 0, went = 0, rested = false): CoursePoint => ({ day, all, begun: 0, done, came: some(came), went: some(went), rested })
   const sundays = Array.from({ length: weeks.length + 1 }, (_, i) => later('2026-12-13', { days: (i - weeks.length) * 7 }))
-  return { points: [...sundays.map((day, i) => {
+  return { whole_weeks: weeks.filter(([, , rested]) => !rested).length, points: [...sundays.map((day, i) => {
     const [came, went, rested] = weeks[i - 1] ?? [0, 0]
     return point(day, came, went, rested)
   }), point(today, 9, 9)], begun_known_from: null, emptied: 0 }
@@ -26,6 +26,7 @@ test('a day is only named by whole weeks in which the project ran, by the quicke
   // Whoever wants ten weeks first gets a day after ten, by the last eight.
   const ten = Array.from({ length: 10 }, (): [number, number] => [0, 1])
   expect(paceOf(course(20, 10, ten), 10, today)).toMatchObject({ weeks: 8, early: '2027-02-24' })
+  expect(paceOf({ ...course(20, 10, ten), whole_weeks: 26 }, 26, today)).toMatchObject({ weeks: 8, early: '2027-02-24' })
   expect(paceOf(course(20, 10, ten), 11, today)).toEqual({ too_short: { weeks: 10 } })
   expect(paceOf(course(8, 8, []), 3, today)).toBe('nothing_left')
 })

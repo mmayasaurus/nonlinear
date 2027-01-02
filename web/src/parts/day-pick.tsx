@@ -191,7 +191,7 @@ function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, i
       ends(today).filter((one) => isLate(one.day) && isThere(one)),
       (text) => {
         const day = readEnd(text)
-        return isLate(day) && !tooLate(day) ? day : undefined
+        return isLate(day) && !isEarly(day) && !tooLate(day) ? day : undefined
       },
     ),
   }
@@ -325,7 +325,7 @@ function TwoDays({ from, to, today: given, begin, least, most: limit, maxDays, i
         onAt={turn}
         elsewhere={typing.day}
         most={most}
-        least={end === 'to' ? (from ?? undefined) : least}
+        least={end === 'to' && from ? latest(from, least) : least}
         band={between}
         onPick={pick}
         foot={(looked) => {

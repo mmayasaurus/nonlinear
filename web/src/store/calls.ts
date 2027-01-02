@@ -198,6 +198,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   projects: ProjectLine[]
   project_plan: import('../wire/ProjectPlan.ts').ProjectPlan
   draft_update: number
+  edit_update: number
   folders: DocsPlace[]
   folder: DocsRead
   pages: PageLine[]
@@ -618,6 +619,7 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  edit_update: 'changes',
   votes: 'looks',
   vote: 'changes',
   triage: 'looks',

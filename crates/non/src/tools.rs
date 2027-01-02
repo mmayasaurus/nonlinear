@@ -309,8 +309,8 @@ impl Tool {
                         | ("folder", "name" | "path" | "offset")
                         | ("edit_folder", "name" | "path" | "text" | "from")
                         | ("pages", "words")
-                        | ("projects", "name")
-                        | ("update", "text")
+                        | ("projects", "name" | "before")
+                        | ("update", "text" | "health" | "over" | "correct")
                         | (
                             "page",
                             "page"

@@ -1169,8 +1169,9 @@ impl Ready {
             | Command::Pages { .. }
             | Command::Page { .. }
             | Command::Suggestion { .. } => self.pages(command),
-            Command::Projects { name } if !name.is_empty() => {
+            Command::Projects { name, before } if !name.is_empty() => {
                 let op = Op::ProjectPlan {
+                    before: *before,
                     project: name.join(" "),
                 };
                 self.look(command, op, |show, plan: nonlinear_wire::ProjectPlan| {
@@ -1181,21 +1182,28 @@ impl Ready {
                 project,
                 health,
                 text,
+                correct,
+                over,
             } => {
                 use nonlinear_wire::ProjectHealth;
-                let op = Op::DraftUpdate {
-                    project: project.clone(),
-                    over: None,
-                    health: match health {
-                        args::Health::OnTrack => ProjectHealth::OnTrack,
-                        args::Health::AtRisk => ProjectHealth::AtRisk,
-                        args::Health::OffTrack => ProjectHealth::OffTrack,
-                    },
-                    text: text.join(" "),
+                let project = project.clone();
+                let health = match health {
+                    args::Health::OnTrack => ProjectHealth::OnTrack,
+                    args::Health::AtRisk => ProjectHealth::AtRisk,
+                    args::Health::OffTrack => ProjectHealth::OffTrack,
                 };
-                self.change(command, op, |_, _: i64| {
-                    "Draft saved for the owner to review and publish. Continue working.".into()
-                })
+                let text = text.join(" ");
+                let (op, answer) = match correct {
+                    Some(revision) => (
+                        Op::EditUpdate { project, revision: *revision, health, text },
+                        "Update corrected. Continue working.",
+                    ),
+                    None => (
+                        Op::DraftUpdate { project, over: *over, health, text },
+                        "Draft saved for the owner to review and publish. Continue working.",
+                    ),
+                };
+                self.change(command, op, |_, _: i64| answer.into())
             }
             Command::Projects { .. } => {
                 self.look(command, Op::Projects, |show, projects: Vec<ProjectLine>| {

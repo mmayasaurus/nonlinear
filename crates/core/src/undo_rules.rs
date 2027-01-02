@@ -66,7 +66,7 @@ pub(crate) enum Way {
     Template,
     HouseRule,
     Milestone,
-    DiscardUpdate,
+    Update,
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
@@ -174,13 +174,11 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
     ("discard_update", Ok(())),
-    (
-        "draft_update",
-        Err("You can’t undo a draft update. Edit the draft instead."),
-    ),
+    ("draft_update", Ok(())),
+    ("edit_update", Ok(())),
     (
         "publish_update",
-        Err("Someone may have read this update. Publish a new update to correct it."),
+        Err("Someone may have read this update. Edit it on the project’s Updates tab."),
     ),
     ("set_triage_rule", Ok(())),
     ("merge_rules", Ok(())),
@@ -531,9 +529,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
-        // What was put into a draft right before that was discarded comes back with it.
-        "update.draft" => Way::None,
-        "update.discard" => Way::DiscardUpdate,
+        "update.draft" | "update.discard" | "update.edit" => Way::Update,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
@@ -707,6 +703,8 @@ impl Verdict {
             let along = row.get::<_, bool>(5)?;
             // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
+                // Undo restores unsaved words along with the discarded draft.
+                (Some("discard_update"), "update.draft") => Way::None,
                 (Some("undo" | "undo_since"), "check.wait") => Way::Verdict,
                 // A batch can mix a check with edits to other issues.
                 (_, "comment.trash" | "comment.put_back") if source == Some("check") => {
