@@ -49,6 +49,7 @@ const TOOLS: [&str; 67] = [
     "canvas_list",
     "canvas_look",
     "canvas_new",
+    "canvas_release",
     "canvas_screen",
     "canvas_shot",
     "canvas_undo",
@@ -181,7 +182,7 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
     let (mut size, mut rooms, mut extra, mut seeing, mut decides) = (0, 0, 0, 0, 0);
-    let (mut review, mut opinions) = (0, 0);
+    let (mut review, mut opinions, mut releases) = (0, 0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
@@ -192,6 +193,8 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             Some("canvas_shot" | "canvas_check") => seeing += length,
             // Only for the agents that the owner lets decide, and for whoever can only suggest.
             Some("decide_suggestion") => decides += length,
+            // Only for whoever was asked for a screen. It names the request, so a newer one stays.
+            Some("canvas_release") => releases += length,
             Some(
                 "fields" | "set" | "react" | "templates" | "rules" | "cycles" | "roadmap"
                 | "update" | "vote" | "votes",
@@ -206,6 +209,35 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(seeing <= 450, "{seeing}");
     assert!(extra <= 1_930, "{extra}");
     assert!(decides <= 400, "{decides}");
+    assert!(releases <= 360, "{releases}");
+}
+
+/// The list of tools has no `after`, so the answer has to name it.
+#[test]
+fn a_long_plan_comes_in_parts_and_says_how_to_go_on() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let plan = json!({ "weeks": 1, "weekday": 1, "ahead": 120, "carry": true });
+    team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
+        { "field": "cycles", "from": null, "to": plan },
+    ] }] }));
+    let page = a.ok(&["cycles", "--team", "TST"]);
+    let (total, next) = (&page["total"], &page["next"]);
+    assert_eq!(page["cycles"].as_array().unwrap().len(), 100);
+    assert_eq!(page["cycles"][99]["number"], *next);
+    let mut mcp = Mcp::start(&a);
+    let first = mcp.does("cycles", json!({ "team": "TST" }));
+    assert!(
+        first.contains(&format!("These are 100 of {total} cycles. See more with "))
+            && first.contains(&format!("cycles --team TST --after {next}")),
+        "{first}"
+    );
+    let rest = mcp.does("cycles", json!({ "team": "TST", "after": next }));
+    let number = next.as_i64().unwrap() + 1;
+    assert!(
+        rest.starts_with(&format!("Upcoming · Cycle {number} · ")) && !rest.contains("See more"),
+        "{rest}"
+    );
 }
 
 #[test]

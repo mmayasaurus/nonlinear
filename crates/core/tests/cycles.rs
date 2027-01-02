@@ -867,6 +867,23 @@ fn a_long_plan_keeps_its_boundaries_and_undo() {
         listed(Some(after[200].id), Some(2)),
         vec![0_i64, 1, 2, 199, 200, 201, 280]
     );
+    // Whoever reads the plan as a list gets all of it, in parts.
+    let first = b.store.cycles_page(Actor::Owner, "TST", None).unwrap();
+    assert_eq!((first.cycles.len(), first.total), (100, 301));
+    let (mut read, mut next) = (first.cycles, first.next);
+    while next.is_some() {
+        let part = b.store.cycles_page(Actor::Owner, "TST", next).unwrap();
+        assert_eq!(part.total, 301);
+        read.extend(part.cycles);
+        next = part.next;
+    }
+    assert!(
+        read.iter()
+            .map(|one| one.id)
+            .eq(after.iter().map(|one| one.id))
+    );
+    let mut its = read[280].at_start.iter().chain(&read[280].later);
+    assert!(its.any(|id| *id == far));
     // But all of them by name, for whoever chooses a cycle for an issue.
     let basics = b.store.basics(nonlinear_core::CopyKind::Test).unwrap();
     let team = basics.teams.iter().find(|t| t.prefix == "TST").unwrap();

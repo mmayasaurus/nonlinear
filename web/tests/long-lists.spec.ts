@@ -97,6 +97,8 @@ test('every cycle of a plan for years can be chosen, by looking further and by i
   await expect(ticks).toHaveCount(62)
   await search.fill('1204')
   await expect(ticks).toHaveCount(1)
+  // It has just come up under the pointer, and such a press is held back: see src/parts/press.ts.
+  await page.mouse.move(3, 3)
   await ticks.click()
   await expect(ticks).toBeChecked()
   await search.fill('')

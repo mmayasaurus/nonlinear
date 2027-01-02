@@ -242,7 +242,7 @@ pub(crate) fn came_in_since(
         let count: i64 = conn.query_row(
             "SELECT count(*) FROM events WHERE id > ?1 AND kind IN
                  ('canvas.change','canvas.link','canvas.issue','canvas.pick','canvas.title',
-                  'note.add','note.answer','note.settle','note.state','note.issue')
+                  'note.add','note.answer','note.settle','note.state','note.issue','canvas.filed')
              AND after ->> 'canvas' = ?2",
             (step.iter().max(), one.id),
             |row| row.get(0),

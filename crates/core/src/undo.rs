@@ -195,6 +195,7 @@ pub(crate) fn reverse(
             }
             Way::Edit(kind) => {
                 let mut back = way_back(tx.conn, *kind, &event)?;
+                crate::canvas::filed::keep_needed(tx.conn, &mut back, &step)?;
                 let level = back
                     .changes
                     .iter_mut()
@@ -259,6 +260,9 @@ pub(crate) fn reverse(
             Way::Triage => said
                 .also
                 .push((None, crate::triage::take_back(tx, &event)?)),
+            Way::Filed => said
+                .also
+                .push((None, crate::canvas::filed::take_back(tx, &event, &step)?)),
             Way::Review => said
                 .also
                 .push((None, crate::reviews::take_back(tx, &event)?)),

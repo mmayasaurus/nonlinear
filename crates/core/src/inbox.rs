@@ -162,7 +162,7 @@ fn tell_of(tx: &Tx, kind: InboxKind, about: About, event: i64) -> Result<(), Cor
     } else {
         tx.conn.query_row(
             "SELECT id FROM inbox
-             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','activity','in_view','opinions_ended') AND comment_id IS ?6
+             WHERE whose = 'owner' AND kind NOT IN ('pull_merged','named_you','went_in_circles','automation','update_drafted','page_note','canvas_note','activity','in_view','opinions_ended') AND comment_id IS ?6
                AND bell_issue IS ?7 AND bell_project IS ?8 AND bell_view IS ?9
                AND issue_id IS ?1 AND ask_id IS ?2 AND kind = ?3 AND count > 0 AND first_at > ?4
                AND read_at IS NULL AND done_at IS NULL AND first_at <= ?5
@@ -575,10 +575,15 @@ fn hidden_notices() -> String {
         WHERE l.kind='page_note' AND (n.id IS NULL OR n.trashed_at IS NOT NULL
             OR n.pin_ref NOT IN ({live} SELECT id FROM live_pages))
     UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
+        LEFT JOIN notes n ON n.id=e.after ->> 'note'
+        WHERE l.kind='canvas_note' AND (n.id IS NULL OR n.trashed_at IS NOT NULL
+            OR n.pin_ref NOT IN (SELECT c.id {canvases}))
+    UNION SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id
         WHERE l.kind='page_suggested' AND (e.after ->> 'page' NOT IN ({live} SELECT id FROM live_pages)
             OR NOT EXISTS(SELECT 1 FROM notes WHERE {suggestion} AND pin_ref=e.after ->> 'page'
                 AND author=e.actor AND state='open' AND trashed_at IS NULL))",
         live = crate::pages::LIVE,
+        canvases = crate::canvas::PARENT,
         suggestion = crate::pages::IS_SUGGESTION,
     )
 }
@@ -674,6 +679,10 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
             _ => (None, false),
         },
         InboxKind::PageSuggested => (None, false),
+        InboxKind::CanvasNote => {
+            let most = i64::try_from(START).unwrap_or(i64::MAX);
+            crate::notes::said_on_canvas(conn, r.get(0)?, most)?
+        }
         InboxKind::Reaction => (r.get(10)?, false),
         InboxKind::Woke => (r.get(10)?, false),
         InboxKind::NamedYou
@@ -714,6 +723,11 @@ fn line(conn: &Connection, r: &Row) -> Result<(InboxLine, Option<String>, bool),
                 note: r.get(33)?,
                 suggestion: r.get(35)?,
             })
+        } else {
+            None
+        },
+        canvas_note: if kind == InboxKind::CanvasNote {
+            crate::notes::canvas_of_line(conn, r.get(0)?)?
         } else {
             None
         },
@@ -1040,6 +1054,9 @@ impl Store {
                    AND (kind NOT IN ('page_note','page_suggested') OR NOT EXISTS(
                        SELECT 1 FROM events WHERE id>?2
                        AND kind IN ('note.put_back','page.put_back','project.put_back','team.put_back')))
+                   AND (kind<>'canvas_note' OR NOT EXISTS(
+                       SELECT 1 FROM events WHERE id>?2
+                       AND kind IN ('note.put_back','canvas.put_back','issue.put_back','project.put_back','team.put_back')))
                    -- These have no issue, and weren't on the page while what they are about lay in the trash.
                    AND event_id NOT IN (
                        SELECT l.event_id FROM inbox l JOIN events e ON e.id=l.event_id

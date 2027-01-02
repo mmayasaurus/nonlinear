@@ -725,7 +725,7 @@ pub(crate) fn who_described(conn: &Connection, issue: i64) -> Result<Option<Stri
 /// Whoever first gave a line the words that it has, or nothing if it had them when the issue
 /// was filed. Ticking it, moving it or bringing those words back makes nobody their author.
 const WHO_WROTE_A_LINE: &str = "
-    (SELECT CASE WHEN EXISTS(SELECT 1 FROM json_each(events.before, '$.fields.done_means') was
+    coalesce((SELECT CASE WHEN EXISTS(SELECT 1 FROM json_each(events.before, '$.fields.done_means') was
                  WHERE was.value ->> 'id' = done_means.id
                    AND was.value ->> 'text' = done_means.text)
              THEN NULL ELSE events.actor END
@@ -733,7 +733,10 @@ const WHO_WROTE_A_LINE: &str = "
        AND EXISTS(SELECT 1 FROM (SELECT value FROM json_each(events.before, '$.fields.done_means')
                      UNION ALL SELECT value FROM json_each(events.after, '$.fields.done_means'))
                  WHERE value ->> 'id' = done_means.id AND value ->> 'text' = done_means.text)
-     ORDER BY events.id LIMIT 1)";
+     ORDER BY events.id LIMIT 1),
+    -- The owner ticked an agent’s note. That makes it a requirement, and the words stay the agent’s.
+    (SELECT events.after ->> 'by' FROM events WHERE events.issue_id = done_means.issue_id
+         AND events.kind = 'note.line' AND events.after ->> 'line' = done_means.id))";
 
 /// What an issue is found by apart from its title, one text after the other as search has
 /// them, each with whoever wrote it as it is now.

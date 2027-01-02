@@ -162,6 +162,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   canvas_new: number
   canvas_draw: Drawn
   canvas_undo: Drawn
+  canvas_release: Drawn
   canvas_screen: ScreenSaved
   canvas_html: ScreenView
   canvas_picture: Drawn
@@ -186,6 +187,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   sign_off: null
   next: NextItem[]
   cycles: import('../wire/Cycle.ts').Cycle[]
+  cycles_page: import('../wire/CyclesPage.ts').CyclesPage
   roadmap: import('../wire/Roadmap.ts').Roadmap
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
@@ -308,6 +310,9 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   empty_trash: Emptied
   note_to_issue: Filed
   pick_to_issue: Filed
+  add_to_issue: number[]
+  ask_instead: number
+  give_note: null
   file_issue: Filed
   join_labels: number[]
   call_owner: number[]
@@ -627,6 +632,7 @@ const kinds = {
   canvas_new: 'changes',
   canvas_draw: 'changes',
   canvas_undo: 'changes',
+  canvas_release: 'changes',
   canvas_screen: 'changes',
   canvas_html: 'looks',
   canvas_picture: 'changes',
@@ -650,6 +656,7 @@ const kinds = {
   sign_off: 'changes',
   next: 'looks',
   cycles: 'looks',
+  cycles_page: 'looks',
   roadmap: 'looks',
   automations: 'looks',
   templates: 'looks',
@@ -772,6 +779,9 @@ const ownerKinds = {
   file_issue: 'changes',
   note_to_issue: 'changes',
   pick_to_issue: 'changes',
+  add_to_issue: 'changes',
+  ask_instead: 'changes',
+  give_note: 'changes',
   call_owner: 'changes',
   cycle_dates: 'changes',
   build_opinion: 'changes',

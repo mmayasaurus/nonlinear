@@ -1184,7 +1184,7 @@ fn words(
         "company_key.pick" => {
             number("key_id").map(|id| format!("Selected a model for API key {id}"))
         }
-        "canvas.new" | "canvas.change" | "canvas.issue" => {
+        "canvas.new" | "canvas.change" | "canvas.issue" | "canvas.filed" => {
             number("canvas").map(|id| format!("Canvas {id}"))
         }
         "note.state" => number("note").map(|id| {
@@ -1195,8 +1195,10 @@ fn words(
             };
             format!("Note {id} · {state}")
         }),
-        "note.add" | "note.answer" | "note.issue" | "note.pin" | "note.place" | "note.settle"
-        | "note.seen" => number("note").map(|id| format!("Note {id}")),
+        "note.add" | "note.answer" | "note.issue" | "note.line" | "note.give" | "note.pin"
+        | "note.place" | "note.settle" | "note.seen" => {
+            number("note").map(|id| format!("Note {id}"))
+        }
         "chat.keep" => {
             let mut time = match side["days"].as_u64() {
                 Some(1) => "1 day".into(),

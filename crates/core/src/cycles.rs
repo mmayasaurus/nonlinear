@@ -5,7 +5,7 @@ use crate::{
     Actor, CoreError, Ctx, Field, Ms, Store, Tx, days, edit_events::Said, store::newest_event,
 };
 use jiff::{Span, civil::Date, tz::TimeZone};
-use nonlinear_wire::{Cycle, CycleDay, CycleProgress, CycleSettings, CycleState};
+use nonlinear_wire::{Cycle, CycleDay, CycleProgress, CycleSettings, CycleState, CyclesPage};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -581,6 +581,99 @@ fn empty(id: i64, number: i64, starts_on: String, ends_on: String, state: CycleS
     }
 }
 
+fn may_read(allowed: &[(i64, String)], prefix: &str) -> bool {
+    allowed.is_empty() || allowed.iter().any(|(_, p)| p.eq_ignore_ascii_case(prefix))
+}
+
+/// The cycles of a team by their dates and counts: `planned` of the upcoming ones, with those that have
+/// issues and those beside `show`.
+fn plan(
+    conn: &Connection,
+    team: i64,
+    day: Date,
+    show: Option<i64>,
+    planned: u32,
+) -> Result<Vec<Cycle>, CoreError> {
+    let mut query = conn.prepare(
+        "SELECT c.id,c.number,c.starts_on,c.ends_on,c.end_event,t.prefix,c.total,c.completed
+         FROM cycles c JOIN teams t ON c.team_id=t.id WHERE c.team_id=?1
+           AND (c.number<=?2 OR c.end_event IS NOT NULL)
+           AND (c.end_event IS NOT NULL
+             OR c.number<=?3+(SELECT min(number) FROM cycles WHERE team_id=?1 AND end_event IS NULL)
+             OR abs(c.number-(SELECT number FROM cycles WHERE id=?4 AND team_id=?1))<=1
+             OR EXISTS(SELECT 1 FROM issues WHERE cycle_id=c.id))
+         ORDER BY c.number",
+    )?;
+    let mut rows = query.query(params![team, last_planned(conn, team)?, planned, show])?;
+    let mut all = Vec::new();
+    while let Some(row) = rows.next()? {
+        let start: String = row.get(2)?;
+        let last: String = row.get(3)?;
+        let end: Option<i64> = row.get(4)?;
+        let state = if end.is_some() || last < day.to_string() {
+            CycleState::Over
+        } else if start > day.to_string() {
+            CycleState::Next
+        } else {
+            CycleState::Running
+        };
+        let mut cycle = empty(row.get(0)?, row.get(1)?, start, last, state);
+        cycle.total = row.get(6)?;
+        cycle.completed = row.get(7)?;
+        cycle.team = row.get(5)?;
+        all.push(cycle);
+    }
+    Ok(all)
+}
+
+/// What happened in the one that is shown, or in all of them if none is.
+fn add_details(
+    conn: &Connection,
+    all: &mut [Cycle],
+    show: Option<i64>,
+    day: Date,
+    allowed: &[(i64, String)],
+) -> Result<(), CoreError> {
+    let mut selected = show;
+    if selected.is_some() && !all.iter().any(|c| Some(c.id) == show) {
+        selected = all
+            .iter()
+            .find(|c| c.state != CycleState::Over)
+            .or_else(|| all.last())
+            .map(|c| c.id);
+    }
+    let upcoming = all
+        .iter()
+        .find(|c| c.state == CycleState::Next)
+        .map(|c| c.id);
+    for cycle in all {
+        let detail = selected.is_none() || selected == Some(cycle.id);
+        if !detail {
+            // The two tabs link to each other's issues, without asking
+            // for the history behind those links.
+            if cycle.state == CycleState::Running || upcoming == Some(cycle.id) {
+                members(conn, cycle)?;
+            }
+            continue;
+        }
+        let saved: Option<String> = conn
+            .prepare_cached("SELECT result FROM cycles WHERE id=?1")?
+            .query_row([cycle.id], |r| r.get(0))?;
+        if let Some(saved) = saved {
+            let team = std::mem::take(&mut cycle.team);
+            *cycle = serde_json::from_str(&saved)?;
+            cycle.team = team;
+        } else {
+            history(conn, cycle, day, None)?;
+        }
+        if cycle.state == CycleState::Over {
+            cycle.reopened = reopened(conn, &cycle.done)?;
+        }
+        names(conn, cycle, allowed)?;
+    }
+    Ok(())
+}
+
 impl Store {
     pub fn cycles(&self, actor: Actor, prefix: &str) -> Result<Vec<Cycle>, CoreError> {
         self.cycles_showing(actor, prefix, None)
@@ -608,83 +701,51 @@ impl Store {
     ) -> Result<Vec<Cycle>, CoreError> {
         self.read(|conn| {
             let allowed = crate::teams::limits_for(conn, actor)?;
-            if !allowed.is_empty() && !allowed.iter().any(|(_, p)| p.eq_ignore_ascii_case(prefix)) {
+            if !may_read(&allowed, prefix) {
                 return Ok(vec![]);
             }
             let team = crate::teams::team_id(conn, prefix)?;
             let day = today(self.now())?;
-            let mut query = conn.prepare(
-                "SELECT c.id,c.number,c.starts_on,c.ends_on,c.end_event,t.prefix,c.total,c.completed
-                 FROM cycles c JOIN teams t ON c.team_id=t.id WHERE c.team_id=?1
-                   AND (c.number<=?2 OR c.end_event IS NOT NULL)
-                   AND (c.end_event IS NOT NULL
-                     OR c.number<=?3+(SELECT min(number) FROM cycles WHERE team_id=?1 AND end_event IS NULL)
-                     OR abs(c.number-(SELECT number FROM cycles WHERE id=?4 AND team_id=?1))<=1
-                     OR EXISTS(SELECT 1 FROM issues WHERE cycle_id=c.id))
-                 ORDER BY c.number",
-            )?;
-            let mut rows = query.query(params![
-                team,
-                last_planned(conn, team)?,
-                planned.unwrap_or(LISTED),
-                show
-            ])?;
-            let mut all = Vec::new();
-            let mut selected = show;
-            while let Some(row) = rows.next()? {
-                let start: String = row.get(2)?;
-                let last: String = row.get(3)?;
-                let end: Option<i64> = row.get(4)?;
-                let state = if end.is_some() || last < day.to_string() {
-                    CycleState::Over
-                } else if start > day.to_string() {
-                    CycleState::Next
-                } else {
-                    CycleState::Running
-                };
-                let mut cycle = empty(row.get(0)?, row.get(1)?, start, last, state);
-                cycle.total = row.get(6)?;
-                cycle.completed = row.get(7)?;
-                cycle.team = row.get(5)?;
-                all.push(cycle);
-            }
-            if selected.is_some() && !all.iter().any(|c| Some(c.id) == show) {
-                selected = all
-                    .iter()
-                    .find(|c| c.state != CycleState::Over)
-                    .or_else(|| all.last())
-                    .map(|c| c.id);
-            }
-            let upcoming = all
-                .iter()
-                .find(|c| c.state == CycleState::Next)
-                .map(|c| c.id);
-            for cycle in &mut all {
-                let detail = selected.is_none() || selected == Some(cycle.id);
-                if !detail {
-                    // The two tabs link to each other's issues, without asking
-                    // for the history behind those links.
-                    if cycle.state == CycleState::Running || upcoming == Some(cycle.id) {
-                        members(conn, cycle)?;
-                    }
-                    continue;
-                }
-                let saved: Option<String> = conn
-                    .prepare_cached("SELECT result FROM cycles WHERE id=?1")?
-                    .query_row([cycle.id], |r| r.get(0))?;
-                if let Some(saved) = saved {
-                    let team = std::mem::take(&mut cycle.team);
-                    *cycle = serde_json::from_str(&saved)?;
-                    cycle.team = team;
-                } else {
-                    history(conn, cycle, day, None)?;
-                }
-                if cycle.state == CycleState::Over {
-                    cycle.reopened = reopened(conn, &cycle.done)?;
-                }
-                names(conn, cycle, &allowed)?;
-            }
+            let mut all = plan(conn, team, day, show, planned.unwrap_or(LISTED))?;
+            add_details(conn, &mut all, show, day, &allowed)?;
             Ok(all)
+        })
+    }
+
+    /// The plan for whoever reads it as a list: first those that are over and the next ones, then as
+    /// many again after the number `after`.
+    pub fn cycles_page(
+        &self,
+        actor: Actor,
+        prefix: &str,
+        after: Option<i64>,
+    ) -> Result<CyclesPage, CoreError> {
+        self.read(|conn| {
+            let allowed = crate::teams::limits_for(conn, actor)?;
+            if !may_read(&allowed, prefix) {
+                return Ok(CyclesPage::default());
+            }
+            let team = crate::teams::team_id(conn, prefix)?;
+            let day = today(self.now())?;
+            let all = plan(conn, team, day, None, u32::MAX)?;
+            let total = u32::try_from(all.len()).unwrap_or(u32::MAX);
+            // By its number, because one can end while somebody reads on.
+            let mut left = all
+                .into_iter()
+                .filter(|one| after.is_none_or(|after| one.number > after))
+                .peekable();
+            let mut cycles = Vec::new();
+            while let Some(one) = left.next_if(|one| one.state == CycleState::Over) {
+                cycles.push(one);
+            }
+            cycles.extend(left.by_ref().take(LISTED as usize));
+            let next = left.next().map(|one| one.number - 1);
+            add_details(conn, &mut cycles, None, day, &allowed)?;
+            Ok(CyclesPage {
+                cycles,
+                total,
+                next,
+            })
         })
     }
 

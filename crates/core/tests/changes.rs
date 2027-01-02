@@ -1153,6 +1153,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[("agent-a", "note.answer", "", "Note 1")],
     );
     says(
+        &|| b.store.give_note(&owner(), 1, "agent-a").unwrap(),
+        &[("owner", "note.give", "", "Note 1")],
+    );
+    says(
         &|| b.store.settle_note(&owner(), 1, true).unwrap(),
         &[("owner", "note.state", "Note 1 · Done", "Note 1 · Resolved")],
     );
@@ -1165,24 +1169,62 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &[
             ("owner", "issue.create", "", "From a note"),
             ("owner", "note.issue", "", "Note 1"),
+            ("owner", "canvas.link", "", "TST-4"),
         ],
     );
+    let pick = json!({"thing":1,"name":"A","why":""});
+    common::edits::change_it(b, What::Canvas(1), Field::Picked, json!(null), pick).unwrap();
+    // Whoever made the design hears of it first.
+    let heard = b.store.notice_for(id(0)).unwrap().unwrap();
+    b.store.told(id(0), &heard).unwrap();
+    let note = json!({"body":"Bigger.","pin":{"canvas":{"canvas":1,"spot":{"change":1,"mark":"whole","on":[]}}}});
+    let note = b
+        .store
+        .add_note(&ctx(0), serde_json::from_value(note).unwrap());
+    let (note, line) = (note.unwrap(), "Bigger.".to_owned());
+    let lines = [nonlinear_wire::NoteLine { note, line }];
+    let built = std::cell::RefCell::new(String::new());
     says(
         &|| {
             let new = serde_json::from_value(json!({"title": "From a design", "team": "TST"}));
-            let filed = b.store.pick_to_issue(&owner(), 1, 1, new.unwrap(), true);
-            filed.unwrap();
+            let filed = b
+                .store
+                .build_pick(&owner(), (1, 1, None), &lines, new.unwrap(), true);
+            built.replace(filed.unwrap().id);
         },
         &[
             ("owner", "issue.create", "", "From a design"),
             ("owner", "canvas.issue", "", "Canvas 1"),
+            ("owner", "note.issue", "", "Note 2"),
+            ("owner", "note.line", "", "Note 2"),
+            ("owner", "canvas.link", "", "TST-5"),
+        ],
+    );
+    // Free again once its issue is in the trash, it goes onto another one.
+    b.store
+        .trash(&owner(), TrashKind::Issue, &built.take())
+        .unwrap();
+    says(
+        &|| {
+            let (canvas, thing, kept) = (1, 1, None);
+            let piece = nonlinear_wire::CanvasPiece::Design {
+                canvas,
+                thing,
+                kept,
+            };
+            let put = b.store.add_to_issue(&owner(), &piece, two, "", &[]);
+            put.unwrap();
+        },
+        &[
+            // The canvas is of that very issue, so it needs no link.
+            ("owner", "canvas.filed", "Canvas 1", "Canvas 1"),
         ],
     );
     says(
         &|| {
             common::bin::code_note(b, two, "here");
         },
-        &[("owner", "note.add", "", "Note 2")],
+        &[("owner", "note.add", "", "Note 3")],
     );
     let screen = json!({"canvas":1,"name":"Choice","html":"<button data-name=go>Yes</button>"});
     says(
@@ -1233,10 +1275,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     says(
         &|| {
             b.store
-                .place_note(&owner(), 2, &spot, Ok(spot.clone()))
+                .place_note(&owner(), 3, &spot, Ok(spot.clone()))
                 .unwrap();
         },
-        &[("owner", "note.place", "Note 2", "Note 2")],
+        &[("owner", "note.place", "Note 3", "Note 3")],
     );
     // Whoever has the issue hears of it.
     says(
@@ -1245,7 +1287,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
                 .told(id(0), &b.store.notice_for(id(0)).unwrap().unwrap())
                 .unwrap();
         },
-        &[("system", "note.seen", "", "Note 2")],
+        &[("system", "note.seen", "", "Note 3")],
     );
     for (kind, name, title) in [
         (TrashKind::Note, "note", "Note 1"),
