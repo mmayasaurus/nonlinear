@@ -205,6 +205,8 @@ export function useRuns({ id, folder, path, issue, drop }: { id: string; folder:
   const say = textOf(writing, OUTPUT_COMMENT, ASK)
   // Each opening is another one. An answer to one that was closed, or came before this one, is late.
   const [send, setSend] = useState<{ run: string; shown?: CodeRunLast; problem?: string }>()
+  // The comment belongs to the issue, its output to one run. Beside other runs it would have no field.
+  const [outputOf, setOutputOf] = useKept<string | undefined>('code-output-of', undefined)
   const buttons = useRef<Partial<Record<CodeRunKind, HTMLButtonElement | null>>>({})
   const run = open && runs?.[open].last
   const what = run ? { window: { code_run_text: { run: run.id } } } as const : undefined
@@ -227,7 +229,7 @@ export function useRuns({ id, folder, path, issue, drop }: { id: string; folder:
     next = setTimeout(read, EVERY)
     return () => { closed = true; clearTimeout(next) }
   }, [store, number, live])
-  const kept = <KeptOutputComment {...{ id, drop }} isGone={!!runs && !runs.run.last && !runs.test.last} />
+  const kept = <KeptOutputComment {...{ id, drop }} isGone={!!runs && !send && (outputOf === undefined || ![runs.run.last?.id, runs.test.last?.id].includes(outputOf))} />
   if (!runs?.offered) return { buttons: null, panel: null, kept }
   return {
     buttons: (['run', 'test'] as const).map((kind) => {
@@ -251,6 +253,7 @@ export function useRuns({ id, folder, path, issue, drop }: { id: string; folder:
           const answered = (more: { shown: CodeRunLast } | { problem: string }) => { setSend((now) => now === asked ? { ...asked, ...more } : now) }
           letGoOfNo(sending)
           setSend(asked)
+          setOutputOf(one.id)
           store.call({ window: { code_run_last: { run: one.id } } }).then(
             (shown) => { answered({ shown }) },
             (why: unknown) => { answered({ problem: why instanceof Error ? why.message : String(why) }) },

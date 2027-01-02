@@ -3,7 +3,7 @@
 
 mod common;
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -528,8 +528,13 @@ async fn what_starts_while_it_ends_ends_too() {
     assert!(runs(&first));
     code.of("code_run_stop").await;
     assert_eq!(code.ended().await["state"], "stopped");
-    let last = helper();
-    let left: Vec<_> = [first, last].into_iter().filter(|one| runs(one)).collect();
+    // It starts the next one a second after the last has ended, so one look isn't enough.
+    let mut all = BTreeSet::from([first]);
+    for _ in 0..15 {
+        all.insert(helper());
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let left: Vec<_> = all.into_iter().filter(|one| runs(one)).collect();
     let notes = fs::read_dir(code.s.file("runs")).unwrap().count();
     for one in &left {
         let pid = Pid::from_raw(one.trim().parse().unwrap()).unwrap();
