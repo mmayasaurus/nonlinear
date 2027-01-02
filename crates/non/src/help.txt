@@ -51,6 +51,7 @@ Find and work on issues:
   start        Claim an issue and open its branch in a separate worktree
   review       Request, read or answer a review before a pull request
   pr           Push this branch's commits and open or update its pull request on GitHub
+  check-log    Show the end of the log for a failed GitHub check
   merge        Merge a clean pull request when the team's rule allows it
   unclaim      Release a claim
   comment      Add a comment to an issue

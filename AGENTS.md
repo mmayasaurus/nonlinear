@@ -120,6 +120,7 @@ Read these before you change anything. The project owner is "the owner".
   emptying of the trash has come, that the name of a folder goes with that once
   its agent has left,
   that an answer told an agent of an issue that it was given,
+  how many comments and which failed checks of a pull request were told,
   up to which change a chat was given the picture of a canvas,
   that another shift asked an already-open question,
   up to which line of the inbox the Mac was told,

@@ -584,7 +584,7 @@ fn only_these_files_start_programs() {
 /// under "Every change".
 #[test]
 fn only_what_nobody_decides_is_saved_without_history() {
-    const MAY: [(&str, &str); 39] = [
+    const MAY: [(&str, &str); 40] = [
         // An editor draft and its recovery copy aren't changes to the file.
         ("code/saves.rs", "code_draft released_code_copy"),
         // When somebody was last heard from.
@@ -637,6 +637,8 @@ fn only_what_nobody_decides_is_saved_without_history() {
         // The press has history. Sending its notice and hearing back are receipts.
         ("stop_all.rs", "stop_notice"),
         ("pulls.rs", "saw_pulls"),
+        // How far GitHub's comments and checks were told, so that only what is new is told again.
+        ("ready.rs", "saw_checks sent_a_comment"),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as runs_with"),
         ("sent.rs", "forget_unattached note_sent"),
