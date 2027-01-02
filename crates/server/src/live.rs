@@ -138,6 +138,7 @@ pub(crate) fn for_quick(changes: &mut Changes) {
     changes.too_many |= !changes.issues.is_empty();
     changes.issues.clear();
     changes.drafts.clear();
+    changes.said = None;
     changes.parts.retain(|part| {
         matches!(
             part,

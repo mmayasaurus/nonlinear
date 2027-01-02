@@ -1,4 +1,5 @@
 import { expect, test } from './nonlinear.ts'
+import { file, finishedLongAgo, statusNamed } from './real-parts.ts'
 
 test.use({ issues: 5 })
 
@@ -56,4 +57,20 @@ test('an issue and its room share one draft and one saved comment across windows
   await expect(original).toBeVisible()
   await expect(original.locator('.reaction')).toHaveText('👍')
   await expect(replies).toContainText('An answer that must stay')
+})
+
+test('a room is found for any issue: by words in any order, and by its number also if it was finished long ago', async ({ nonlinear, openWindow }) => {
+  const old = await finishedLongAgo(nonlinear, 'Dye the wool')
+  const open = await file(nonlinear.call, 'Card the fleece', { status: await statusNamed(nonlinear, 'To do') })
+  const page = await openWindow({ path: '/rooms' })
+  await page.getByRole('button', { name: 'Room for an issue…' }).click()
+  const search = page.getByRole('searchbox', { name: 'Find an issue' })
+  await search.fill('fleece card')
+  await expect(page.getByRole('menuitem')).toHaveText([`${open}, Card the fleece`])
+  await search.fill('dye the')
+  await expect(page.getByText('To find an older one, type its number.')).toBeVisible()
+  // The number alone is enough.
+  await search.fill(old.replace(/^.*-/, ''))
+  await page.getByRole('menuitem', { name: `${old}, Dye the wool` }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Dye the wool')
 })

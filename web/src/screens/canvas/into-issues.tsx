@@ -69,7 +69,7 @@ export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, note
   off: string | undefined
 }) {
   const rows: Row[] = [
-    ...(picked && pickedIssue === null ? [{ key: 'issue pick', note: null, title: `Build “${picked.name}”`, from: 'From the design you picked' }] : []),
+    ...(picked && pickedIssue === null ? [{ key: `issue pick ${String(picked.thing)}`, note: null, title: `Build “${picked.name}”`, from: 'From the design you picked' }] : []),
     ...(notes ?? []).filter(({ state, issue }) => state !== 'settled' && issue === null).map((note) => ({
       key: `issue ${String(note.id)}`, note, title: titleOf(note.body), from: `From note ${String(note.id)}${note.replies.length === 0 ? '' : `, with ${counted(note.replies.length, 'reply', 'replies')}`}`,
     })),

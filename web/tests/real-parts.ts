@@ -1,6 +1,6 @@
-import { type Locator, type Page, type Route } from '@playwright/test'
-import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { type Locator, type Page, type Route } from '@playwright/test'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
 import { expect, type Asks, type Nonlinear } from './nonlinear.ts'
 
@@ -49,6 +49,18 @@ export const statusNamed = async (nonlinear: Nonlinear, name: string) => {
   const found = teams[0]?.statuses.find((one) => one.name === name)?.id
   if (found === undefined) throw new Error(`There is no status ${name}`)
   return found
+}
+/** One that was finished so long ago that no window has it by itself. Do this before a window opens. */
+export async function finishedLongAgo(nonlinear: Nonlinear, title: string) {
+  const [todo, done] = [await statusNamed(nonlinear, 'To do'), await statusNamed(nonlinear, 'Done')]
+  const id = await file(nonlinear.call, title, { status: todo })
+  await nonlinear.call({ edit: [{ what: { issue: id }, changes: [{ field: 'status', from: todo, to: done }] }] })
+  await nonlinear.stop()
+  const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+  database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * 24 * 60 * 60_000)
+  database.close()
+  await nonlinear.startAgain()
+  return id
 }
 /** Moves an issue to the first status of a kind, as the owner. */
 export async function moveTo(nonlinear: Nonlinear, id: string, kind: string) {

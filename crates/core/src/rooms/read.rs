@@ -110,6 +110,7 @@ impl Store {
             let mut picks = Vec::<Pick>::new();
             let mut left = budget - 50;
             let mut changed = false;
+            let mut read = Vec::new();
             let mut more = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
             for (room_id, id) in candidates {
                 if room.is_some() && picks.iter().filter(|(_, _, context)| !context).count() >= 20 {
@@ -168,16 +169,21 @@ impl Store {
                 if room.is_some() && before.is_none() {
                     changed |= place.seen(tx, n, 0)?;
                 }
-                changed |= told::mark_read(tx, &place, n, false)?;
+                read.extend(told::mark_read(tx, &place, n, false)?);
                 picks.push((room_id, id, false));
                 more -= 1;
             }
             if before.is_some() {
                 picks.reverse();
             }
-            if changed {
+            if changed || !read.is_empty() {
                 let count = picks.iter().filter(|(_, _, context)| !context).count();
-                tx.event("room.read", None, Value::Null, json!({"count":count}))?;
+                tx.event(
+                    "room.read",
+                    None,
+                    Value::Null,
+                    json!({"count":count, "said":few(read)}),
+                )?;
             }
             Ok((picks, more))
         })?;

@@ -408,7 +408,13 @@ pub(crate) fn heard(tx: &Tx, crew: i64, ids: &[i64]) -> Result<(), CoreError> {
     Ok(())
 }
 
-pub(super) fn mark_read(tx: &Tx, place: &Place, n: i64, through: bool) -> Result<bool, CoreError> {
+/// Gives back the messages for which that is news.
+pub(super) fn mark_read(
+    tx: &Tx,
+    place: &Place,
+    n: i64,
+    through: bool,
+) -> Result<Vec<SaidId>, CoreError> {
     let (who, crew) = match tx.ctx.actor {
         Actor::Owner => ("n.who='owner' AND n.read_at IS NULL", None),
         Actor::Crew(c) => (FOR_ME, Some(c)),
@@ -417,27 +423,28 @@ pub(super) fn mark_read(tx: &Tx, place: &Place, n: i64, through: bool) -> Result
     let op = if through { "<=" } else { "=" };
     let (table, col, key) = place.posts();
     let post = place.post_column();
-    let named = tx.conn.execute(
-        &format!(
-            "UPDATE room_names AS n SET read_at=?2, crew_id=?1 WHERE {who}
-        AND n.{post} IN (SELECT id FROM {table} WHERE {col}=?3 AND id{op}?4 AND trashed_at IS NULL)"
-        ),
-        params![crew, tx.now, key, n],
-    )?;
-    let Some(crew) = crew else {
-        return Ok(named > 0);
+    let marked = |sql: &str| -> Result<Vec<SaidId>, CoreError> {
+        let mut statement = tx.conn.prepare_cached(sql)?;
+        let rows =
+            statement.query_map(params![crew, tx.now, key, n], |r| Ok(place.said(r.get(0)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     };
+    let mut news = marked(&format!(
+        "UPDATE room_names AS n SET read_at=?2, crew_id=?1 WHERE {who}
+        AND n.{post} IN (SELECT id FROM {table} WHERE {col}=?3 AND id{op}?4 AND trashed_at IS NULL)
+        RETURNING {post}"
+    ))?;
+    if crew.is_none() {
+        return Ok(news);
+    }
     // A context line in “read new” doesn't count. Only the messages actually
     // requested reach here, and a second read keeps the first time.
-    let others = tx.conn.execute(
-        &format!(
-            "INSERT INTO room_reads({post},crew_id,read_at)
-             SELECT id,?1,?2 FROM {table} p WHERE {col}=?3 AND id{op}?4
-             AND author='owner' AND outside=0 AND trashed_at IS NULL
-             AND NOT EXISTS(SELECT 1 FROM room_names WHERE {post}=p.id AND crew_id=?1 AND read_at IS NOT NULL)
-             ON CONFLICT DO NOTHING"
-        ),
-        params![crew, tx.now, key, n],
-    )?;
-    Ok(named + others > 0)
+    news.extend(marked(&format!(
+        "INSERT INTO room_reads({post},crew_id,read_at)
+         SELECT id,?1,?2 FROM {table} p WHERE {col}=?3 AND id{op}?4
+         AND author='owner' AND outside=0 AND trashed_at IS NULL
+         AND NOT EXISTS(SELECT 1 FROM room_names WHERE {post}=p.id AND crew_id=?1 AND read_at IS NOT NULL)
+         ON CONFLICT DO NOTHING RETURNING {post}"
+    ))?);
+    Ok(news)
 }
