@@ -323,6 +323,9 @@ impl Talk for Chat {
                     if stop.load(Ordering::SeqCst) {
                         return Err(TalkError::Failed);
                     }
+                    if to.stopped() {
+                        return Ok(super::STOPPED);
+                    }
                     let events = link.listen("", to.said)?;
                     link.send(json!({
                         "type":"user",

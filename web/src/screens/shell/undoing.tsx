@@ -188,6 +188,13 @@ export function noteCodeSave(answer: Promise<{ saved: boolean }>, data: number) 
     return undefined
   }), data)
 }
+/** These presses go directly to the server. Even if the reply is lost, ⌘Z
+    must not undo an unrelated edit while the owner checks Crew. */
+export function noteWorkChange(answer: Promise<unknown>, data: number, stopping: boolean) {
+  const instead = stopping ? 'Resume work in Crew instead.' : 'Use Stop everything in Crew instead.'
+  const remember = () => { note({ event: null, issues: [], data, instead }) }
+  waitFor(answer.then(remember, remember), data)
+}
 const unchanged = Symbol('Nothing changed')
 
 /** More than anybody takes back one by one. */

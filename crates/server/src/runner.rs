@@ -677,6 +677,20 @@ impl Work {
             .map(|(_, id)| id.clone())
     }
 
+    pub(super) fn deny_step(&self) {
+        if let Some(q) = &lock(&self.here).question {
+            q.answered.store(true, Ordering::SeqCst);
+            let _ = q.answer.try_send(WorkAnswer {
+                choice: if self.codex() {
+                    WorkChoice::Decline
+                } else {
+                    WorkChoice::Deny
+                },
+                reason: "Everything is stopped.".into(),
+            });
+        }
+    }
+
     pub(super) fn end_question(&self) {
         lock(&self.here).question = None;
     }
@@ -1389,6 +1403,9 @@ impl Work {
             if !self.live(&book, to.said) || ended() {
                 return Err(TalkError::Failed);
             }
+            if app.store.work_stopped() {
+                return Ok(Err("Everything is stopped.".into()));
+            }
             if note.exact
                 && (policy == MemoryAsk::Never
                     || (policy == MemoryAsk::Follow
@@ -1459,6 +1476,9 @@ impl Work {
             if !self.live(&book, to.said) || ended() {
                 return Err(TalkError::Failed);
             }
+            if app.store.work_stopped() {
+                return Ok(Err("Everything is stopped.".into()));
+            }
             if matches!(check, MemoryCheck::Other)
                 && self.allowed(&app, &book.rights, command, ordinary)
             {
@@ -1504,6 +1524,9 @@ impl Work {
         let mut book = app.talks.book();
         if ended() || !self.live(&book, to.said) {
             return Err(TalkError::Failed);
+        }
+        if app.store.work_stopped() {
+            return Ok(Err("Everything is stopped.".into()));
         }
         match decision.choice {
             Deny | Decline => {

@@ -337,7 +337,7 @@ impl Swapped {
         // 3.
         let moved = new("moved-out");
         fs::create_dir(&moved).unwrap();
-        for name in [DATABASE, LOG, INDEX] {
+        for name in [DATABASE, LOG, INDEX, nonlinear_wire::STOP_FILE] {
             if data.join(name).exists() {
                 fs::rename(data.join(name), moved.join(name)).unwrap();
             }
@@ -598,7 +598,7 @@ fn without_a_copy_the_notice_says_what_to_do_with_the_right_database() {
     let mut swapped = Swapped::new(What::DatabaseWithoutACopy, 1);
     let asks = swapped.server.as_ref().unwrap().asks();
     let words = "If somebody swapped nonlinear.db, something is missing, and the right one turns \
-                 up, stop Nonlinear, move nonlinear.db, nonlinear.db-wal and nonlinear.db-shm out \
+                 up, stop Nonlinear, move nonlinear.db, nonlinear.db-wal, nonlinear.db-shm and stopped out \
                  of the data folder, keep them, and put the right nonlinear.db there alone.";
     assert!(asks.iter().any(|ask| ask.contains(words)), "{asks:?}");
     assert!(swapped.does_as_told(From::Right, None));
@@ -739,14 +739,13 @@ fn loses(place: &Place) {
 }
 
 impl Place {
-    /// Moves every file whose name begins with nonlinear.db from the data folder itself to
-    /// another place, and gives back where they are.
+    /// Moves the database, its logs and its stop file together to another place.
     fn moves_the_database_out(&self) -> PathBuf {
         let kept = self.top.join("kept");
         fs::create_dir(&kept).unwrap();
         for entry in fs::read_dir(&self.data).unwrap() {
             let name = entry.unwrap().file_name().into_string().unwrap();
-            if name.starts_with("nonlinear.db") {
+            if name.starts_with("nonlinear.db") || name == nonlinear_wire::STOP_FILE {
                 fs::rename(self.data.join(&name), kept.join(name)).unwrap();
             }
         }

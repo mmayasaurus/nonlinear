@@ -901,6 +901,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let id = || "TST-1".to_owned();
     let text = || "Some words.".to_owned();
     let notice = Notice {
+        stop: None,
         screens: Vec::new(),
         overlaps: Vec::new(),
         votes: Vec::new(),
@@ -4023,6 +4024,7 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
             // Nobody has seen the file that this one is about.
             WindowOp::ChangeHooks { .. } => 409,
+            WindowOp::ResumeAll { .. } => 400,
             _ => 200,
         };
         let op = json!({ "window": op });
@@ -4083,6 +4085,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
         | WindowOp::CanvasWasSent { .. }
+        | WindowOp::StopAll { .. }
+        | WindowOp::ResumeAll { .. }
         | WindowOp::SetChatContext { .. }
         | WindowOp::SetPref { .. }
         | WindowOp::AddLink { .. }
@@ -4168,6 +4172,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::History { .. }
         | WindowOp::CrewTalk
         | WindowOp::Pauses
+        | WindowOp::WorkStop
         | WindowOp::CanGoBack { .. }
         | WindowOp::HistoryTexts { .. }
         | WindowOp::HasEvent(_)

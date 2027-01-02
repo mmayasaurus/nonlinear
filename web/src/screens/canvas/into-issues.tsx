@@ -50,8 +50,9 @@ export function describe(note: CanvasNote, canvas: { id: number; title: string }
 }
 
 /** "Turn into issues": the design that was picked and every open note, each with a title to change. */
-export function IntoIssues({ canvas, picked, pickedIssue, issueHref, notes, notesProblem, drafting, getPicture, onMake, onClose, returnTo, off }: {
+export function IntoIssues({ check, canvas, picked, pickedIssue, issueHref, notes, notesProblem, drafting, getPicture, onMake, onClose, returnTo, off }: {
   canvas: { id: number; title: string }
+  check: (selected: Set<number> | null) => string | undefined
   picked: CanvasPick | null
   /** The issue that was made of the design already. */
   pickedIssue: string | null
@@ -82,6 +83,8 @@ export function IntoIssues({ canvas, picked, pickedIssue, issueHref, notes, note
   const { send, stateOf } = useSending()
   const open = rows.filter(({ key }) => !made.has(key))
   const chosen = open.filter(({ key }) => ticked?.has(key))
+  const selected = chosen.flatMap(({ note }) => note ? note.pin.canvas.spot.on.map(({ thing }) => thing) : picked ? [picked.thing] : [])
+  const summary = chosen.length ? check(chosen.some(({ note }) => note?.pin.canvas.spot.mark === 'whole') ? null : new Set(selected)) : undefined
   const titleFor = ({ key, title }: Row) => drafting.drafts[key]?.text ?? title
   const isSending = rows.some(({ key }) => stateOf(key).isSending)
   const hasEmpty = chosen.some((row) => titleFor(row).trim() === '')
@@ -123,6 +126,7 @@ export function IntoIssues({ canvas, picked, pickedIssue, issueHref, notes, note
         </>
       }
     >
+      {summary && <p className="canvas-form-says" role="status">{summary}</p>}
       {picked && pickedIssue !== null && <p className="canvas-into-filed"><Words>{`The design “${picked.name}” is already an issue:`}</Words> <TextLink href={issueHref(pickedIssue)}>{pickedIssue}</TextLink></p>}
       {!notes ? <><Problem>{notesProblem}</Problem>{notesProblem === undefined && <p role="status">Loading notes…</p>}</>
         : open.length === 0

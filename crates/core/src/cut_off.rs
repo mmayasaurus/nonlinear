@@ -125,7 +125,7 @@ fn last_time(found: &Found, explained: bool) -> String {
         format!(
             "{what}, but it couldn't be copied before it was used again. {advice} If somebody \
              swapped nonlinear.db, something is missing, and the right one turns up, stop \
-             Nonlinear, move nonlinear.db, nonlinear.db-wal and nonlinear.db-shm out of the data \
+             Nonlinear, move nonlinear.db, nonlinear.db-wal, nonlinear.db-shm and stopped out of the data \
              folder, keep them, and put the right nonlinear.db there alone. {NEXT_TIME} What is in \
              it already is from earlier starts{how}."
         )
