@@ -720,6 +720,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             return Ok(());
         }
         TrashKind::Team => {
+            crate::permissions::revoke(tx, "team", one.id)?;
             pass_projects(tx.conn, one.id, Lead::Trash)?;
             // Only projects with no other live team still have this lead.
             let mut projects = tx
@@ -747,9 +748,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::HouseRule
         | TrashKind::Template
         | TrashKind::Milestone
-        | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
+        TrashKind::Chat => crate::permissions::revoke(tx, "chat", one.id)?,
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;

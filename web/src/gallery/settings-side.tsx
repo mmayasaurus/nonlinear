@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { RouterProvider } from 'react-aria-components'
+import { Choices } from '../parts/choices.tsx'
 import type { Drafting } from '../parts/drafts.ts'
 import { LinksProvider } from '../parts/link.tsx'
 import { PageHead } from '../parts/page-head.tsx'
@@ -13,6 +14,8 @@ import { crewSearch } from '../screens/crew/settings-search.ts'
 import type { CrewLinks } from '../screens/crew/types.ts'
 import { WorkStrip } from '../screens/crew/work-strip.tsx'
 import { Preferences } from '../screens/preferences/general.tsx'
+import { PreferencesColumn, PreferencesHead } from '../screens/preferences/head.tsx'
+import { permissionChoices } from '../screens/preferences/permissions.tsx'
 import { PreferencesLook } from '../screens/preferences/look.tsx'
 import { preferencesSearch } from '../screens/preferences/settings-search.ts'
 import { tellings, type Telling } from '../screens/preferences/telling.ts'
@@ -32,13 +35,18 @@ import '../screens/shell/shell.css'
 
 const asked = new URLSearchParams(window.location.search)
 
+const chatPages = [
+  { id: 'permissions', name: 'Permissions', href: '/preferences/permissions', ...preferencesSearch.permissions },
+  { id: 'chats', name: 'Chats', href: '/preferences/chats', ...preferencesSearch.chats },
+] as const
+
 const todayGroups: readonly SettingsGroup[] = [
   {
     title: 'Preferences',
     pages: [
       { id: 'general', name: 'General', href: '/preferences', ...preferencesSearch.general },
       { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
-      { id: 'chats', name: 'Chats', href: '/preferences/chats', ...preferencesSearch.chats },
+      ...chatPages,
       { id: 'backups', name: 'Backups', href: '/preferences/backups', ...preferencesSearch.backups },
       { id: 'finding', name: 'Finding', href: '/preferences/finding', ...preferencesSearch.finding },
     ],
@@ -62,6 +70,7 @@ const splitPrefsGroups: readonly SettingsGroup[] = [
       { id: 'profile', name: 'Your profile', href: '/preferences/profile' },
       { id: 'look', name: 'Appearance', href: '/preferences/look', ...preferencesSearch.look },
       { id: 'notices', name: 'Notices', href: '/preferences/notices' },
+      ...chatPages,
     ],
   },
   {
@@ -176,6 +185,7 @@ export function SettingsSideGallery() {
   const [where, setWhere] = useState<string>(initialView === 'crew' ? '/crew' : '/preferences')
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
+  const [permission, setPermission] = useState<(typeof permissionChoices)[number]['id']>('ask')
   const chatPreferences = useSampleChatPreferences()
   const [atLogin, setAtLogin] = useState(false)
   const [tells, setTells] = useState<Telling[]>(tellings.filter(({ usual }) => usual).map(({ id }) => id))
@@ -264,6 +274,17 @@ export function SettingsSideGallery() {
         />
       )
     }
+    if (where === '/preferences/permissions') return (
+      <div className="prefs">
+        <PreferencesHead on="permissions" />
+        <PreferencesColumn label="Preferences, Permissions" place="permissions">
+          <div className="permissions" data-setting="permissions">
+            <h2>What agents can do without asking</h2>
+            <Choices label="All chats" look="steps" choices={permissionChoices} value={permission} onChange={setPermission} />
+          </div>
+        </PreferencesColumn>
+      </div>
+    )
     if (where === '/preferences/chats') return chatPreferences
     if (where === '/preferences/backups') {
       return (

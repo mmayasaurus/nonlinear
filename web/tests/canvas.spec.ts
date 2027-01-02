@@ -202,6 +202,26 @@ test('a picture is touched up in its place, its original stays, and a saved draw
   expect(touched).toMatchObject({ width: photo?.height, height: photo?.width, customData: { touched: { from: photo?.fileId, steps: [{ turn: 1 }, { fill: {} }] } } })
   expect(touched?.fileId).not.toBe(photo?.fileId)
 
+  // Cropped on the canvas after that, it opens cropped, and nothing of it is stretched or comes back.
+  await page.evaluate(() => {
+    const { server } = window.canvased
+    const body = [...server.things.values()][0]?.body as { height: number }
+    server.save('owner', server.row.change, '', [{ whole: { ...body, height: body.height / 2, crop: { x: 0, y: 0, width: 100, height: 100, naturalWidth: 100, naturalHeight: 200 } } }])
+  })
+  await expect(async () => {
+    await page.getByRole('button', { name: 'Touch up…' }).click()
+    try {
+      await expect(editor.getByRole('textbox', { name: 'Height' })).toHaveValue('100', { timeout: 1_000 })
+    } catch (why) {
+      await editor.getByRole('button', { name: 'Close', exact: true }).click()
+      throw why
+    }
+  }).toPass()
+  await editor.getByRole('button', { name: 'Flip left to right' }).click()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect.poll(async () => (await kept())[0]).toMatchObject({ width: 100, height: 100, customData: { touched: { steps: [{ turn: 1 }, { fill: {} }, { crop: { x: 0, y: 0, w: 100, h: 100 } }, { mirror: 'x' }] } } })
+
   await page.getByRole('button', { name: 'Touch up…' }).click()
   await editor.getByRole('button', { name: 'Remove background' }).click()
   await expect(editor.getByText('only in the Nonlinear app for Mac')).toBeVisible()

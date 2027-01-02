@@ -131,7 +131,8 @@ function OneCanvas({ has, count, isOff, backup }: { has: string | null; count: n
       askable={crew}
       waiting={has === 'waiting' ? ['agent-a'] : []}
       title={title}
-      issues={[{ id: 'TST-14', title: 'Answer a question from the lock screen' }, { id: 'TST-9', title: 'Drag a card between columns' }]}
+      issues={{ found: [{ id: 'TST-14', title: 'Answer a question from the lock screen' }, { id: 'TST-9', title: 'Drag a card between columns' }] }}
+      onFindIssue={() => undefined}
       issueHref={(id) => `/issue/${id}`}
       onPick={(pick) => { server.pick(pick); return Promise.resolve() }}
       onIssue={({ note, title: called }) => {
