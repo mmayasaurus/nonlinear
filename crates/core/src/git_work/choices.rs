@@ -398,10 +398,10 @@ impl Store {
     ) -> Result<(), CoreError> {
         // Two windows can offer the same unlinked pull. A changed head, title or
         // link invalidates the offer and rolls the whole creation back.
-        let (name, github, number, state): (String, i64, u32, String) = tx
+        let (name, github, number, state, stored): (String, i64, u32, String, String) = tx
             .conn
             .query_row(
-                "SELECT r.name,r.github_id,p.number,p.state FROM pull_requests p
+                "SELECT r.name,r.github_id,p.number,p.state,p.title FROM pull_requests p
              JOIN repos r ON r.id=p.repo_id JOIN repo_teams rt ON rt.repo_id=r.id
              WHERE p.id=?1 AND p.commit_id=?2 AND p.state IN ('open','draft')
                 AND rt.team_id=?3 AND rt.linked_at IS NOT NULL AND r.github_id IS NOT NULL
@@ -409,15 +409,18 @@ impl Store {
                     JOIN teams t ON t.id=i.team_id WHERE ip.pull_id=p.id AND ip.kind<>'not'
                     AND i.trashed_at IS NULL AND t.trashed_at IS NULL)",
                 params![pull, head, issue.team],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
             .ok_or_else(changed)?;
-        if self
-            .pull_looks()
-            .get(github, number, head, crate::pulls::state_of(&state)?)
-            .is_none_or(|look| look.title != title)
-        {
+        let shown = super::queue::title(
+            self.pull_looks()
+                .get(github, number, head, crate::pulls::state_of(&state)?),
+            stored,
+            &name,
+            number,
+        );
+        if shown != title {
             return Err(changed());
         }
         // A link alone must never promise that merging finishes the issue.

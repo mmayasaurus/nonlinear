@@ -18,4 +18,6 @@ test('a partial review puts away only confirmed drafts that still match the ones
     { kind: 'reply', thread: 'one' }, { kind: 'reply', thread: 'two' }, { kind: 'resolved', thread: 'one' }, { kind: 'resolved', thread: 'two' },
   ] }))
   expect(writing.putAway.mock.calls).toEqual([['reply one', 'First reply'], ['resolve one', 'Mark as resolved']])
+  putAwaySent(writing, current, included, completed({ completed: [{ kind: 'comment' }] }))
+  expect(writing.putAway).toHaveBeenLastCalledWith('review', 'Summary')
 })

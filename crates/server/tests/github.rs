@@ -1916,10 +1916,12 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
     give("details", details.clone());
     let mut node = details["data"]["repository"]["pullRequest"].clone();
     node["repository"] = json!({"databaseId":1000,"nameWithOwner":REPO,"isPrivate":true});
+    let mut conversation = node["reviewThreads"]["nodes"][0].clone();
+    conversation["pullRequest"] = json!({"id":"pull-1"});
     let confirm = |who: &str| {
         give(
             "confirm",
-            json!({"data":{"viewer":{"login":who},"node":node}}),
+            json!({"data":{"viewer":{"login":who},"node":node,"thread":conversation}}),
         )
     };
     let questions = || {
@@ -1980,9 +1982,17 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
             until("the reply was sent", || gh.asked("reply") == 1);
             let mut later = node.clone();
             later["updatedAt"] = json!("2026-12-29T00:00:00Z");
+            let mut with_reply = conversation.clone();
+            let comments = &mut with_reply["comments"];
+            let mut own = comments["nodes"][0].clone();
+            own["id"] = json!("reply-1");
+            own["viewerDidAuthor"] = json!(true);
+            own["body"] = batch["send_review"]["replies"]["thread-1"]["text"].clone();
+            comments["nodes"].as_array_mut().unwrap().push(own);
+            comments["totalCount"] = json!(2);
             give(
                 "confirm",
-                json!({"data":{"viewer":{"login":"agent-a"},"node":later}}),
+                json!({"data":{"viewer":{"login":"agent-a"},"node":later,"thread":with_reply}}),
             );
         });
         s.asks(&batch)
@@ -2051,6 +2061,31 @@ fn one_confirmation_and_no_second_post_even_after_a_partial_or_lost_answer() {
     for _ in 0..2 {
         assert!(s.asks(&again).refused(400).contains("didn’t confirm"));
     }
+    // An unconfirmed comment cannot prevent a different reply, and declining
+    // the question still retires the resolution we confirmed earlier.
+    let mut mixed = again.clone();
+    mixed["send_review"]["replies"]["thread-1"] =
+        json!({"from":"reply-2","text":"One more reply."});
+    s.desk.prepare(Answers::default());
+    let declined = s.asks(&mixed);
+    assert!(declined.refused(400).contains("Review comment"));
+    assert_eq!(
+        declined.json()["detail"]["completed"],
+        json!([{"kind":"resolved","thread":"thread-1"}])
+    );
+    let dialog = questions().pop().unwrap();
+    assert!(dialog.contains("One more reply.") && !dialog.contains("Keep this draft."));
+    says_yes(&s);
+    let partial = s.asks(&mixed);
+    assert!(partial.refused(400).contains("Review comment"));
+    assert_eq!(
+        partial.json()["detail"]["completed"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!((gh.asked("reply"), gh.asked("comment")), (2, 3));
     // Only a new matching review accounts for the lost answer.
     let reviews = &mut details["data"]["repository"]["pullRequest"]["reviews"];
     let mut new = reviews["nodes"][0].clone();
@@ -2076,15 +2111,14 @@ fn the_queue_counts_waits_locally_and_filing_an_outside_pull_is_one_change() {
     one["mergeable"] = json!("CONFLICTING");
     let mut two = pull(2, "another-branch", BEFORE);
     two["title"] = json!("These words came from GitHub");
-    gh.has(REPO, &[one, two]);
+    gh.has(REPO, &[one, two, pull(3, "unlinked", BEFORE)]);
     link(&s, &[], &[REPO]);
-    let queue = || {
-        s.asks(&json!({"review_queue":{"team":"TST","project":null}}))
-            .ok()
-    };
-    until("the queue has the two pull requests", || {
+    let query = json!({"review_queue":{"team":"TST","project":null,
+        "page":{"queue":false,"filter":null,"pull":null,"offset":0,"limit":100}}});
+    let queue = || s.asks(&query).ok()["rows"].take();
+    until("the queue has the three pull requests", || {
         queue().as_array().is_some_and(|rows| {
-            rows.len() == 2 && rows.iter().all(|p| p["mark"]["status"].is_object())
+            rows.len() == 3 && rows.iter().all(|p| p["mark"]["status"].is_object())
         })
     });
     let item = |n: u32| {
@@ -2100,6 +2134,46 @@ fn the_queue_counts_waits_locally_and_filing_an_outside_pull_is_one_change() {
     assert_eq!(item(1)["conflict"], true);
     let offer = item(2);
     assert_eq!(offer["issues"], json!([]));
+    let mut page = query.clone();
+    page["review_queue"]["page"]["limit"] = json!(1);
+    page["review_queue"]["page"]["offset"] = json!(2);
+    let last = s.asks(&page).ok();
+    assert_eq!(last["total"], 3);
+    assert_eq!(last["rows"], json!([offer]));
+    assert_eq!(last["filters"]["conflict"], 1);
+    let project = s
+        .store
+        .add_project(
+            &owner_ctx(),
+            serde_json::from_value(json!({"team":"TST","name":"Shared"})).unwrap(),
+        )
+        .unwrap();
+    s.store.add_team(&owner_ctx(), "OTH", "Other").unwrap();
+    s.store.write(&owner_ctx(), "seed", &project, |tx| {
+        tx.conn.execute("INSERT INTO project_teams(project_id,team_id) SELECT ?1,id FROM teams WHERE prefix='OTH'", [project])?;
+        tx.event("seed", None, Value::Null, Value::Null)
+    }).unwrap();
+    s.store
+        .edit(
+            &owner_ctx(),
+            &[Edit {
+                what: What::Issue(id.clone()),
+                changes: vec![Change {
+                    field: Field::Project,
+                    from: Value::Null,
+                    to: json!(project),
+                }],
+            }],
+        )
+        .unwrap();
+    let mut shared = query.clone();
+    shared["review_queue"]["project"] = json!(project);
+    for team in ["TST", "OTH"] {
+        shared["review_queue"]["team"] = json!(team);
+        let view = s.asks(&shared).ok();
+        assert_eq!(view["total"], 1);
+        assert_eq!(view["rows"][0]["mark"]["number"], 1);
+    }
     let mut file = json!({"issue_for_pull":{
         "team":"TST", "project":null, "pull":offer["pull"], "head":offer["head"], "title":offer["title"], "anyway":true
     }});
@@ -2119,6 +2193,31 @@ fn the_queue_counts_waits_locally_and_filing_an_outside_pull_is_one_change() {
         .unwrap();
     assert_eq!(item(2)["issues"], json!([]));
     assert_eq!(gh.asked("details"), 0);
+    // No cached look or background poll after a restart. The title on the
+    // offer must still be accepted, including the fallback for unlinked pulls.
+    let restarted = Open::on(s.leave(), CopyKind::Test, |_| ());
+    let list = restarted.asks(&query).ok();
+    assert_eq!(list["groups"]["unlinked"], 2);
+    for row in list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["issues"] == json!([]))
+    {
+        assert!(!row["title"].as_str().unwrap().is_empty());
+        for key in ["pull", "head", "title"] {
+            file["issue_for_pull"][key] = row[key].clone();
+        }
+        let made = restarted.asks(&file).ok();
+        assert_eq!(
+            restarted
+                .store
+                .view_issue(made["id"].as_str().unwrap())
+                .unwrap()
+                .title,
+            row["title"]
+        );
+    }
 }
 
 // ---- Sending a review after the Mac has asked. ----
@@ -2265,4 +2364,55 @@ fn a_review_without_a_receipt_warns_before_repeating_our_own_words() {
     );
     assert!(words.contains("line 1 (resolved)"), "{words}");
     assert_eq!(gh.asked("reply"), 2);
+}
+
+#[test]
+fn a_new_reply_stops_a_resolution_and_an_already_resolved_thread_needs_no_post() {
+    let gh = Gh::new();
+    let s = open(&gh);
+    let (pull, head, base) = for_review(&gh, &s);
+    let (mut details, mut confirm) = ready_to_send(&gh, &base, &head);
+    says_yes(&s);
+    let batch = json!({"send_review":{"pull":pull,"head":head,"base":base,"viewer":"agent-a",
+        "replies":{"thread-1":{"from":"one","text":"Please check."}},
+        "resolve":{"thread-1":"resolve"},"body":null}});
+    let mut thread = confirm["data"]["node"]["reviewThreads"]["nodes"][0].clone();
+    thread["pullRequest"] = json!({"id":"pull-1"});
+    let comments = &mut thread["comments"];
+    let mut other = comments["nodes"][0].clone();
+    other["id"] = json!("another");
+    other["body"] = json!("Please wait.");
+    // Our acknowledged reply is last. A new reply just before it still counts.
+    let mut own = comments["nodes"][0].clone();
+    own["id"] = json!("reply-9");
+    own["body"] = json!("Please check.");
+    own["viewerDidAuthor"] = json!(true);
+    comments["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .extend([other, own]);
+    comments["totalCount"] = json!(3);
+    confirm["data"]["thread"] = thread;
+    gives(&gh, "confirm", &confirm);
+    let refused = s.asks(&batch);
+    assert!(refused.refused(400).contains("thread at src/a.rs"));
+    assert_eq!((gh.asked("reply"), gh.asked("resolve")), (1, 0));
+    // After a refresh the owner can confirm the new conversation. Lose that
+    // answer, then see the resolution on the next check without posting twice.
+    details["data"]["repository"]["pullRequest"]["reviewThreads"]["nodes"][0] =
+        confirm["data"]["thread"].clone();
+    gives(&gh, "details", &details);
+    gh.prints("resolve", 1, "");
+    let lost = s.asks(&batch);
+    let why = lost.refused(400);
+    assert!(
+        why.contains("didn’t confirm") && why.contains("Resolve the thread"),
+        "{why}"
+    );
+    assert_eq!(gh.asked("resolve"), 1);
+    confirm["data"]["thread"]["isResolved"] = json!(true);
+    confirm["data"]["node"]["updatedAt"] = json!("2026-12-29T00:00:00Z");
+    gives(&gh, "confirm", &confirm);
+    s.asks(&batch).ok();
+    assert_eq!((gh.asked("reply"), gh.asked("resolve")), (1, 1));
 }

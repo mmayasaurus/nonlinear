@@ -535,7 +535,7 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   code_look: CodeLook
   pull_review: import('../wire/PullReview.ts').PullReview
   review_file: CodeFile
-  review_queue: import('../wire/QueuePull.ts').QueuePull[]
+  review_queue: import('../wire/QueueRows.ts').QueueRows
   issue_for_pull: Filed
   send_review: null
   code_file: CodeFile

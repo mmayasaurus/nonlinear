@@ -1,4 +1,4 @@
-import { createContext, use, useRef, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useId, useRef, useState, type ReactNode } from 'react'
 import { whileAway } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { textOf, type Drafting } from '../../parts/drafts.ts'
@@ -19,8 +19,9 @@ import type { ReviewFile } from '../../wire/ReviewFile.ts'
 import type { ReviewThread } from '../../wire/ReviewThread.ts'
 import { Problem, useSendingTold } from '../panes/sending.tsx'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
+import { asOneLine } from '../said/folders.ts'
 import { linesCalled } from './notes.tsx'
-import { completed, putAwaySent, replyTo, resolve, summary } from './review-drafts.ts'
+import { completed, isReviewNote, putAwaySent, replyTo, resolve, summary } from './review-drafts.ts'
 import { ReviewNotes } from './review-notes.tsx'
 
 const skip = (name: string) => `leave out ${name}`
@@ -44,20 +45,28 @@ interface Writing {
   head: string
   about: string
   writing: Drafting
+  available: (name: string) => () => void
   off: string | undefined
 }
 
 const Answer = createContext<Writing | null>(null)
 export const ReviewSource = createContext<{ file: ReviewFile; code: CodeFile | undefined } | null>(null)
 
+function locationOf(thread: ReviewThread) {
+  const lines = thread.to === null ? 'file comment' : linesCalled({ from: thread.from ?? thread.to, to: thread.to })
+  return `${asOneLine(thread.path)}, ${thread.outdated ? 'original ' : ''}${lines}`
+}
+
 export function ReviewActions({ thread }: { thread: ReviewThread }) {
   const here = use(Answer)
+  const resolveLabel = useId()
+  const location = locationOf(thread)
   const source = use(ReviewSource)
   const store = useStore()
   const active = usePaneActive()
   const [open, edit] = useState(false)
   if (!here || source?.file.hidden) return null
-  const { issue, head, about, writing, off } = here
+  const { issue, head, about, writing, off, available } = here
   const reply = replyTo(thread.id)
   const mark = resolve(thread.id)
   const text = textOf(writing, reply)
@@ -69,16 +78,19 @@ export function ReviewActions({ thread }: { thread: ReviewThread }) {
   }
   return (
     <footer className="review-actions">
-      {open || text ? <Field label="Reply" lines={2} look="medium" autoFocus={active && open} off={whileAway(off)}
+      {open || text ? <Field label={`Reply at ${location}`} lines={2} look="medium" autoFocus={active && open} off={whileAway(off)}
         value={text} onChange={(words) => { edit(true); writePost(writing, reply, words) }}
         hint={textOf(writing, skip(reply)) ? 'Left out of this review' : 'Not sent yet'} />
-        : <Button size="snug" onPress={() => { edit(true) }}>Reply</Button>}
-      {(!thread.resolved || marked) && <Tick label="Mark as resolved" isSelected={marked}
-        onChange={(on) => {
-          if (on) writing.write(mark, 'Mark as resolved', crypto.randomUUID(), 'choice')
-          else writing.throwAway(mark)
-        }} />}
-      {issue && <ReviewNotes {...{ issue, thread, head, off, append }} file={source?.file} code={source?.code} />}
+        : <Button size="snug" label={`Reply at ${location}`} onPress={() => { edit(true) }}>Reply</Button>}
+      {(!thread.resolved || marked) && <>
+        <span id={resolveLabel} className="unseen">Mark as resolved at {location}</span>
+        <Tick label="Mark as resolved" aria-labelledby={resolveLabel} isSelected={marked}
+          onChange={(on) => {
+            if (on) writing.write(mark, 'Mark as resolved', crypto.randomUUID(), 'choice')
+            else writing.throwAway(mark)
+          }} />
+      </>}
+      {issue && <ReviewNotes {...{ issue, thread, head, off, append, location, available }} file={source?.file} code={source?.code} />}
     </footer>
   )
 }
@@ -119,21 +131,38 @@ export function ReviewDrafts({ issue, review, pull, off, refresh, loading, child
   const about = `review-${String(pull)}`
   const writing = useDrafts(about)
   const { items, lost } = pending(writing, review)
-  const recovery = (
-    <YouWereWriting {...writing} heading="Unsent review drafts"
-      gone={(name) => lost.has(name) ? 'This draft can’t be included because the review, file or thread is unavailable.' : null} />
-  )
-  if (!review) return <>{children}{!loading && recovery}</>
+  // Register the actual note editors in this pane. A valid location needs
+  // the loaded file as well as the thread and may disappear on refresh.
+  const [places, setPlaces] = useState<ReadonlySet<string>>(new Set())
+  const available = useCallback((name: string) => {
+    setPlaces((before) => new Set(before).add(name))
+    return () => {
+      setPlaces((before) => {
+        const after = new Set(before)
+        after.delete(name)
+        return after
+      })
+    }
+  }, [])
   return (
-    <Answer value={{ issue, head: review.head, about, writing, off }}>
+    <Answer value={review ? { issue, head: review.head, about, writing, off, available } : null}>
       {children}
-      <SendReview {...{ review, pull, items, writing, about, off, refresh }}>{recovery}</SendReview>
+      <SendReview {...{ review, pull, items, writing, about, off, refresh }}>
+        {issue && <UnsentNotes issue={issue.id} places={places} />}
+        <YouWereWriting {...writing} heading="Unsent review drafts"
+          gone={(name) => !loading && lost.has(name) ? 'This draft can’t be included because the review, file or thread is unavailable.' : null} />
+      </SendReview>
     </Answer>
   )
 }
 
-function SendReview({ review, pull, items, writing, about, off, refresh, children }: Omit<ReviewDraftsProps, 'issue' | 'review' | 'loading'> & {
-  review: PullReview
+function UnsentNotes({ issue, places }: { issue: string; places: ReadonlySet<string> }) {
+  const writing = useDrafts(issue)
+  return <YouWereWriting {...writing}
+    gone={(name) => isReviewNote(name) && !places.has(name) ? 'a note for an agent on lines that aren’t shown here' : null} />
+}
+
+function SendReview({ review, pull, items, writing, about, off, refresh, children }: Omit<ReviewDraftsProps, 'issue' | 'loading'> & {
   items: Entry[]
   writing: Drafting
   about: string
@@ -150,9 +179,9 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
   useBelowToasts(bar)
   const included = items.filter((entry) => !entry.leftOut)
   const count = included.length
-  const { head, base, viewer } = review
   const publish = () => {
-    if (off || !count || isSending) return
+    if (!review || off || !count || isSending) return
+    const { head, base, viewer } = review
     const data = store.whichData()
     const post = ({ name, text }: Entry) => ({ text, from: writing.drafts[name]?.from ?? '' })
     const comment = included.find((entry) => entry.name === summary)
@@ -181,14 +210,14 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
     <div className="review-send" ref={bar}>
       <Scroller className="review-send-details" label="Review drafts">
         {children}
-        {(open || body) && <Field label="Review comment" inputRef={commentField} lines={2} look="medium" autoFocus={active && open}
+        {review && (open || body) && <Field label="Review comment" inputRef={commentField} lines={2} look="medium" autoFocus={active && open}
           off={whileAway(unavailable)} value={body} onChange={(text) => { edit(true); writePost(writing, summary, text) }}
           hint={textOf(writing, skip(summary)) ? 'Left out of this review' : 'Sending this review posts a comment without approving the pull request.'} />}
         {expanded && items.length > 0 && <Pending {...{ items, writing, isSending }} />}
         <Problem>{problem}</Problem>
       </Scroller>
-      <div className="review-send-bar">
-        <span><strong>{count} {count === 1 ? 'item' : 'items'} to send</strong> as <AsNamed>{viewer}</AsNamed>
+      {review && <div className="review-send-bar">
+        <span><strong>{count} {count === 1 ? 'item' : 'items'} to send</strong> as <AsNamed>{review.viewer}</AsNamed>
           {' · '}{review.private ? 'Private repository' : 'Anyone can read this'}</span>
         <Button size="snug" aria-expanded={open || !!body} onPress={() => {
           if (body) commentField.current?.focus()
@@ -198,7 +227,7 @@ function SendReview({ review, pull, items, writing, about, off, refresh, childre
         <Button look="primary" off={off ?? (count ? undefined : 'Write a reply, add a review comment or mark a thread as resolved.')} isPending={isSending} onPress={publish}>
           {count ? `Send ${String(count)} to GitHub…` : 'Send to GitHub…'}
         </Button>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -216,7 +245,7 @@ function Pending({ items, writing, isSending }: { items: Entry[]; writing: Draft
             </>}
             {kind !== 'Mark as resolved' && <p><Words>{text}</Words></p>}
           </div>
-          <Button look="text" isPending={isSending} onPress={() => {
+          <Button look="text" label={thread ? `${leftOut ? 'Include' : 'Leave out'} ${kind.toLowerCase()} at ${locationOf(thread)}` : undefined} isPending={isSending} onPress={() => {
             if (leftOut) writing.throwAway(skip(name))
             else writing.write(skip(name), 'yes', '', 'choice')
           }}>{leftOut ? 'Include it' : 'Leave it out'}</Button>

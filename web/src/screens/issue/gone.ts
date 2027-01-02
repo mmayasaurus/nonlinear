@@ -1,3 +1,4 @@
+import { isReviewNote } from '../code/review-drafts.ts'
 import { saidNothing } from '../waiting/sort.ts'
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
@@ -19,6 +20,7 @@ export function goneFrom(
   name: string,
   { vote, fields, request }: { request?: OpinionRound | null | undefined; vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
 ): string | null {
+  if (isReviewNote(name)) return placeInWords(name)
   if (name === WHY) return issue.status_kind === undefined || issue.status_kind === 'triage' ? null : placeInWords(name)
   if (request !== undefined) {
     const plan = /^plan (\d+) /.exec(name)
@@ -54,6 +56,7 @@ export function goneFrom(
 
 /** The same for an issue that has no page any more: then no draft has its place. */
 export function placeInWords(name: string): string {
+  if (isReviewNote(name)) return 'a note for an agent in a pull request'
   if (name === WHY) return 'why you wanted to decline this issue'
   if (name.startsWith('opinion ')) return name.endsWith(' time') ? 'a deadline for opinions' : 'a request for opinions'
   if (name.startsWith('plan ')) {

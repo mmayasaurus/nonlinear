@@ -59,6 +59,7 @@ fn post(node: &Value, review: bool) -> Result<ReviewPost, No> {
         )
     };
     Ok(ReviewPost {
+        id: look::text(&node["id"]).ok_or(No::Odd)?,
         author,
         bot,
         mine: node["viewerDidAuthor"].as_bool().ok_or(No::Odd)?,
@@ -156,7 +157,7 @@ pub(super) fn same_pull(node: &Value, review: &PullReview, updated: Option<Ms>) 
 }
 
 impl GitHub {
-    async fn conversation(
+    pub(super) async fn conversation(
         &self,
         app: &App,
         review: &PullReview,

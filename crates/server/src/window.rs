@@ -735,7 +735,7 @@ pub(crate) async fn answer(
             }).await
         }
 
-        WindowOp::ReviewQueue {team,project} => at_the_store(app, move |app| value(app.store.review_queue(&team,project))).await,
+        WindowOp::ReviewQueue {team,project,page} => at_the_store(app, move |app| value(app.store.review_queue(&team,project,&page))).await,
         WindowOp::IssueForPull {team,project,pull,head,title,anyway} => at_the_store(app, move |app| {
             let new = nonlinear_wire::NewIssue {
                 team:Some(team), project, title, outside:true, ..Default::default()
@@ -748,12 +748,12 @@ pub(crate) async fn answer(
             let pending = app.github.prepare_review(&app, batch).await?;
             if let Some(words) = pending.question() {
                 let yes = ask(&app, window, Arc::clone(&turn), nothing_first,
-                    move |desk, ()| Ok(desk.yes(&words, SEND_REVIEW))).await?;
+                    move |desk, ()| Ok(desk.yes(&words, SEND_REVIEW))).await.map_err(|why| pending.stopped(why))?;
                 if !yes {
-                    return Err(Refusal::invalid("Nothing was sent. Your drafts are still here."));
+                    return Err(pending.stopped(Refusal::invalid("Nothing was sent. Your unsent drafts are still here.")));
                 }
-                app.github.send_review(&app, pending).await?;
             }
+            app.github.send_review(&app, pending).await?;
             Ok(Value::Null)
         }
         WindowOp::PullReview {pull,head} => value_of(app.github.review(&app,pull,head).await),

@@ -565,6 +565,7 @@ pub struct ReviewThread {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct ReviewPost {
+    pub id: String,
     pub author: Option<String>,
     pub bot: bool,
     pub mine: bool,
@@ -602,6 +603,7 @@ pub struct ReviewDraft {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct QueuePull {
+    pub group: QueueGroup,
     pub pull: i64,
     pub head: String,
     pub title: String,
@@ -620,4 +622,52 @@ pub struct QueueIssue {
     pub title: String,
     pub agent: Option<String>,
     pub outside: bool,
+}
+
+/// Filter and order the whole queue before taking a page. A link can open a
+/// single pull even when its row would be many pages away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct QueuePage {
+    pub queue: bool,
+    pub filter: Option<QueueFilter>,
+    pub pull: Option<i64>,
+    pub offset: u32,
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum QueueFilter {
+    Clean,
+    Failed,
+    Threads,
+    Conflict,
+    Draft,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "snake_case")]
+pub enum QueueGroup {
+    Clean,
+    Blocked,
+    Waiting,
+    Unknown,
+    Draft,
+    Merged,
+    Closed,
+    Unlinked,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct QueueRows {
+    pub rows: Vec<QueuePull>,
+    pub total: usize,
+    pub filters: std::collections::BTreeMap<QueueFilter, usize>,
+    pub groups: std::collections::BTreeMap<QueueGroup, usize>,
+    pub checked: Option<Ms>,
+    pub valid_until: Option<Ms>,
 }

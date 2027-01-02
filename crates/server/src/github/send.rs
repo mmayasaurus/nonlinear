@@ -27,6 +27,8 @@ pub(crate) struct Pending {
     updated: Ms,
     actions: Vec<Action>,
     completed: Vec<Expected>,
+    uncertain: Vec<String>,
+    replies: std::collections::HashMap<String, String>,
 }
 
 struct Action {
@@ -74,6 +76,12 @@ struct Receipt {
     matches: usize,
 }
 
+enum Attempt {
+    New(Receipt),
+    Done,
+    Unconfirmed,
+}
+
 impl Receipt {
     fn ctx(&self, stage: &str) -> Ctx {
         let digest = Sha256::new()
@@ -99,31 +107,43 @@ impl Receipt {
         Ok((first, previously))
     }
 
-    fn pending(store: &Store, identity: Value, matches: usize) -> Result<Option<Self>, Refusal> {
+    fn pending(
+        store: &Store,
+        identity: Value,
+        matches: usize,
+        resolving: bool,
+    ) -> Result<Attempt, Refusal> {
         let mut receipt = Self {
             key: Sha256::digest(identity.to_string()).into(),
             attempt: 0,
             matches,
         };
-        while store.has_answered(&receipt.ctx("refused"))? {
-            receipt.attempt += 1;
+        loop {
+            if store.has_answered(&receipt.ctx("refused"))? {
+                receipt.attempt += 1;
+                continue;
+            }
+            if !store.has_answered(&receipt.ctx("asked"))? {
+                return Ok(Attempt::New(receipt));
+            }
+            if store.has_answered(&receipt.ctx("sent"))? {
+                return Ok(Attempt::Done);
+            }
+            // The fresh snapshot shows an open thread. A new confirmation
+            // can offer to resolve it, without posting any words a second time.
+            if resolving {
+                receipt.attempt += 1;
+                continue;
+            }
+            if matches > 0
+                && let Ok((false, before)) = receipt.note(store, "asked")
+                && matches > before
+            {
+                receipt.note(store, "sent")?;
+                return Ok(Attempt::Done);
+            }
+            return Ok(Attempt::Unconfirmed);
         }
-        if !store.has_answered(&receipt.ctx("asked"))? {
-            return Ok(Some(receipt));
-        }
-        if store.has_answered(&receipt.ctx("sent"))? {
-            return Ok(None);
-        }
-        // Identical words from an earlier review don't prove this attempt
-        // reached GitHub. A forgotten answer can't prove it either.
-        if matches > 0
-            && let Ok((false, before)) = receipt.note(store, "asked")
-            && matches > before
-        {
-            receipt.note(store, "sent")?;
-            return Ok(None);
-        }
-        Err(Refusal::invalid(UNKNOWN))
     }
 }
 
@@ -159,6 +179,21 @@ fn location(thread: &ReviewThread) -> Result<String, Refusal> {
 }
 
 impl Pending {
+    pub(crate) fn stopped(&self, mut why: Refusal) -> Refusal {
+        why.detail = json!({"completed":self.completed});
+        if !self.uncertain.is_empty() {
+            if !why.message.is_empty() {
+                why.message.push('\n');
+            }
+            why.message.push_str("GitHub didn’t confirm these earlier posts. Nonlinear left them out. Check them on GitHub and refresh the review.");
+            for name in &self.uncertain {
+                why.message.push('\n');
+                why.message.push_str(name);
+            }
+        }
+        why
+    }
+
     pub(crate) fn question(&self) -> Option<String> {
         if self.actions.is_empty() {
             return None;
@@ -178,6 +213,10 @@ impl Pending {
                 words.push_str("You already posted these words here.\n");
             }
             words.push_str(&action.label);
+        }
+        if !self.uncertain.is_empty() {
+            words.push_str("\n\nLeft out because GitHub didn’t confirm an earlier post\n");
+            words.push_str(&self.uncertain.join("\n"));
         }
         Some(words)
     }
@@ -226,24 +265,28 @@ impl Pending {
                 .iter()
                 .filter(|p| p.mine && p.body == body)
                 .count();
-            if let Some(receipt) =
-                Receipt::pending(store, identity("reply", &id, &body, &draft.from), seen)?
-            {
-                self.actions.push(Action {
-                    label: format!("Reply at {}\n{}", location(target)?, quoted(&body)?),
+            let name = format!("Reply at {}", location(target)?);
+            match Receipt::pending(
+                store,
+                identity("reply", &id, &body, &draft.from),
+                seen,
+                false,
+            )? {
+                Attempt::New(receipt) => self.actions.push(Action {
+                    label: format!("{name}\n{}", quoted(&body)?),
                     mutation: Question::review(ReviewQuery::Reply, json!({"id":id,"body":body})),
                     receipt,
                     expected: Expected::Reply(id),
-                });
-            } else {
-                self.completed.push(Expected::Reply(id));
+                }),
+                Attempt::Done => self.completed.push(Expected::Reply(id)),
+                Attempt::Unconfirmed => self.uncertain.push(name),
             }
         }
         for (id, choice) in batch.resolve {
             let target = thread(&id)?;
             if !target.resolved
-                && let Some(receipt) =
-                    Receipt::pending(store, identity("resolve", &id, "", &choice), 0)?
+                && let Attempt::New(receipt) =
+                    Receipt::pending(store, identity("resolve", &id, "", &choice), 0, true)?
             {
                 self.actions.push(Action {
                     label: format!("Resolve the thread at {}", location(target)?),
@@ -255,7 +298,7 @@ impl Pending {
                 self.completed.push(Expected::Resolved(id));
             }
         }
-        let Some(draft) = batch.body else {
+        let Some(draft) = batch.body.filter(|draft| !draft.text.is_empty()) else {
             return Ok(());
         };
         let body = draft.text;
@@ -264,26 +307,24 @@ impl Pending {
             .iter()
             .filter(|p| p.mine && p.body == body && p.state.as_deref() == Some("COMMENTED"))
             .count();
-        if !body.is_empty()
-            && let Some(receipt) = Receipt::pending(
-                store,
-                identity("comment", &review.id, &body, &draft.from),
-                seen,
-            )?
-        {
-            self.actions.push(Action {
+        match Receipt::pending(
+            store,
+            identity("comment", &review.id, &body, &draft.from),
+            seen,
+            false,
+        )? {
+            Attempt::New(receipt) => self.actions.push(Action {
                 label: format!("Review comment\n{}", quoted(&body)?),
-                // A new COMMENT in one request. Never submit a pending review that
-                // could contain other drafts written on GitHub.
+                // Never submit a pending review containing drafts from GitHub.
                 mutation: Question::review(
                     ReviewQuery::Comment,
                     json!({"id":review.id,"head":review.head,"body":body}),
                 ),
                 receipt,
                 expected: Expected::Comment,
-            });
-        } else if !body.is_empty() {
-            self.completed.push(Expected::Comment);
+            }),
+            Attempt::Done => self.completed.push(Expected::Comment),
+            Attempt::Unconfirmed => self.uncertain.push("Review comment".into()),
         }
         Ok(())
     }
@@ -312,11 +353,12 @@ impl GitHub {
                 updated,
                 actions: vec![],
                 completed: vec![],
+                uncertain: vec![],
+                replies: Default::default(),
             };
-            if let Err(mut why) = pending.collect(&store, batch) {
-                why.detail = json!({"completed": pending.completed});
-                return Err(why);
-            }
+            pending
+                .collect(&store, batch)
+                .map_err(|why| pending.stopped(why))?;
             Ok(pending)
         })
         .await?
@@ -333,13 +375,23 @@ impl GitHub {
                 sleep(Duration::from_secs(1)).await;
             }
             if let Err(mut why) = self.send_one(app, &mut pending, action, &mut sent).await {
-                why.detail = json!({"completed": pending.completed});
                 for name in sent {
                     why.message.push('\n');
                     why.message.push_str(&name);
                 }
-                return Err(why);
+                return Err(pending.stopped(why));
             }
+        }
+        if !pending.uncertain.is_empty() {
+            let mut message = String::new();
+            if !sent.is_empty() {
+                message = format!(
+                    "GitHub confirmed {} of the selected items.\n{}",
+                    sent.len(),
+                    sent.join("\n")
+                );
+            }
+            return Err(pending.stopped(Refusal::invalid(message)));
         }
         Ok(())
     }
@@ -349,11 +401,21 @@ impl GitHub {
         app: &Arc<App>,
         pending: &Pending,
         first: bool,
-    ) -> Result<(), Refusal> {
+        expected: &Expected,
+    ) -> Result<bool, Refusal> {
         let review = &pending.review;
         // A previous post of our own may have changed updatedAt. Neither it
         // nor a long pause can authorise a different account or destination.
-        let check = Question::review(ReviewQuery::Confirm, json!({"id":review.id}));
+        let resolving = match expected {
+            Expected::Resolved(id) => Some(id),
+            _ => None,
+        };
+        let check = Question::review(
+            ReviewQuery::Confirm,
+            json!({
+                "id":review.id, "thread":resolving.unwrap_or(&review.id), "resolving":resolving.is_some()
+            }),
+        );
         let data = self
             .graph(app, check)
             .await
@@ -379,12 +441,53 @@ impl GitHub {
                 "The repository’s visibility changed. Check who can read it and refresh the review.",
             ));
         }
+        let thread = &data["thread"];
+        let already_resolved = resolving.is_some_and(|id| {
+            thread["id"] == *id
+                && thread["pullRequest"]["id"] == review.id
+                && thread["isResolved"] == true
+        });
         if node["number"] != pending.number
-            || !details::same_pull(node, review, first.then_some(pending.updated))
+            || !details::same_pull(
+                node,
+                review,
+                (first && !already_resolved).then_some(pending.updated),
+            )
         {
             return Err(Refusal::invalid(
                 "The pull request changed. Refresh the review before sending.",
             ));
+        }
+        if let Some(id) = resolving {
+            let original = review
+                .threads
+                .iter()
+                .find(|t| t.id == *id)
+                .ok_or_else(refresh)?;
+            if thread["id"] != *id || thread["pullRequest"]["id"] != review.id {
+                return Err(refresh());
+            }
+            if already_resolved {
+                return Ok(false);
+            }
+            let at = nonlinear_wire::pull_facts::time(&node["updatedAt"]).ok_or_else(refresh)?;
+            let mut current = self
+                .conversation(app, review, at, thread)
+                .await
+                .map_err(|why| self.review_error(app, why))?;
+            // Exempt only the exact reply GitHub just acknowledged for this thread.
+            let ours = pending.replies.get(id).is_none_or(|reply| {
+                current
+                    .comments
+                    .pop()
+                    .is_some_and(|post| post.mine && post.id == *reply)
+            });
+            if !ours || &current != original {
+                return Err(Refusal::invalid(format!(
+                    "The thread at {} changed. Refresh the review and read it before resolving.",
+                    location(original)?
+                )));
+            }
         }
         let (name, github_id, number) = review::target(app, pending.pull, &review.head).await?;
         if name != pending.repo || github_id != pending.github_id || number != pending.number {
@@ -393,7 +496,7 @@ impl GitHub {
         if lock(&self.limits).until(app.store.now()).is_some() {
             return Err(Refusal::invalid(LIMIT));
         }
-        Ok(())
+        Ok(true)
     }
 
     async fn send_one(
@@ -409,20 +512,28 @@ impl GitHub {
                 .push_str(&format!(" GitHub confirmed {count} of the selected items."));
             why
         };
-        self.check_review(app, pending, count == 0)
+        if !self
+            .check_review(app, pending, count == 0, &action.expected)
             .await
-            .map_err(with_count)?;
+            .map_err(with_count)?
+        {
+            pending.completed.push(action.expected);
+            return Ok(());
+        }
         if self.rest_for_work().is_some() {
             return Err(Refusal::invalid(format!(
                 "Nonlinear paused sending. So far, {count} of the selected items went through. Your remaining drafts are still here. Try again in a minute."
             )));
         }
         let store = Arc::clone(&app.store);
+        let name = action.label.lines().next().unwrap_or_default().to_owned();
+        let unknown = format!("{name}\n{UNKNOWN}");
+        let duplicate = unknown.clone();
         let receipt = blocking(move || {
             let receipt = action.receipt;
             let (first, _) = receipt.note(&store, "asked")?;
             if !first {
-                return Err(Refusal::invalid(UNKNOWN));
+                return Err(Refusal::invalid(duplicate));
             }
             Ok(receipt)
         })
@@ -433,15 +544,22 @@ impl GitHub {
             Ok((answer, _)) => {
                 let (root, limited) = self.graph_response(app, &answer, app.store.now());
                 if action.expected.accepted(&root["data"]) {
+                    if let Expected::Reply(id) = &action.expected
+                        && let Some(reply) =
+                            root["data"]["addPullRequestReviewThreadReply"]["comment"]["id"]
+                                .as_str()
+                    {
+                        pending.replies.insert(id.clone(), reply.to_owned());
+                    }
                     None
                 } else {
                     let reason = rejected(&root, limited)
-                        .ok_or_else(|| with_count(Refusal::invalid(UNKNOWN)))?;
+                        .ok_or_else(|| with_count(Refusal::invalid(unknown)))?;
                     Some(NotSent::Rejected(reason))
                 }
             }
             Err((_, Some(why))) => Some(why),
-            Err((_, None)) => return Err(with_count(Refusal::invalid(UNKNOWN))),
+            Err((_, None)) => return Err(with_count(Refusal::invalid(unknown))),
         };
         let store = Arc::clone(&app.store);
         if let Some(reason) = refusal {
@@ -467,7 +585,7 @@ impl GitHub {
         // Even if the receipt can't be saved, the window must put away the
         // confirmed draft. The earlier "asked" still prevents a second post.
         pending.completed.push(action.expected);
-        sent.push(action.label.lines().next().unwrap_or_default().to_owned());
+        sent.push(name);
         blocking(move || receipt.note(&store, "sent"))
             .await
             .and_then(|result| result)

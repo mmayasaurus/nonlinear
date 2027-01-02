@@ -3,6 +3,9 @@ import type { Drafting } from '../../parts/drafts.ts'
 export const replyTo = (id: string) => `reply ${id}`
 export const resolve = (id: string) => `resolve ${id}`
 export const summary = 'review'
+export const noteAt = (id: string) => `review note ${id}`
+export const recipientAt = (id: string) => `review note for ${id}`
+export const isReviewNote = (name: string) => name.startsWith(noteAt('')) && !name.startsWith(recipientAt(''))
 
 /** On a partial refusal only the server knows which items went through. */
 export function completed(detail: unknown): Set<string> {

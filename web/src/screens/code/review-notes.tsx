@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { offToWrite } from '../../parts/away.ts'
 import { Button } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -17,6 +17,7 @@ import { markedLines, type Marked } from './changes.tsx'
 import { linesOf } from './compare.ts'
 import { Writing } from './notes.tsx'
 import { useCodeFolders } from './screen.tsx'
+import { noteAt, recipientAt } from './review-drafts.ts'
 import { agentsForNote } from './use-notes.tsx'
 
 interface Props {
@@ -27,6 +28,8 @@ interface Props {
   code: CodeFile | undefined
   off: string | undefined
   append: (words: string) => void
+  location: string
+  available: (name: string) => () => void
 }
 
 export function ReviewNotes({ thread, file, code, ...rest }: Props) {
@@ -42,7 +45,7 @@ export function ReviewNotes({ thread, file, code, ...rest }: Props) {
   return <LocalNotes {...rest} {...{ file, text, spot }} thread={thread.id} />
 }
 
-function LocalNotes({ issue, thread, head, file, text, spot, off, append }: Omit<Props, 'file' | 'thread' | 'code'> & {
+function LocalNotes({ issue, thread, head, file, text, spot, off, append, location, available }: Omit<Props, 'file' | 'thread' | 'code'> & {
   file: ReviewFile
   thread: string
   text: string
@@ -58,8 +61,9 @@ function LocalNotes({ issue, thread, head, file, text, spot, off, append }: Omit
   const { send, stateOf } = useSendingTold()
   const [writing, write] = useState(false)
   const [chosen, choose] = useState<string>()
-  const key = `review note ${thread}`
-  const recipient = `review note for ${thread}`
+  const key = noteAt(thread)
+  const recipient = recipientAt(thread)
+  const register = useCallback(() => available(key), [available, key])
   const body = drafting.drafts[key]?.text ?? ''
   const asked = drafting.drafts[recipient]?.text
   const holder = issue.claim?.kind === 'work' ? issue.claim.crew : undefined
@@ -93,15 +97,16 @@ function LocalNotes({ issue, thread, head, file, text, spot, off, append }: Omit
       })
     }, () => { if (!store.drafts(id).drafts[key]?.text) write(false) })
   }
+  const ask = body ? 'Resume draft' : `Ask ${to ?? 'an agent'} to fix this…`
   return (
-    <div className="review-post">
+    <div className="review-post" ref={body && (writing || !why) ? register : undefined}>
       <Problem>{problem}</Problem>
       {mine?.map((note) => (
         <div key={note.id}>
           <div className="review-author">
             <NoteSign number={note.id} state={note.state} found={note.found} />
             <strong>Your note in Nonlinear</strong>
-            <Button size="small" look="quiet" off={offToWrite(off)} onPress={() => { append(note.body) }}>Copy to reply</Button>
+            <Button size="small" look="quiet" label={`Copy to reply at ${location}`} off={offToWrite(off)} onPress={() => { append(note.body) }}>Copy to reply</Button>
           </div>
           <Words>{note.body}</Words>
         </div>
@@ -115,8 +120,8 @@ function LocalNotes({ issue, thread, head, file, text, spot, off, append }: Omit
           onTo={(name) => { drafting.write(recipient, name, undefined, 'choice') }}
           onCancel={() => { write(false) }} onSend={add} isSending={state.isSending} problem={state.problem} />
       </> : (
-        <Button size="small" look="quiet" icon="send" off={offToWrite(why)} onPress={() => { write(true) }}>
-          {body ? 'Resume draft' : `Ask ${to ?? 'an agent'} to fix this…`}
+        <Button size="small" look="quiet" icon="send" label={`${ask} at ${location}`} off={offToWrite(why)} onPress={() => { write(true) }}>
+          {ask}
         </Button>
       )}
     </div>

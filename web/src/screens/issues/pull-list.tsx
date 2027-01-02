@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { FromOutside, PriorityMark, StatusMark } from '../../icons/marks.tsx'
 import { Ago, useClock } from '../../parts/ago.tsx'
@@ -6,12 +6,17 @@ import { Button } from '../../parts/button.tsx'
 import { Empty } from '../../parts/empty.tsx'
 import { useNextLine } from '../../parts/lines.ts'
 import { Leads, TextLink } from '../../parts/link.tsx'
-import { LongList } from '../../parts/long-list.tsx'
+import { LongList, PAGE_ROWS, usePageRows } from '../../parts/long-list.tsx'
 import { Scroller } from '../../parts/scroller.tsx'
 import { Title } from '../../parts/title.tsx'
 import { Refused } from '../../store/carrier.ts'
-import { useAnswer, useNotNow, useRow, useSend, useWhichData } from '../../store/hooks.tsx'
+import { useNotNow, useRow, useSend, useStore, useWhichData } from '../../store/hooks.tsx'
+import { inParts } from '../../store/in-parts.ts'
+import type { Answered } from '../../store/store.ts'
+import type { QueuePage } from '../../wire/QueuePage.ts'
+import type { QueueRows } from '../../wire/QueueRows.ts'
 import type { QueuePull } from '../../wire/QueuePull.ts'
+import { askAgain } from '../crew/live-asks.ts'
 import { PullBadge, pullIsOld, reviewHref } from '../issue/pulls.tsx'
 import { Problem } from '../panes/sending.tsx'
 import { AsNamed } from '../said/folder-name.tsx'
@@ -59,43 +64,49 @@ function statusOf({ mark }: QueuePull, now: number) {
   return mark.status && !pullIsOld(mark.status, now) ? mark.status : undefined
 }
 
-function groupOf(row: QueuePull, now: number) {
-  if (!row.issues.length) return 'unlinked'
-  if (row.mark.state !== 'open') return row.mark.state
-  return statusOf(row, now)?.verdict ?? 'unknown'
+type Part = { window: { review_queue: Place & { page: QueuePage } } }
+
+/** The server counts, groups and filters before paging. Only opening the
+    reader asks GitHub for the conversation. */
+function useQueue(place: Place, queue: boolean, filter: Filter | undefined, opened: string, now: number) {
+  const store = useStore()
+  const data = useWhichData()
+  const pull = opened ? Number(opened) : null
+  const view = { queue: queue && !opened, filter: queue || opened ? null : filter ?? null, pull }
+  const of = JSON.stringify([place, view, data])
+  const { many, watch } = usePageRows('.queue-list', of)
+  const read = useMemo(() => inParts(
+    (part: Part) => store.answered(part) as Answered<QueueRows>,
+    (page) => page.rows, (_, offset) => offset, PAGE_ROWS,
+  ), [store])
+  const result = useSyncExternalStore(store.subscribe, () => read(of, data, (offset, limit) => ({
+    window: { review_queue: { ...place, page: { ...view, offset: offset ?? 0, limit } } },
+  }), many))
+  const asked = JSON.stringify(result.parts)
+  useEffect(() => {
+    const ends = (JSON.parse(asked) as Part[]).map((part) => store.watch(part,
+      { parts: ['pulls', 'teams', 'projects', 'crew', 'trash'], anyIssue: true }))
+    return () => { for (const end of ends) end() }
+  }, [store, asked])
+  const page = result.answers[0]
+  const expired = page?.valid_until != null && (now > page.valid_until || (page.checked !== null && now < page.checked - 10_000))
+  useEffect(() => {
+    if (expired) for (const part of JSON.parse(asked) as Part[]) askAgain(store, part)
+  }, [expired, asked, store])
+  return { ...result, page, watch, expired }
 }
 
-function matches(row: QueuePull, now: number, filter: Filter) {
-  if (filter === 'draft') return row.mark.state === 'draft'
-  const status = statusOf(row, now)
-  if (!status || row.mark.state !== 'open') return false
-  switch (filter) {
-    case 'clean': return status.verdict === 'clean'
-    case 'failed': return status.failed > 0
-    case 'threads': return row.threads > 0
-    case 'conflict': return row.conflict
-  }
-}
-
-/** This list watches the regular GitHub results. Only the reader asks for a conversation. */
 export function PullList({ team, project, ways, known, queue, onQueue }: Props) {
-  const { answer, problem } = useAnswer({ window: { review_queue: { team, project } } },
-    { parts: ['pulls', 'teams', 'projects', 'crew', 'trash'], anyIssue: true })
   const data = useWhichData()
   const [opened, open] = useWords('review')
   const [filter, choose] = useState<Filter>()
   const now = useClock((time) => time)
   const list = useNextLine()
-  const current = answer?.find((row) => String(row.pull) === opened)
-  const all = answer ?? []
-  const rows = queue ? all.filter((row) => row.mark.state === 'open').sort((a, b) => b.holds_up - a.holds_up) : all
-  const selected = !filter || queue ? rows : rows.filter((row) => matches(row, now, filter))
-  const sections = queue ? [{ id: 'queue', label: 'Review queue', icon: 'pr' as const, rows: selected }]
-    : groups.map((group) => ({ ...group, rows: selected.filter((row) => groupOf(row, now) === group.id) }))
-  const at = rows.reduce<number | undefined>((oldest, row) => {
-    const when = row.mark.status?.looked_at
-    return when === undefined ? oldest : Math.min(oldest ?? when, when)
-  }, undefined)
+  const { lines, page, hasMore, isLoading, problem, watch, expired } = useQueue({ team, project }, queue, filter, opened, now)
+  const current = lines.find((row) => String(row.pull) === opened)
+  const sections = queue || expired
+    ? [{ id: 'queue', label: queue ? 'Review queue' : 'Status unknown', icon: 'pr' as const, rows: lines, count: page?.total }]
+    : groups.map((group) => ({ ...group, rows: lines.filter((row) => row.group === group.id), count: page?.groups[group.id] }))
   return (
     <div className="issues queue-screen">
       <div className="issues-bar">
@@ -105,7 +116,7 @@ export function PullList({ team, project, ways, known, queue, onQueue }: Props) 
           : <Button aria-pressed={queue} onPress={onQueue}>Review queue</Button>}
       </div>
       <Problem>{problem}</Problem>
-      {!answer ? !problem && <p role="status" className="issue-quiet">Loading pull requests…</p> : opened ? (
+      {!page ? !problem && <p role="status" className="issue-quiet">Loading pull requests…</p> : opened ? (
         current ? (
           <Suspense fallback={<p className="issue-quiet">Loading files…</p>}>
             <Review key={JSON.stringify([data, current.pull])} pull={{ ...current.mark, url: current.url }} work={{ id: current.pull, commit: current.head }} />
@@ -113,35 +124,37 @@ export function PullList({ team, project, ways, known, queue, onQueue }: Props) 
         ) : <p className="issue-quiet">This pull request is no longer listed here.</p>
       ) : <>
         {!queue && <div className="queue-filters">
+          <strong>{page.total} {page.total === 1 ? 'pull request' : 'pull requests'}</strong>
           {filters.map(({ id, label, icon }) => (
             <Button key={id} icon={icon} size="snug" label={label} aria-pressed={filter === id}
               onPress={() => { choose(filter === id ? undefined : id) }}>
-              {label} {rows.filter((row) => matches(row, now, id)).length}
+              {label} {expired ? '…' : page.filters[id] ?? 0}
             </Button>
           ))}
-          {at !== undefined && <span>Checked <Ago at={at} short /></span>}
+          {page.checked !== null && <span>Checked <Ago at={page.checked} short /></span>}
         </div>}
-        {!selected.length ? <Empty icon="pr" title={queue ? 'No open pull requests' : filter ? 'No matching pull requests' : 'No pull requests'} />
+        {expired && <p className="issue-quiet" role="status">Pull request statuses may be out of date.</p>}
+        {!lines.length ? <Empty icon="pr" title={queue ? 'No open pull requests' : filter ? 'No matching pull requests' : 'No pull requests'} />
           : <div className="issue-list-around" ref={list}>
             <Scroller className="issue-list queue-list" place="review-queue" label="Pull requests">
-              {sections.map(({ id, label, icon, rows }) => rows.length > 0 && (
+              {sections.map(({ id, label, icon, rows, count }) => rows.length > 0 && (
                 <section key={id}>
                   <header className="issue-group">
                     <Icon name={icon} size={16} />
                     <h2 className="issue-group-title">{label}</h2>
-                    <span className="issue-group-count">{rows.length}</span>
+                    <span className="issue-group-count">{count}</span>
                   </header>
-                  <LongList label={label} rows={rows} keyOf={(row) => row.pull}>
-                    {(shown) => shown.map((row, index) => (
-                      <Fragment key={row.pull}>
-                        {id === 'unlinked' && row.mark.repo !== shown[index - 1]?.mark.repo &&
-                          <h3 className="issue-group"><AsNamed>{row.mark.repo}</AsNamed></h3>}
-                        <Row {...{ row, team, project, known, queue, now }} />
-                      </Fragment>
-                    ))}
-                  </LongList>
+                  {rows.map((row, index) => (
+                    <Fragment key={row.pull}>
+                      {id === 'unlinked' && row.mark.repo !== rows[index - 1]?.mark.repo &&
+                        <h3 className="issue-group"><AsNamed>{row.mark.repo}</AsNamed></h3>}
+                      <Row {...{ row, team, project, known, queue, now }} />
+                    </Fragment>
+                  ))}
                 </section>
               ))}
+              {hasMore && !isLoading && !problem && <div key={lines.length} ref={watch} aria-hidden="true" />}
+              {isLoading && <p className="issue-quiet" role="status">Loading pull requests…</p>}
             </Scroller>
           </div>}
       </>}

@@ -353,6 +353,13 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             id: "TST-1".into(),
         }),
         WindowOp::ReviewQueue {
+            page: nonlinear_wire::QueuePage {
+                queue: false,
+                filter: None,
+                pull: None,
+                offset: 0,
+                limit: 100,
+            },
             team: "TST".into(),
             project: None,
         },

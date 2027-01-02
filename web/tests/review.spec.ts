@@ -1,3 +1,5 @@
+import type { QueuePage } from '../src/wire/QueuePage.ts'
+import type { QueueRows } from '../src/wire/QueueRows.ts'
 import type { Page } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -99,6 +101,9 @@ async function linked(nonlinear: Nonlinear, blocker?: string) {
 
 test('a review keeps replies at the changed line, old comments at their original lines and Viewed only until a file changes', async ({ nonlinear, openWindow }) => {
   const { id, commit } = await linked(nonlinear)
+  await nonlinear.call({ window: { set_draft: {
+    key: `draft.${id}.review note thread-2`, there: null, value: { from: '', text: 'Please keep the earlier example.' },
+  } } })
   // Loading the page again ends what was still on its way.
   const page = await openWindow({ path: `/issue/${id}`, ...looks[0], causes: [/^failed: \/v1\/(changes|call)$/] })
   const pull = page.getByRole('region', { name: 'Pull request 7 in a/b' })
@@ -110,6 +115,9 @@ test('a review keeps replies at the changed line, old comments at their original
   await expect(outdated).toContainText('Leave this out.')
   await expect(outdated).toContainText('Original line 4')
   await expect(outdated.locator('pre')).toContainText('-removed long ago')
+  const unsent = page.getByRole('region', { name: 'Unsent draft', exact: true })
+  await expect(unsent).toContainText('Please keep the earlier example.')
+  await expect(unsent.getByRole('button', { name: 'Copy draft' })).toBeVisible()
   await expectWellMade(page)
   const viewed = { name: `Viewed ${path}` }
   await page.getByRole('checkbox', viewed).press('Space')
@@ -136,12 +144,12 @@ test('a reply, resolution and review survive a restart and a no at the Mac witho
   const reply = 'The count now starts at one.'
   const review = 'I checked both paths.'
   const thread = (page: Page) => page.locator('article.review-thread').filter({ hasText: 'Why change this?' })
-  const response = (page: Page) => thread(page).getByRole('textbox', { name: 'Reply' })
-  const resolve = (page: Page) => thread(page).getByRole('checkbox', { name: 'Mark as resolved' })
+  const response = (page: Page) => thread(page).getByRole('textbox', { name: `Reply at ${path}, line 2` })
+  const resolve = (page: Page) => thread(page).getByRole('checkbox', { name: `Mark as resolved at ${path}, line 2` })
   const comment = (page: Page) => page.getByRole('textbox', { name: 'Review comment' })
   const page = await openWindow({ path: `/issue/${id}` })
   await page.getByRole('link', { name: 'Review', exact: true }).click()
-  await thread(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await thread(page).getByRole('button', { name: `Reply at ${path}, line 2`, exact: true }).click()
   await response(page).fill(reply)
   await resolve(page).press('Space')
   await page.getByRole('button', { name: 'Write a review comment' }).click()
@@ -163,7 +171,7 @@ test('a reply, resolution and review survive a restart and a no at the Mac witho
   expect(existsSync(mutations)).toBe(false)
   const send = again.getByRole('button', { name: 'Send 3 to GitHub…' })
   await send.click()
-  await expect(again.locator('.review-send').getByRole('alert')).toContainText('Nothing was sent. Your drafts are still here.')
+  await expect(again.locator('.review-send').getByRole('alert')).toContainText('Nothing was sent. Your unsent drafts are still here.')
   const questions = readFileSync(join(nonlinear.folder, '../mac.jsonl'), 'utf8').trim().split('\n')
     .flatMap((line) => (JSON.parse(line) as { yes?: { words: string } }).yes?.words ?? [])
   expect(questions).toHaveLength(1)
@@ -222,13 +230,13 @@ test('two 560 px review panes keep focus local and put away only the confirmed r
   await expect.poll(() => panes.evaluateAll((all) => all.map((pane) => pane.clientWidth))).toEqual([560, 560])
   const active = page.locator('#content')
   const thread = active.locator('article.review-thread').filter({ hasText: 'Why change this?' })
-  await thread.getByRole('button', { name: 'Reply', exact: true }).press('Enter')
-  const reply = thread.getByRole('textbox', { name: 'Reply' })
+  await thread.getByRole('button', { name: `Reply at ${path}, line 2`, exact: true }).press('Enter')
+  const reply = thread.getByRole('textbox', { name: `Reply at ${path}, line 2` })
   await expect(reply).toBeFocused()
   await reply.fill('I checked both paths.')
-  await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveCount(2)
+  await expect(page.getByRole('textbox', { name: `Reply at ${path}, line 2` })).toHaveCount(2)
   await expect(reply).toBeFocused()
-  await thread.getByRole('checkbox', { name: 'Mark as resolved' }).press('Space')
+  await thread.getByRole('checkbox', { name: `Mark as resolved at ${path}, line 2` }).press('Space')
   await active.getByRole('button', { name: 'Write a review comment' }).press('Enter')
   const comment = active.getByRole('textbox', { name: 'Review comment' })
   await expect(comment).toBeFocused()
@@ -247,6 +255,34 @@ test('two 560 px review panes keep focus local and put away only the confirmed r
   await expect(page.getByRole('button', { name: 'Send 2 to GitHub…' })).toHaveCount(2)
   await expect(active.locator('.review-send').getByRole('alert')).toContainText('visibility changed')
   await expect(comment).toHaveValue('One more thing.')
-  await expect(thread.getByRole('checkbox', { name: 'Mark as resolved' })).toBeChecked()
+  await expect(thread.getByRole('checkbox', { name: `Mark as resolved at ${path}, line 2` })).toBeChecked()
   await expect.poll(() => nonlinear.call({ window: 'drafts' })).toHaveLength(2)
+})
+
+test('the review queue loads the next hundred as the owner scrolls', async ({ nonlinear, openWindow }) => {
+  await linked(nonlinear)
+  const page = await openWindow({ path: '/team/TST/issues' })
+  let firstRow: QueueRows['rows'][number] | undefined
+  await page.route('**/v1/call', async (route) => {
+    const { op } = route.request().postDataJSON() as { op: { window?: { review_queue?: { page: QueuePage } } } }
+    const part = op.window?.review_queue?.page
+    if (!part?.queue) return route.fallback()
+    const response = await route.fetch()
+    const said = await response.json() as { ok: QueueRows }
+    firstRow ??= said.ok.rows[0]
+    const example = firstRow
+    if (!example) return route.fulfill({ response })
+    const total = 107
+    const rows = Array.from({ length: total }, (_, i) => ({
+      ...example, pull: i + 1, mark: { ...example.mark, number: i + 1 },
+    })).slice(part.offset, part.offset + part.limit)
+    return route.fulfill({ response, json: { ...said, ok: { ...said.ok, total, rows } } })
+  })
+  await page.getByRole('button', { name: 'Pull requests', exact: true }).click()
+  await page.getByRole('button', { name: 'Review queue', exact: true }).click()
+  const queue = page.locator('.queue-list')
+  await expect(queue.locator('.issue-group-count')).toHaveText('107')
+  await expect(queue.locator('.queue-row')).toHaveCount(100)
+  await queue.evaluate((list) => { list.scrollTop = list.scrollHeight })
+  await expect(queue.locator('.queue-row')).toHaveCount(107)
 })
