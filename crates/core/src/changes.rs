@@ -386,21 +386,24 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // A move or a new screen version also changes where a note is found.
         "canvas.change" => (&[Part::Canvases, Part::Notes], Others::None),
-        "canvas.new" | "canvas.issue" | "canvas.link" | "canvas.pick" | "canvas.title" => {
+        "canvas.new" | "canvas.issue" | "canvas.link" | "canvas.pick" => {
             (&[Part::Canvases], Others::None)
         }
+        // A line of the Inbox about a reply there has its name.
+        "canvas.title" => (&[Part::Canvases, Part::Inbox], Others::None),
         // A reply can be to a suggestion, which shows with its page.
         "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox, Part::Pages], Others::None),
-        "note.issue" | "note.pin" | "note.place" | "note.state" | "note.settle" | "note.seen" => {
-            (&[Part::Notes], Others::None)
-        }
+        "canvas.filed" => (&[Part::Canvases, Part::Notes], Others::None),
+        "note.issue" | "note.line" | "note.give" | "note.pin" | "note.place" | "note.state"
+        | "note.settle" | "note.seen" => (&[Part::Notes], Others::None),
         "note.trash" | "note.put_back" => (
             &[Part::Trash, Part::Canvases, Part::Notes, Part::Inbox],
             Others::None,
         ),
-        "canvas.trash" | "canvas.put_back" => {
-            (&[Part::Trash, Part::Canvases, Part::Notes], Others::None)
-        }
+        "canvas.trash" | "canvas.put_back" => (
+            &[Part::Trash, Part::Canvases, Part::Notes, Part::Inbox],
+            Others::None,
+        ),
         "room.say" => (&[Part::Rooms, Part::Inbox], Others::None),
         "room.read" | "room.list" | "room.hide" | "room.told" => (&[Part::Rooms], Others::None),
         "chat.put_back" | "chat.trash" => (&[Part::Trash, Part::Chats], Others::None),
@@ -421,7 +424,7 @@ fn also_changed_by(kind: &str) -> &'static [Part] {
         "claim.end" | "claim.start" => &[Part::Crew, Part::Rooms],
         "claim.told" | "issue.status" | "issue.title" => &[Part::Rooms],
         // A canvas of that issue and its notes say where the words come from.
-        "issue.outside" => &[Part::Canvases, Part::Notes],
+        "issue.outside" => &[Part::Canvases, Part::Notes, Part::Inbox],
         "comment.add" => &[Part::Rooms, Part::Inbox],
         "comment.body" | "comment.trash" | "comment.put_back" => &[Part::Rooms],
         "handoff.add" => &[Part::Rooms, Part::Inbox],

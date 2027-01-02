@@ -22,5 +22,5 @@ A cycle groups a team’s issues into a stretch of time so you can plan the next
 - Open the next cycle, then select the planned cycle you want to change. Check the dates of the preceding and following cycles before saving. `button:Start now…` shows which dates will change. Starting early ends the current cycle and can’t be undone.
 - In team settings, turn on **Move unfinished issues to the next cycle** to carry work over automatically. Otherwise, open the finished cycle to choose what to move to the current one. Backlog and Triage issues stay put. If any issues qualify for carryover, you’ll see a summary in `screen:/inbox`.
 - Reopening issues or emptying Trash leaves the finished cycle’s counts intact, even if the list changes.
-- Agents can read the plan with `non:cycles --team APP`. Only you can change the schedule.
+- Agents can read the plan with `non:cycles --team APP`, which shows a long plan in parts. Only you can change the schedule.
 - `non:next` offers answered questions first, the agent’s own before others, then checks, then new work. Within each group, urgent issues come first. Projects waiting on others come last among urgent issues and last again among the rest. Ties favor the current cycle, then higher priority, then the first unfinished milestone, then the oldest issue.

@@ -632,9 +632,24 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::PickToIssue {
             canvas: 1,
-            thing: 1,
+            thing: 2,
+            kept: None,
+            notes: Vec::new(),
             issue: serde_json::from_value(json!({"title": "Made of a design"})).unwrap(),
             anyway: false,
+        },
+        OwnerOp::GiveNote {
+            note: 2,
+            who: "agent-a".into(),
+        },
+        OwnerOp::AskInstead(
+            serde_json::from_value(json!({"canvas":1,"thing":3,"request":2,"who":"agent-a"})).unwrap(),
+        ),
+        OwnerOp::AddToIssue {
+            what: nonlinear_wire::CanvasPiece::Note(2),
+            issue: "TST-1".into(),
+            words: "Made of a note".into(),
+            notes: Vec::new(),
         },
         OwnerOp::AddTeam {
             prefix: "TSU".into(),
@@ -1063,7 +1078,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Cycles {
                 team: "TST".into(),
                 show: None,
-                planned: None,
+            },
+            true,
+        ),
+        (
+            Op::CyclesPage {
+                team: "TST".into(),
+                after: None,
             },
             true,
         ),
@@ -1179,6 +1200,15 @@ fn agent_ops() -> Vec<(Op, bool)> {
                     json!({"type":"rectangle","x":1,"y":2}),
                 )],
             }),
+            false,
+        ),
+        (
+            Op::CanvasRelease {
+                canvas: 1,
+                thing: "#1".into(),
+                why: text(),
+                request: None,
+            },
             false,
         ),
         (
@@ -1767,6 +1797,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             // No vote and no review runs.
             Op::Opinion { .. } => 404,
             Op::Vote { .. } | Op::Review { .. } => 400,
+            // Nobody was asked for that screen.
+            Op::CanvasRelease { .. } => 400,
             // There is no such folder.
             Op::Folder { .. } | Op::EditFolder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
@@ -1823,6 +1855,7 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Judge { .. }
             | Op::Review { .. }
             | Op::Vote { .. }
+            | Op::CanvasRelease { .. }
             | Op::Folder { .. }
             | Op::EditFolder { .. } => 400,
             Op::Attach { .. }
@@ -1850,6 +1883,19 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
         }
         if let OwnerOp::PublishUpdate { draft, .. } = &mut op {
             *draft = Some(s.one("SELECT upto FROM updates WHERE state = 'draft'"));
+        }
+        if let OwnerOp::PickToIssue { kept: seen, .. } = &mut op {
+            // Only what is picked, as the window saw it.
+            let last: u32 =
+                s.one("SELECT max(version) FROM canvas_screens WHERE canvas_id = 1 AND n = 2");
+            let change: i64 = s.one("SELECT max(n) FROM canvas_changes WHERE canvas_id = 1");
+            let kept = json!({"change": change, "version": last, "size": [390, 844]});
+            let to = json!({"thing": 2, "name": "A", "why": "", "kept": &kept});
+            let changes = json!([{"field": "picked", "from": null, "to": to}]);
+            let pick = json!({"edit": [{"what": {"canvas": 1}, "changes": changes}]});
+            let answer = s.call(&owner, pick).await;
+            assert_eq!(answer.status, 200, "{}", answer.body);
+            *seen = Some(serde_json::from_value(kept).unwrap());
         }
         let expected = match op {
             OwnerOp::WorkRepo { .. }

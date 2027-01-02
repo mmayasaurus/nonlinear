@@ -641,7 +641,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `CanvasLost` | Lost note card with old-version snapshot | `begun` | `/canvas/:canvas`, notes.tsx, said.ts | Shows dashed pin and status text only; missing dedicated "lost its place" card, old-version snapshot, "Put it elsewhere" button, and side-panel grouping. |
 | `CanvasPlace` | Re-pinning lost note to a screen part | `not built` | — | Full-width blue re-pinning instruction bar, "Leave it where it was" button, and hover part-picking mode. |
 | `CanvasList`, `CanvasListSmall` | Keyboard Things list and item action menu | `built` | `/canvas/:canvas`, things.tsx | |
-| `CanvasIssue` | Canvases section on an issue page | `built` | `/issue/:issue`, all.tsx, screen.tsx | |
+| `CanvasIssue` | Canvases section on an issue page | `built` | `/issue/:issue`, all.tsx, screen.tsx | Names the version that the issue was made of. “Compare” is not drawn. |
 | `CanvasNoAnswer`, `CanvasNoAnswerDark` | Offline canvas editing and unsaved state | `begun` | `/canvas/:canvas`, canvas.tsx, changes.tsx | New note field and "Add note" are disabled offline instead of queueing locally; missing on-canvas "Not saved yet" pill, header "Nothing new since…", and Changes-tab "This still works / This waits" block plus local unsaved rows. |
 | `CanvasNoAnswerClose` | Window close warning listing unsaved canvas work | `begun` | leaving.rs, quit.rs, live.tsx | Generic app quit/close check instead of in-window sheet listing the specific unsaved strokes and notes with "Close it anyway" / "Keep it open". |
 | `PageFoot`, `PageFootDark`, `PageFootSmall` | Word count while editing | not built | Docs, Stage 7 Task 7 | Compare changes since editing began or go to another editor’s section. Only words and save status in narrow windows. |
@@ -1122,7 +1122,7 @@ The shared “For” and “Who does it” controls are drawn only, including on
 | `CanvasCheck` | Three findings and Ask for a fix | not built | canvas_work.py | |
 | `CanvasCompare` | Two versions of alternative B and their differences | built | `/canvas/:canvas`, compare.tsx | Nobody has seen it in a window yet. A list of all versions stands below the differences, with stars. |
 | `CanvasPicked` | A later change beside the picked version | built | `/canvas/:canvas`, compare.tsx | Keep leaves the pick alone and dismisses the reminder for the design shown in this pane. |
-| `CanvasBuild` | One issue from the pick, its files and selected notes | not built | canvas_work.py | |
+| `CanvasBuild` | One issue from the pick, its files and selected notes | built | `/canvas/:canvas`, build-this.tsx | Also shows the description, and an issue that may be the same. |
 | `CanvasLook` | Spacing, shadows and the source of each value | not built | canvas_work.py | |
 | `CanvasSentence` | The first sentence, a suggested name and who draws each idea | not built | canvas_work.py | |
 | `CanvasQuestions` | Answer two questions before drawing | not built | canvas_work.py | |

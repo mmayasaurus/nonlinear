@@ -181,6 +181,18 @@ pub enum Op {
         change: Option<i64>,
         anyway: Option<String>,
     },
+    /// A screen that somebody was asked for won’t come, and why. For that agent and the owner.
+    /// Answers `Drawn`.
+    CanvasRelease {
+        canvas: i64,
+        /// Its name, or its number as `#3`.
+        thing: String,
+        why: String,
+        /// The note that asked for it. Nothing happens if there is a newer one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        request: Option<i64>,
+    },
     Notes(crate::NotesOf),
     AddNote(crate::NewNote),
     AnswerNote {
@@ -201,10 +213,13 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         show: Option<i64>,
-        // So many upcoming cycles, 100 without it. Those with issues and those beside `show` always come too.
+    },
+    /// The plan of a team as a list. `after`: the `next` of the part before. Answers `CyclesPage`.
+    CyclesPage {
+        team: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
-        planned: Option<u32>,
+        after: Option<i64>,
     },
     Roadmap,
     /// Review of a branch before its pull request. Answers a ReviewPage.
@@ -767,6 +782,13 @@ pub enum OwnerOp {
     },
     /// Answers `ScreensAsked`.
     AskScreens(crate::AskScreens),
+    /// A note on a canvas that is for nobody, or for somebody who is gone, is for this agent now.
+    GiveNote {
+        note: i64,
+        who: String,
+    },
+    /// Answers the number of the note.
+    AskInstead(crate::AskInstead),
     /// Answers the numbers of the notes, one for each.
     AskOpinions(crate::AskOpinions),
     /// Files an issue made of a note. Answers what `FileIssue` does.
@@ -776,13 +798,32 @@ pub enum OwnerOp {
         #[serde(default)]
         anyway: bool,
     },
-    /// The same for the design that was picked on a canvas.
+    /// The same for the design that was picked on a canvas. `kept` is what the owner looked at. It is
+    /// refused if something else is picked by now, be it only another size, mode or look. Each of the
+    /// `notes` adds its line to "done means", and belongs to the issue from then on.
     PickToIssue {
         canvas: i64,
         thing: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "types", ts(optional))]
+        kept: Option<crate::PickedAs>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<crate::NoteLine>>"))]
+        notes: Vec<crate::NoteLine>,
         issue: NewIssue,
         #[serde(default)]
         anyway: bool,
+    },
+    /// Puts a note or a design on an issue that is there already: `words` as a comment, and the link
+    /// both ways. The `notes` go along with a design. Answers the numbers of the events that can be
+    /// taken back.
+    AddToIssue {
+        what: crate::CanvasPiece,
+        issue: String,
+        words: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "types", ts(optional, as = "Option<Vec<i64>>"))]
+        notes: Vec<i64>,
     },
     SaveInitiative {
         from: Option<crate::Initiative>,

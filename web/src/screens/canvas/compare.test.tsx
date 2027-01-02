@@ -95,7 +95,7 @@ test('whoever gets a pick gets that one, or hears that there is no picture of it
   expect(await pictureOfPick({ ...pick, kept: undefined }, draws)).toHaveProperty('why')
   const look = { colors: [{ name: 'accent', light: '#111111', dark: '#eeeeee' }], fonts: [], sizes: [], corners: [] }
   expect(designSaid({ ...pick, kept: { change: 2, version: 1, size: [390, 800], dark: true, look } }, { id: 7, title: 'Sign in' }))
-    .toBe('The design is “Plan”, version 1, 390 × 800 in dark mode, on canvas 7, “Sign in”.\n\nIts styles:\n\n- Colors: accent #eeeeee')
+    .toBe('Build “Plan”, version 1, 390 × 800 in dark mode, from canvas 7, “Sign in”.\n\nIts styles:\n\n- Colors: accent #eeeeee')
   // Without its screen there is nothing to put beside it, and the canvas of that day could show another version.
   const gone = show({ what: 'screens', from: { thing: 1, version: 1, asPicked: true }, to: { thing: 1, version: 1, asPicked: true }, isAlone: true })
   expect(gone).toContain('You picked version 1')

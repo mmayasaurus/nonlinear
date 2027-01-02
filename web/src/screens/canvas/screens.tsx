@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties, type ComponentProps } from 'react'
 import { Icon } from '../../icons/icon.tsx'
 import { Button, IconButton } from '../../parts/button.tsx'
 import { Words } from '../../parts/long-words.tsx'
@@ -20,6 +20,8 @@ import { placeOf } from './marks.ts'
 import { nameOf, typeOf } from './said.ts'
 import { isDark } from './screen-picture.ts'
 import type { Shape } from './sync.ts'
+import type { Askable } from './talk.tsx'
+import { WaitSays, Waits } from './waits.tsx'
 import { pickedSaid } from './versions.ts'
 
 // Screens that are HTML. Each stands in a frame without scripts, below the drawing: so a stroke lies on top
@@ -170,7 +172,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, acknowledged, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, onClear, onNotes, off, readOnly }: PreviewOptions & {
+export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, acknowledged, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, built, onBuild, askable, drafting, onInstead, onStop, onClear, onNotes, off, readOnly }: PreviewOptions & Pick<ComponentProps<typeof Waits>, 'drafting' | 'onInstead' | 'onStop'> & {
   places: readonly Place[]
   checkOf: (thing: CanvasThing) => string
   notes: readonly CanvasNote[]
@@ -179,6 +181,10 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
   /** With the design that was picked, and whether it was changed since. */
   row: CanvasRow
   acknowledged: boolean
+  /** The issue that was made of the design. */
+  built: { issue: string; href: string } | null
+  onBuild: () => void
+  askable: readonly Askable[]
   /** Somebody says what a note is on. Nothing here can be pressed then, and another bar stands at the bottom. */
   isMarking: boolean
   versions: ReadonlyMap<string, Shown>
@@ -215,7 +221,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
     const mark = thing.screen
     const { name } = nameOf(thing)
     const hasOlder = versions.get(thing.id)?.view.versions.some(({ version }) => version !== mark?.version) === true
-    const by = mark?.waits_for ?? mark?.by ?? null
+    const by = mark?.waits_for ?? mark?.ended?.who ?? mark?.by ?? null
     // What agents wrote on it by themselves, in one line. Each note leads to its spot in "Notes".
     const said = notes.filter((note) => note.author !== 'owner' && note.state !== 'settled' && note.pin.canvas.spot.on[0]?.thing === thing.n)
     const authors = [...new Set(said.map(({ author }) => author))]
@@ -226,18 +232,19 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
           {!compact && <Button look="plain" label={`Select ${name}${isChanged && !acknowledged ? ', changed since you picked it' : pickedSaid(isPicked, row, acknowledged)}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
-              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row, acknowledged) : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
+              {mark && <span>{mark.html === null ? <WaitSays {...{ mark, people }} /> : <Words>{`Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row, acknowledged) : ''}`}</Words>}</span>}
               {isGone(thing) && <span>Design not available</span>}
             </span>
           </Button>}
           {!compact && isPicked && !isChanged && <Icon name="check" size={18} color="done" />}
-          {mark?.waits_for === null && hasRoom && <IconButton icon={dark ? 'sun' : 'moon'} label={`${other}: ${name}`} size={28} off={readOnly} onPress={onOther} />}
-          {mark?.waits_for === null && (
+          {typeof mark?.html === 'number' && hasRoom && <IconButton icon={dark ? 'sun' : 'moon'} label={`${other}: ${name}`} size={28} off={readOnly} onPress={onOther} />}
+          {typeof mark?.html === 'number' && (
             <Menu label={`More about ${name}`} width={250} button={<IconButton icon="more" label={`More about ${name}`} size={28} />}>
               <PreviewLines {...{ canvas, thing, onCheck, previewOff, onPreview }} />
               <MenuRule />
               <MenuItem icon="mock" off={readOnly ?? off} onAction={() => { onVersions(thing) }}>Ask for alternatives…</MenuItem>
               <MenuItem icon="crew" off={readOnly ?? off} onAction={() => { onOpinions(thing) }}>Ask for opinions…</MenuItem>
+              {isPicked && built === null && <MenuItem icon="mine" off={readOnly ?? off} onAction={onBuild}>Build this…</MenuItem>}
               {isPicked && <MenuItem icon="undo" off={readOnly ?? off} onAction={onClear}>Clear design choice</MenuItem>}
               {(!isPicked || isChanged || !row.picked?.kept) && <MenuItem icon="check" off={readOnly ?? off ?? noPick(thing)} onAction={() => { onPick(thing) }}>{isPicked ? 'Pick this version…' : 'Pick this design…'}</MenuItem>}
               <MenuRule />
@@ -247,10 +254,14 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
           )}
         </div>
         {!isMarking && (!compact || broken.has(thing.id)) && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
+          {mark?.html === null && <Waits {...{ thing, name, mark, notes, people, askable, drafting, onInstead, onStop }} off={readOnly ?? off} />}
           {broken.has(thing.id) && <Button size="small" icon="undo" label={`Try again: ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
           {typeof mark?.html === 'number' && <Button size="small" look="quiet" onPress={() => { onCheck(thing) }}>{checkOf(thing)}</Button>}
           {isChanged && !acknowledged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
-          {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick this design… ${name}`} off={readOnly ?? off ?? noPick(thing)} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
+          {canChoose && !isPicked && !broken.has(thing.id) && typeof mark?.html === 'number' && <Button size="small" label={`Pick this design… ${name}`} off={readOnly ?? off ?? noPick(thing)} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
+          {isPicked && typeof mark?.html === 'number' && !broken.has(thing.id) && (built
+            ? <Button size="small" icon="mine" href={built.href} label={`Open issue ${built.issue}, based on ${name}`}>{built.issue}</Button>
+            : <Button size="small" look="primary" label={`Build this… ${name}`} off={readOnly ?? off} onPress={onBuild}>Build this…</Button>)}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
         </div>}
       </div>
