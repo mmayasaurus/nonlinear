@@ -641,7 +641,10 @@ fn only_what_nobody_decides_is_saved_without_history() {
         ("stop_all.rs", "stop_notice"),
         ("pulls.rs", "saw_pulls"),
         // Which reminder a key gave, and which chats wait for an account to begin again.
-        ("account_notices.rs", "keep_held_chats key_reminded"),
+        (
+            "account_notices.rs",
+            "keep_held_chats key_notices_on_time key_reminded let_chats_go",
+        ),
         // Which process `non run` started, and when to forget it. The shift's end has history.
         ("runs.rs", "ends_without_a_word runs_as runs_with"),
         ("sent.rs", "forget_unattached note_sent"),
