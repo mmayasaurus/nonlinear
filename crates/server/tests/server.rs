@@ -1688,10 +1688,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
-            // No vote runs.
-            Op::Vote { .. } => 400,
-            // No review belongs to this shift.
-            Op::Review { .. } => 403,
+            // No vote and no review runs.
+            Op::Vote { .. } | Op::Review { .. } => 400,
             // There is no such folder.
             Op::Folder { .. } | Op::EditFolder { .. } => 400,
             // Nothing is kept under that hash, its own work is no work to check,
