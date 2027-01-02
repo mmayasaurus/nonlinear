@@ -239,6 +239,8 @@ export function Answers(props: ShownProps) {
 }
 
 interface SayProps {
+  refusal?: ReactElement
+  changed?: () => void
   isOpen: boolean
   onOpenChange: (isOpen: boolean) => void
   title: string
@@ -259,7 +261,7 @@ interface SayProps {
 
 /** An answer in words. They are a draft until the server has them: "Cancel" and Esc only close
     the window. */
-function Say({ title, field, name, writing, off, isSaving, hint, act, onSay, ...hung }: SayProps) {
+export function Say({ title, field, name, writing, off, isSaving, hint, act, onSay, refusal, changed, ...hung }: SayProps) {
   const sendWith = useSendWith()
   const text = textOf(writing, name)
   const isNothing = text.trim() === ''
@@ -302,9 +304,11 @@ function Say({ title, field, name, writing, off, isSaving, hint, act, onSay, ...
           value={text}
           hint={<><Words>{hint}</Words> {sendKeyHint(sendWith)}</>}
           onChange={(now) => {
+            changed?.()
             writing.write(name, now)
           }}
         />
+        {refusal}
       </div>
     </FieldAsk>
   )

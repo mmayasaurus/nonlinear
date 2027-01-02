@@ -23,7 +23,7 @@ def ring(ok, runs=0, bad=0, size=17):
     round_ = 2 * 3.14159 * r
     parts = [(k, c) for k, c in ((ok, "--done"), (runs, "--prog"), (bad, "--stuck")) if k]
     for k, c in parts:
-        long = round_ * k / n - (3 if len(parts) > 1 else 0)
+        long = round_ * k / n - (min(3, round_ / n / 2) if len(parts) > 1 else 0)
         out.append(f'<circle cx="12" cy="12" r="{r}" fill="none" style="stroke: var({c})" stroke-width="4" stroke-dasharray="{long:.2f} {round_:.2f}" stroke-dashoffset="{-at:.2f}" transform="rotate(-90 12 12)"></circle>')
         at += round_ * k / n
     said_ = f"{ok} of {n} checks passed" + (f", {runs} running" if runs else "") + (f", {bad} failed" if bad else "")
@@ -220,8 +220,10 @@ def PullSame():
 def issue17(p, left, right):
     text = "If an agent says nothing for 30 minutes, its claim ends and the issue is free again. What it wrote down stays with the issue, so that the next one doesn’t start from nothing."
     return sidebar(p, "board") + main(whole(p, crumb(p, 17), [top_(p, False, 17, text=text, part=False), *left], right, False))
+def short_requirement(p, t, done=False):
+    return f'<li style="display: flex; align-items: center; gap: 11px; min-height: 36px; border-top: 1px solid var(--line)">{p.st("done" if done else "todo", 20)}<span style="font-weight: 600">{t}</span></li>'
 def means17(p):
-    li = lambda t: f'<li style="display: flex; align-items: center; gap: 11px; min-height: 36px; border-top: 1px solid var(--line)">{p.st("todo", 20)}<span style="font-weight: 600">{t}</span></li>'
+    li = lambda t: short_requirement(p, t)
     return f'<section>{head("Done means", "0 of 2 shown to work")}<ul style="list-style: none; margin: 3px 0 0; padding: 0">{li("A claim ends after 30 quiet minutes")}{li("The next agent sees what the first one wrote down")}</ul></section>'
 def StartIssue():
     p = Page()

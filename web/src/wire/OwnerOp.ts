@@ -19,6 +19,9 @@ import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
 import type { NoteAt } from "./NoteAt.ts";
+import type { OpinionIdea } from "./OpinionIdea.ts";
+import type { OpinionOptions } from "./OpinionOptions.ts";
+import type { OpinionPlan } from "./OpinionPlan.ts";
 import type { OwnField } from "./OwnField.ts";
 import type { PageAction } from "./PageAction.ts";
 import type { PauseWhat } from "./PauseWhat.ts";
@@ -37,7 +40,7 @@ import type { WorkRepo } from "./WorkRepo.ts";
 /**
  * What only the owner may ask for.
  */
-export type OwnerOp = { "follow": { what: BellTarget, level: Bell, } } | { "view_bell": { view: number, begins?: boolean, finished?: boolean, } } | { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "place_note": { note: number, at: NoteAt, } } | { "change_part": ChangePart } | { "screen_back": { canvas: number, thing: number, version: number, } } | { "ask_screens": AskScreens } | { "ask_opinions": AskOpinions } | { "note_to_issue": { note: number, issue: NewIssue, anyway: boolean, } } | { "pick_to_issue": { canvas: number, thing: number, issue: NewIssue, anyway: boolean, } } | { "save_initiative": { from: Initiative | null, to: Initiative, } } | { "cycle_dates": { cycle: number, starts_on: string, ends_on: string, from: [string, string], } } | { "ask_for_vote": { ids: Array<string>, who: Array<string>, until: number | null, } } | { "end_vote": { vote: number, } } | { "settle_vote": { vote: number, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { 
+export type OwnerOp = { "follow": { what: BellTarget, level: Bell, } } | { "view_bell": { view: number, begins?: boolean, finished?: boolean, } } | { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "place_note": { note: number, at: NoteAt, } } | { "change_part": ChangePart } | { "screen_back": { canvas: number, thing: number, version: number, seen?: number, } } | { "canvas_back": { canvas: number, to: number, seen: number, } } | { "ask_screens": AskScreens } | { "ask_opinions": AskOpinions } | { "note_to_issue": { note: number, issue: NewIssue, anyway: boolean, } } | { "pick_to_issue": { canvas: number, thing: number, issue: NewIssue, anyway: boolean, } } | { "save_initiative": { from: Initiative | null, to: Initiative, } } | { "cycle_dates": { cycle: number, starts_on: string, ends_on: string, from: [string, string], } } | { "ask_for_vote": { ids: Array<string>, who: Array<string>, until: number | null, } } | { "end_vote": { vote: number, } } | { "settle_vote": { vote: number, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { 
 /**
  * The defaults the owner agreed to replace, as they saw them.
  */
@@ -53,4 +56,4 @@ blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: str
 /**
  * Grant from a matching pull request. None revokes by account ID alone.
  */
-pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } };
+pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } } | { "build_opinion": OpinionPlan } | { "ask_about_idea": OpinionIdea } | { "request_opinions": { id: string, who: Array<string>, until: number | null, options: OpinionOptions, } } | { "end_opinions": { round: number, } } | { "choose_summary_writer": { round: number, name: string, } };

@@ -517,6 +517,15 @@ ten_thousand_ways_end()                                // made-up ways, findings
 
 Use one review count for all chats, with team and project overrides. Resolve it for the issue’s project and team. The same control appears in Token use at those three levels only.
 
+**Each line of the list is one review.** *(Asked for by the owner on 2027-01-02: how many reviews a change goes through before its pull request, and with which model and which effort each of them.)* This comes right after #292, as a small pull request of its own:
+
+- **Effort per line.** Each reviewer gets the steps that its model offers, and “As in the account” at first. An agent of the crew keeps its own unless the line says otherwise. The review's history says which one was used.
+- **The same AI more than once.** The number of reviews counts lines from the top. If an account and model stand on two of these lines, they do two reviews, each of the state after the fixes of the one before. With the number at 1, the second line only steps in, like every line after the number. The second one has to begin fresh, without the memory of the first. Otherwise it only repeats itself. Beside it stands “Also does the 1st review”. It is never refused.
+- **The list says what each line does:** “1st review”, “2nd review”, and “Only if one above isn’t available” for those after the number of reviews.
+- A way of working sets only the number of reviews. Which reviewer and which effort stay in this list, in one place.
+
+Its three tests are the last ones in Step 1.
+
 For Reviewers and Add reviewer, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 **Files:** Create: `crates/server/src/goals/rounds.rs`, `NNNN_commit_reviews.sql`. Modify: 9c's `review/reviews.rs`, `mcp_sets.rs`, `suits.rs` (who gives it `had_a_part`). Also modify Team settings > Reviews and its project settings. Test: `crates/server/tests/rounds.rs`, `crates/core/tests/reviews.rs` and the Reviews page
@@ -534,7 +543,19 @@ Op::StillOpen { review: i64, each: Vec<(i64, OldOne)> }                         
 
 A finding can suggest a test, never a command. Check the exact test name against the names the owner's own test command knows in this project, even for a reviewer who only reads. For a match, pass the name as one literal argument to that command in the same worktree with the same limits as Task 50. An unknown name or a name containing a command runs nothing. Say why in the finding.
 
-Record the commit that passed. Check it again before pushing and at `OpenPull`, including on retries. Push by commit, never by a moving branch name. If the tip changed, send only the difference from the last reviewed commit to a reviewer and repeat the check after every fix or conflict resolution. "Open anyway" covers only the changed commit the owner saw. Its notice on the pull request is required even when the public summary is off.
+Count each agent or account once and each explicitly chosen model by its account and name, so two models on one account count separately but an agent and a model on that account count as one.
+
+The server checks patches and differences against Git in the worktree recorded by `non start`. Open point: when the claim has no confirmed worktree, only the writer’s `non` can read Git and the server relies on the supplied text.
+
+Show text even when Git attributes mark it as binary. Leave protected paths out of the patch, checking both names of a rename or copy. Count and name protected and unreadable binary files for the reviewer, writer and owner, including in the merge question. Say when nothing remains to read.
+
+When checking fixes, give a verdict on each earlier finding and report new findings about the difference. The writer answers those in turn. Without a new change, only verdicts are accepted. A key can pay once for the initial read and once for a verdict on the writer’s explanation of that same commit. Stopping and skipping still apply.
+
+Record the reviewed head, default branch name and unique merge base. Both the writer’s `non` and the server use `git merge-base --all` with the local copy of the default branch on origin, falling back to the local branch. A newer default branch tip alone leaves the review in place. When a fix brings the branch up to date, check the difference since the last review and count it for the new head and its new merge base.
+
+Before pushing, check the default branch name and compare merge bases if GitHub’s tip is available locally. Push by commit. After pushing, check the name again and ask GitHub to compare its current tip with the pushed commit before opening or editing the pull request, including on retries. A different default branch or merge base needs a fresh review, as does a review saved without a base. Explain how to fetch missing history. Never fetch automatically.
+
+If the reviewed head changed, send returning agents only the difference since the last reviewed commit. Give a fresh model chat the whole current patch because a clean pass may have left no notes. Repeat the check after every fix or conflict resolution. "Open anyway" covers only the changed commit the owner saw. Its notice on the pull request is required even when the public summary is off.
 
 If the change won't fit in one review, group related files by folder and by what calls what. Give the same reviewer all the parts and report "Read in 3 parts" with the actual count. Before an agent starts a pull request over 2,500 lines or 100 files, suggest once that it check whether the work belongs in two pull requests. Work continues. In Reviews each limit can be any number or "Never".
 
@@ -549,7 +570,7 @@ claude_by_way_of_another_service_is_still_claude()
 a_reviewer_that_only_reads_says_so()
 a_paid_reviewer_stops_at_its_keys_limit()
 the_list_decides_who_reviews_next()
-whoever_wrote_it_is_skipped()
+whoever_wrote_it_is_skipped()                          // in every line where it stands
 one_without_allowance_is_skipped_and_named()
 nobody_left_asks()
 the_pull_request_waits_for_the_last_review()
@@ -557,7 +578,7 @@ the_next_reviewer_gets_the_fixed_state()
 findings_go_back_to_the_same_conversation()            // all of them at once, not one by one
 the_builder_answers_and_the_next_one_judges()          // "doesn't apply" by the builder alone closes nothing
 a_round_that_changed_nothing_isnt_repeated()           // no commit and no answer: asked once, then a failed try
-even_one_changed_line_gets_only_the_difference_reviewed_again()
+a_returning_agent_gets_the_difference_and_a_fresh_model_chat_gets_the_current_patch()
 a_moving_tip_cannot_replace_the_reviewed_commit_on_push_or_retry()
 open_anyway_marks_the_pull_and_history_for_that_commit_only()
 a_conflict_that_was_solved_is_a_change_too()
@@ -566,8 +587,11 @@ a_text_that_talks_to_the_reviewer_is_a_finding()       // 20 forms, in code, nam
 whoever_joined_had_a_part()                            // and is asked for no round; the findings go to the one that has the issue
 each_setting_of_a_round_does_that_and_nothing_else()   // the three of the design's table, one by one
 the_limit_comes_in_the_middle()                        // it rests as in stage 6 and goes on in the same round; no second reviewer begins
+each_line_reviews_with_its_own_effort()                // and the history says which
+the_same_ai_twice_is_two_reviews_and_the_second_begins_fresh()   // both lines within the number of reviews
+a_line_after_the_count_only_steps_in()                 // also if it names an AI from above
 ```
-- [ ] **Step 2: Run, implement, run.** Expected: 26 passed, and all of 9c's own. **Step 3: Commit.** `git commit -m "server: rounds of review before a pull request"`
+- [ ] **Step 2: Run, implement, run.** Expected: 29 passed, and all of 9c's own. **Step 3: Commit.** `git commit -m "server: rounds of review before a pull request"`
 
 ### Task 50: The owner's own commands
 
@@ -647,6 +671,8 @@ with_nonlinear_closed_the_usual_message_and_nothing_else()
 - [ ] **Step 2: Run, implement, run.** Expected: 6 passed. **Step 3: Commit.** `git commit -m "core: say what a way of working costs and what is missing for it"`
 
 ### Task 54: Web: "Ways of working", rules, and the steps on an issue
+
+**The first paragraph below, "what agents may change", comes earlier:** it is Task 13 of [Needless rules](2027-01-01-needless-rules.md), where it is described with its costs and dangers.
 
 Settings > Permissions > “What agents may change in Nonlinear” shows the fixed defaults from `edit_rules.rs`, `access.rs` and the individual action checks in plain words. Keep those defaults until the owner changes them. One core decision covers every way in, including undo and `non`. Start with all agents, then a project or one agent. The nearest setting counts. Show its source, Default and Reset. Only giving rights and answering a Mac window always stay with the owner. **Whatever makes more rights count for an agent is giving rights**, whoever does it and in whatever way: adding it to a team or a project, changing its kind of work, its AI or its model, taking back an exception, saving or replacing a team, and undoing any of these. An agent that may change “Project and team settings” or “Crew settings” can prepare such a change, and it waits for the owner’s yes. Use the shared “For” picker. All thirteen links open this section with their project or agent selected. Test granting, withdrawing, resetting, both exceptions and direct calls, and `an_agent_that_may_change_teams_or_the_crew_never_gets_more_rights_by_it`. See `AgentsChange`.
 

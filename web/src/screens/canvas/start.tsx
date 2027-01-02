@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useFilter } from 'react-aria-components/Autocomplete'
 import { Button } from '../../parts/button.tsx'
 import type { Drafting } from '../../parts/drafts.ts'
 import { Field } from '../../parts/field.tsx'
@@ -9,7 +8,7 @@ import { Menu, MenuItem } from '../../parts/menu.tsx'
 import type { People } from '../../parts/notes/notes.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Problem } from '../panes/sending.tsx'
-import { counts, versionsOf } from './ask.tsx'
+import { counts, alternativesOf } from './ask.tsx'
 import { AskWhom, type Askable } from './talk.tsx'
 import { ScreenSizes, sizes, type ScreenSize } from './tools.tsx'
 
@@ -22,6 +21,14 @@ type Many = (typeof counts)[number]
 export interface Begins {
   id: string
   title: string
+}
+
+/** Those that fit what was typed. */
+export interface BeginsWith {
+  /** `null` while it looks. */
+  found: readonly Begins[] | null
+  nothing?: string | undefined
+  foot?: string | undefined
 }
 
 /** How somebody might draw it: a phone, an arrow, a loop around a word. */
@@ -39,14 +46,15 @@ const Doodle = () => (
   </svg>
 )
 
-export function Start({ drafting, returnTo, askable, who, people, issues, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
+export function Start({ drafting, returnTo, askable, who, people, issues, onFindIssue, onDraw, onAsk, onPicture, onScreen, onIssue, isSending, problem, off }: {
   drafting: Drafting
   /** Where the focus goes if somebody else draws first, and this goes while it has the focus. */
   returnTo: ReturnTo
   askable: readonly Askable[]
   who: string | null
   people: People
-  issues: readonly Begins[]
+  issues: BeginsWith
+  onFindIssue: (typed: string) => void
   onDraw: () => void
   onAsk: (text: string, who: string[], size: ScreenSize) => void
   onPicture: () => void
@@ -61,10 +69,6 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
   const box = useGoesAway<HTMLDivElement>(returnTo)
   const [count, setCount] = useState<Many>(3)
   const [size, setSize] = useState('Phone')
-  const [query, search] = useState('')
-  const { contains } = useFilter({ sensitivity: 'base' })
-  // Limit the menu after searching the whole project.
-  const found = query === '' ? issues : issues.filter(({ id, title }) => contains(`${id} ${title}`, query))
   const its = askable.find(({ name }) => name === who)
   const wanted = sizes.find(({ name }) => name === size)
   return (
@@ -88,7 +92,7 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
                   <Field label="What would you like to see?" hideLabel placeholder="What would you like to see?" lines={3} look="medium" value={text} onChange={(to) => { drafting.write('talk', to) }} off={off} />
                   <div className="canvas-start-who">
                     <AskWhom label="Agent" askable={askable} value={who} onChange={(name) => { drafting.write('talk for', name, undefined, 'choice') }} people={people} />
-                    <Picker label="Versions" none="Versions" icon="mock" caret choices={counts.map((id) => ({ id, name: versionsOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
+                    <Picker label="Alternatives" none="Alternatives" icon="mock" caret choices={counts.map((id) => ({ id, name: alternativesOf(id), icon: 'mock' }))} value={count} onChange={setCount} />
                     <Picker label="Size" none="Size" caret choices={sizes.map(({ name, w, h }) => ({ id: name, name, right: `${String(w)} × ${String(h)}` }))} value={size} onChange={setSize} />
                   </div>
                   <p className="canvas-start-says">{its ? <Words>{its.says}</Words> : 'Choose who should draw it.'}</p>
@@ -104,11 +108,9 @@ export function Start({ drafting, returnTo, askable, who, people, issues, onDraw
           <Menu label="Add a blank screen" side="top" width={210} button={<Button icon="mock">Add a blank screen</Button>}>
             <ScreenSizes onScreen={onScreen} />
           </Menu>
-          {issues.length > 0 && (
-            <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} onSearch={search} nothing="No matching issues." button={<Button icon="todo">Start from an issue…</Button>}>
-              {found.slice(0, 200).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
-            </Menu>
-          )}
+          <Menu label="Start from an issue" side="top" width={360} search="Find an issue" filter={false} searchNote="Issue number or text" onSearch={onFindIssue} nothing={issues.nothing} foot={issues.foot} button={<Button icon="todo">Start from an issue…</Button>}>
+            {(issues.found ?? []).map((issue) => <MenuItem key={issue.id} id={issue.id} text={`${issue.id} ${issue.title}`} right={issue.id} onAction={() => { onIssue(issue) }}><Words>{issue.title}</Words></MenuItem>)}
+          </Menu>
         </div>
         <p className="canvas-start-drop">You can also drop a picture anywhere on this page.</p>
       </div>

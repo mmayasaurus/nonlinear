@@ -117,7 +117,10 @@ fn seen_by(op: &Op) -> fn() {
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
         }
-        Op::Votes { .. } | Op::Vote { .. } => how_big_an_issue_is,
+        Op::Review { .. } | Op::Reviews { .. } => what_is_linked_to_github,
+        Op::Opinions { .. } | Op::Opinion { .. } | Op::Votes { .. } | Op::Vote { .. } => {
+            how_big_an_issue_is
+        }
         Op::Learn { .. } => what_is_learned,
         Op::Run(_) => what_is_said_about_a_run,
         Op::Runs(_) => a_task_is_private_and_a_late_start_cant_bring_it_back,
@@ -144,6 +147,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
+            | OwnerOp::CanvasBack { .. }
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
@@ -172,9 +176,14 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PublishUpdate { .. }
             | OwnerOp::AddStatus { .. }
             | OwnerOp::AddLabelToTeam(_) => what_is_added_to_a_team,
-            OwnerOp::AskForVote { .. } | OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => {
-                how_big_an_issue_is
-            }
+            OwnerOp::BuildOpinion(_)
+            | OwnerOp::AskAboutIdea(_)
+            | OwnerOp::RequestOpinions { .. }
+            | OwnerOp::EndOpinions { .. }
+            | OwnerOp::ChooseSummaryWriter { .. }
+            | OwnerOp::AskForVote { .. }
+            | OwnerOp::EndVote { .. }
+            | OwnerOp::SettleVote { .. } => how_big_an_issue_is,
             OwnerOp::JoinLabels { .. } => two_labels_that_become_one,
             OwnerOp::SaveHouseRule { .. } => what_agents_have_to_follow,
             OwnerOp::SaveTemplate { .. } | OwnerOp::TriageRule { .. } => a_new_issue,
@@ -292,13 +301,14 @@ fn seen_by(op: &Op) -> fn() {
             | WindowOp::AsText { .. }
             | WindowOp::InSettings { .. } => what_the_screens_read,
             WindowOp::BeforeJoin { .. } => two_labels_that_become_one,
-            WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
+            WindowOp::PullReview { .. } | WindowOp::ReviewFile { .. } | WindowOp::SendReview(_) | WindowOp::ReviewQueue { .. } | WindowOp::IssueForPull { .. } | WindowOp::GitWork { .. } | WindowOp::WhereItWouldStart { .. } | WindowOp::SharedWork { .. } | WindowOp::ShowFolder { .. } | WindowOp::GitHub | WindowOp::ReposToChoose | WindowOp::Worktrees => what_is_linked_to_github,
             WindowOp::Fit { .. }
             | WindowOp::CodeFolders { .. }
             | WindowOp::CodeLook { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
+            | WindowOp::CodeRuns { .. } | WindowOp::CodeRunText { .. } | WindowOp::CodeRunPane { .. } | WindowOp::CodeRunStop { .. } | WindowOp::CodeRunLast { .. } | WindowOp::CodeRunSend { .. }
             | WindowOp::OpenTool { .. } => what_the_window_shows,
             WindowOp::Limits
             | WindowOp::Tokens { .. }
@@ -845,6 +855,67 @@ async fn how_big_an_issue_is() {
     let op = json!({ "owner": { "settle_vote": { "vote": votes[0] } } });
     assert_eq!(s.call(&owner, op).await.ok().as_array().unwrap().len(), 1);
     assert!(now().await.settled);
+
+    let _writer = s.agent("agent-b").await;
+    let round: i64 = ask(
+        &s,
+        &owner,
+        Op::Owner(OwnerOp::RequestOpinions {
+            id: id.clone(),
+            who: vec!["agent-a".into(), "agent-b".into()],
+            until: Some(until),
+            options: nonlinear_wire::OpinionOptions {
+                code: true,
+                docs: false,
+                brain: true,
+                question: None,
+                source: None,
+                second: false,
+            },
+        }),
+    )
+    .await;
+    let reply = nonlinear_wire::OpinionReply::Answer(nonlinear_wire::Opinion {
+        advice: nonlinear_wire::Advice::Dont,
+        why: "A copy already exists.".into(),
+        steps: vec!["Read it".into()],
+        size: 2.,
+        risk: "Two copies".into(),
+        read: vec![],
+    });
+    let _: () = ask(
+        &s,
+        &agent,
+        Op::Opinion {
+            id: id.clone(),
+            round,
+            reply,
+        },
+    )
+    .await;
+    let _: () = ask(&s, &owner, Op::Owner(OwnerOp::EndOpinions { round })).await;
+    let _: () = ask(
+        &s,
+        &owner,
+        Op::Owner(OwnerOp::ChooseSummaryWriter {
+            round,
+            name: "agent-b".into(),
+        }),
+    )
+    .await;
+    let page: nonlinear_wire::OpinionsPage = ask(
+        &s,
+        &agent,
+        Op::Opinions {
+            id,
+            limit: None,
+            offset: None,
+        },
+    )
+    .await;
+    let rounds = page.rounds;
+    assert_eq!(rounds[0].opinions[0].answer.size, 2.);
+    assert_eq!(rounds[0].writer.as_deref(), Some("agent-b"));
 }
 
 #[tokio::test]
@@ -960,7 +1031,7 @@ async fn what_is_next() {
         .ok();
     assert_eq!(
         top,
-        json!({"waiting":other.store.open_asks().unwrap().len(), "waits_for_me":null, "held_agents":0})
+        json!({"waiting":other.store.open_asks().unwrap().len(), "teams":[], "waits_for_me":null, "held_agents":0})
     );
 }
 
@@ -2058,7 +2129,9 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -3169,6 +3242,10 @@ async fn a_drawing_in_two_places() {
     let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
     assert_eq!((read.version, read.versions.len()), (3, 3));
     assert!(read.html.contains(">Hi</p>") && !read.html.contains("script"));
+    // For a file it is checked once more, whatever else is asked for.
+    let file = json!({"canvas_html":{"canvas":canvas,"thing":name,"to_save":true,"beside":[saved.thing,1]}});
+    let file: nonlinear_wire::ScreenView = ask(&s, &a, op(file)).await;
+    assert_eq!(file.beside, None);
     let look: Option<nonlinear_wire::ProjectLook> =
         ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
     assert_eq!(look, None);
@@ -4561,6 +4638,17 @@ async fn what_is_linked_to_github() {
     .await;
     assert!(work.repos.is_empty());
     let id = create(&s, plain("An issue")).await;
+    let page: nonlinear_wire::ReviewPage = ask(&s, &window, Op::Reviews { id: id.clone() }).await;
+    assert_eq!(page.required, 0);
+    refused(
+        &s,
+        &window,
+        Op::Review {
+            id: id.clone(),
+            change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+        },
+    )
+    .await;
     let conflicts: Vec<nonlinear_wire::SharedWork> = ask(
         &s,
         &window,

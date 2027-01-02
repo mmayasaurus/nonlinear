@@ -21,6 +21,7 @@ export const tellings = [
   { id: 'update_drafted', name: 'Project update drafts', usual: false, about: 'An agent wrote a project update for you to review.' },
   { id: 'page_note', name: 'Page notes and replies', usual: false, about: 'An agent leaves a note on a page or replies to one.' },
   { id: 'vote_ended', name: 'Estimate vote ended', usual: false, about: 'Voting ended. Open the issue to review the results.' },
+  { id: 'opinions_ended', name: 'Opinion round ended', usual: false, about: 'The last round ended. Open the issue to see who answered.' },
   { id: 'page_suggested', name: 'Suggested changes', usual: false, about: 'An agent suggests changes to a page.' },
 ] as const
 
@@ -71,6 +72,7 @@ export function happenedInWords({ what, by }: Pick<Happened, 'what' | 'by'>): st
       return 'An automation sent you an alert'
     case 'page_note':
       return `${who} added a note or reply on a page`
+    case 'opinions_ended': return 'The last round of opinions ended'
     case 'vote_ended':
       return 'A vote on an estimate ended'
     case 'activity': return `${who} updated an issue`

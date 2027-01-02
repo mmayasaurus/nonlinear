@@ -114,6 +114,31 @@ fn serve(folder: &Path, port: u16, key: Option<String>) {
 }
 
 fn a_mac(folder: &Path) -> StandIn {
+    // Only a browser fixture can arrange this before startup. No page can answer the pane.
+    let trial = folder.with_file_name("home").join("permission-trial");
+    if trial.is_dir() {
+        use nonlinear_server::{WorkAnswer, WorkChoice};
+        let mac = StandIn::with_work_pane(|pane| {
+            let choice = match pane.choices.as_slice() {
+                [WorkChoice::Start] => WorkChoice::Start,
+                [WorkChoice::Confirm] => WorkChoice::Confirm,
+                _ => return None,
+            };
+            Some(WorkAnswer {
+                choice,
+                reason: String::new(),
+            })
+        });
+        mac.prepare(Answers {
+            folder: Some(if trial.join("work").is_dir() {
+                trial.join("work")
+            } else {
+                nonlinear_core::testing::linked_worktree(&trial)
+            }),
+            ..Answers::default()
+        });
+        return mac;
+    }
     let (asked, picked) = (
         folder.with_file_name("mac.jsonl"),
         folder.with_file_name("picked"),
@@ -343,6 +368,13 @@ async fn run(store: Arc<Store>, folder: &Path, port: u16, window: Window) {
         example_tasks,
         window: Some(window),
         talk_with: Some(nonlinear_server::talk::on_accounts(&places)),
+        github: nonlinear_server::Asking {
+            gh: vec![places.home.join(".local/bin/gh")]
+                .into_iter()
+                .filter(|file| file.is_file())
+                .collect(),
+            ..Default::default()
+        },
         places: Some(places),
         counting: SOON,
         ..Settings::default()

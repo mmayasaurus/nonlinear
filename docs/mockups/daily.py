@@ -71,12 +71,13 @@ def FlagsBoard(small=False):
     p = Page()
     return page("Flags on the board", p, boardmain(p, small, opened=not small), small)
 
-def irow(p, n, st, when="Today", small=False, ticked=None, proj=""):
+def irow(p, n, st, when="Today", small=False, ticked=None, proj="", facts=None):
     """One issue in a list. `ticked` is None while nothing is being chosen."""
     pr, title = ISS[n][1:]
     says, most = SAYS.get(n, []), 1 if small else 2
     marks = "".join(flag(p, k, t, bool(ticked)) for k, t in says[:most]) + (moreflags(len(says) - most) if len(says) > most else "")
     if n == 12: marks = chip(p, "pr", "Pull request 31")
+    if facts is not None: marks = facts
     has = HAS.get(n, ("",))[0]
     face = p.av(has, 20) if has else ""
     who_ = f'<span style="display: flex; justify-content: flex-end; width: 20px">{face}</span>' if small else f'<span style="display: flex; align-items: center; gap: 7px; width: 98px; font-size: 13px">{face}{has}</span><span style="width: 62px; text-align: right; font-size: 13px; {MUT}">{when}</span>'

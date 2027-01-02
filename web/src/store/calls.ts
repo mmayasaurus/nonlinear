@@ -1,3 +1,4 @@
+import type { PermissionSettings } from '../wire/PermissionSettings.ts'
 import type { WorkStop } from '../wire/WorkStop.ts'
 import type { CodeBuffer } from '../wire/CodeBuffer.ts'
 import type { CodeDrafts } from '../wire/CodeDrafts.ts'
@@ -39,6 +40,7 @@ import type { ScreenView } from '../wire/ScreenView.ts'
 import type { ScreensAsked } from '../wire/ScreensAsked.ts'
 import type { NoteView } from '../wire/NoteView.ts'
 import type { Changes } from '../wire/Changes.ts'
+import type { ChatFrom } from '../wire/ChatFrom.ts'
 import type { ChatList } from '../wire/ChatList.ts'
 import type { ChatOffer } from '../wire/ChatOffer.ts'
 import type { OfferTaken } from '../wire/OfferTaken.ts'
@@ -46,6 +48,7 @@ import type { ChatOp } from '../wire/ChatOp.ts'
 import type { ChatPage } from '../wire/ChatPage.ts'
 import type { ChatSent } from '../wire/ChatSent.ts'
 import type { ClaimReply } from '../wire/ClaimReply.ts'
+import type { TurnFile } from '../wire/TurnFile.ts'
 import type { CodeFile } from '../wire/CodeFile.ts'
 import type { CodeFolder } from '../wire/CodeFolder.ts'
 import type { CodeLook } from '../wire/CodeLook.ts'
@@ -187,6 +190,10 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  reviews: import('../wire/ReviewPage.ts').ReviewPage
+  review: number[]
+  opinions: import('../wire/OpinionsPage.ts').OpinionsPage
+  opinion: null
   votes: import('../wire/VotesPage.ts').VotesPage
   vote: import('../wire/VoteTaken.ts').VoteTaken
   triage: import('../wire/Triage.ts').Triage
@@ -263,6 +270,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   place_note: null
   change_part: ScreenSaved | null
   screen_back: ScreenSaved
+  canvas_back: Drawn
   ask_screens: ScreensAsked
   ask_opinions: number[]
   add_team: number
@@ -302,6 +310,11 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   join_labels: number[]
   call_owner: number[]
   cycle_dates: number[]
+  build_opinion: number[]
+  ask_about_idea: string
+  request_opinions: number
+  end_opinions: null
+  choose_summary_writer: null
   ask_for_vote: number[]
   end_vote: null
   settle_vote: number[]
@@ -346,6 +359,7 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   model: null
   rename: null
   usual: null
+  permissions: PermissionSettings
   who_works: number[]
   mac_engines: EngineView[]
   bring_look: BringPreview | null
@@ -374,6 +388,12 @@ interface ChatAnswers extends Record<Name<ChatOp>, unknown> {
   offers: ChatOffer[]
   take_offer: OfferTaken
   leave_offer: number
+  branch: number
+  turn_file: CodeFile
+  turn_files: TurnFile[]
+  suggestion: null
+  said_at: ChatFrom | null
+  chapter: null
 }
 
 interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
@@ -525,6 +545,11 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   fit: Fit
   code_folders: CodeFolder[]
   code_look: CodeLook
+  pull_review: import('../wire/PullReview.ts').PullReview
+  review_file: CodeFile
+  review_queue: import('../wire/QueueRows.ts').QueueRows
+  issue_for_pull: Filed
+  send_review: null
   code_file: CodeFile
   code_tree: string[]
   open_tool: null
@@ -555,6 +580,12 @@ interface WindowAnswers extends Record<Name<WindowOp>, unknown> {
   code_drafts: CodeDrafts
   code_draft: null
   code_find: CodeHits
+  code_runs: import('../wire/CodeRuns.ts').CodeRuns
+  code_run_text: import('../wire/CodeRunText.ts').CodeRunText
+  code_run_pane: null
+  code_run_stop: null
+  code_run_last: import('../wire/CodeRunLast.ts').CodeRunLast
+  code_run_send: number
   tools: ToolInventory
   same_tool: number[]
   set_chat_context: number[]
@@ -620,6 +651,10 @@ const kinds = {
   project_plan: 'looks',
   draft_update: 'changes',
   edit_update: 'changes',
+  reviews: 'looks',
+  review: 'changes',
+  opinions: 'looks',
+  opinion: 'changes',
   votes: 'looks',
   vote: 'changes',
   triage: 'looks',
@@ -691,6 +726,7 @@ const ownerKinds = {
   place_note: 'changes',
   change_part: 'changes',
   screen_back: 'changes',
+  canvas_back: 'changes',
   ask_screens: 'changes',
   ask_opinions: 'changes',
   add_team: 'changes',
@@ -730,6 +766,11 @@ const ownerKinds = {
   pick_to_issue: 'changes',
   call_owner: 'changes',
   cycle_dates: 'changes',
+  build_opinion: 'changes',
+  ask_about_idea: 'changes',
+  request_opinions: 'changes',
+  end_opinions: 'changes',
+  choose_summary_writer: 'changes',
   ask_for_vote: 'changes',
   end_vote: 'changes',
   settle_vote: 'changes',
@@ -783,6 +824,7 @@ const windowKinds = {
     model: 'changes',
     rename: 'changes',
     usual: 'changes',
+    permissions: 'looks',
     who_works: 'looks',
     mac_engines: 'looks',
     bring_look: 'once',
@@ -812,6 +854,12 @@ const windowKinds = {
     offers: 'looks',
     take_offer: 'changes',
     leave_offer: 'changes',
+    branch: 'changes',
+    turn_file: 'looks',
+    turn_files: 'looks',
+    suggestion: 'changes',
+    said_at: 'looks',
+    chapter: 'changes',
   },
   decide_from: 'changes',
   find_in_rooms: 'looks',
@@ -954,6 +1002,11 @@ const windowKinds = {
   fit: 'looks',
   code_folders: 'looks',
   code_look: 'looks',
+  pull_review: 'looks',
+  review_file: 'looks',
+  review_queue: 'looks',
+  issue_for_pull: 'changes',
+  send_review: 'once',
   code_file: 'looks',
   code_tree: 'looks',
   open_tool: 'once',
@@ -985,6 +1038,12 @@ const windowKinds = {
   code_drafts: 'looks',
   code_draft: 'once',
   code_find: 'looks',
+  code_runs: 'looks',
+  code_run_text: 'looks',
+  code_run_pane: 'once',
+  code_run_stop: 'once',
+  code_run_last: 'once',
+  code_run_send: 'changes',
   tools: 'looks',
   same_tool: 'changes',
   set_chat_context: 'changes',
@@ -1003,12 +1062,12 @@ export type Look = Looks<Exclude<Op, { owner: OwnerOp } | { window: WindowOp }>,
 
 /** Those that only the owner can finish, in a dialog of the Mac. They take as long as that. */
 const dialogs: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp>>([
-  'show_docs_item', 'pick_docs_folder', 'code_save', 'write_docs_text', 'bring_look',
-  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane',
+  'show_docs_item', 'pick_docs_folder', 'code_save', 'send_review', 'write_docs_text', 'bring_look',
+  'ask_company_key', 'forget_company_key', 'ask_linear_key', 'export_pages', 'open_tool', 'pick_folder', 'save_as', 'save_made', 'practice_save_report', 'mac_pick', 'mac_discover', 'mac_unload', 'link_non', 'work_pane', 'code_run_pane',
 ])
 
-/** Those that copy a whole backup before they answer. */
-const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back'])
+/** Those that may need several minutes to answer. */
+const longOnes: ReadonlySet<string> = new Set<Name<WindowOp>>(['look_inside', 'go_back', 'pull_review', 'review_file'])
 
 /** Those for which the server asks somebody else first: another program, GitHub, the Mac, or a
     disk that may be slow. That can take minutes. */
@@ -1020,7 +1079,8 @@ const askOthers: ReadonlySet<string> = new Set<Name<WindowOp> | Name<ChatOp> | N
   'practice_look', 'practice_open', 'practice_agents', 'practice_throw_away',
   'models', 'mac_models', 'mac_engines', 'mac_before', 'non_link', 'link_non', 'show_kept_copies',
   'show_docs_item', 'pick_docs_folder', 'add_docs_folder', 'change_docs_folder', 'read_docs_folder', 'write_docs_text', 'bring_in', 'bring_find',
-  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find',
+  'pull_review', 'review_file', 'send_review',
+  'code_look', 'code_file', 'code_tree', 'open_tool', 'code_open', 'code_save', 'code_find', 'code_runs', 'code_run_pane',
   'quick', 'running_text', 'stop_running',
   'accounts', 'github', 'repos_to_choose', 'fit', 'mac_shows', 'backups', 'look_at_folder', 'before_going_back', 'kept_in_copies',
   'worktrees', 'show_folder', 'where_it_would_start', 'work_folder',
@@ -1097,6 +1157,7 @@ export function dialogFor(op: Op): 'always' | 'maybe' | undefined {
     if ('mac_discover' in chats && chats.mac_discover.more) return undefined
   }
   if (dialogs.has(name)) return 'always'
+  if (name === 'set_chat_context' || name === 'undo') return 'maybe'
   if (name === 'add_docs_folder' || name === 'change_docs_folder' || name === 'save_company_key' || name === 'all_keys_limit') return 'maybe'
   if (typeof chats !== 'object') return undefined
   // Only the server knows what a pick stands for and what a new start would open

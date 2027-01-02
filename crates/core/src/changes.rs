@@ -13,7 +13,7 @@ use rusqlite::{Connection, params};
 
 use crate::overlaps::with_the_same_files;
 use crate::store::newest_event;
-use crate::{Changes, CoreError, Newest, Part, Store};
+use crate::{Changes, CoreError, Newest, Part, SaidId, Store};
 
 /// How many issues are named at once. With more it is quicker to load all of them.
 const NAMED: usize = 500;
@@ -142,8 +142,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
-        "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
-        | "issue.type" => (&[Part::Inbox], Others::None),
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        // Its canvases go with it, and their screens wear the styles of the project.
+        "issue.project" => (&[Part::Inbox, Part::Canvases], Others::None),
         "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
             (&[Part::Teams, Part::Inbox], Others::None)
         }
@@ -154,8 +157,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
         // Each row of the team has its estimate only while the team shows them.
-        "team.estimates" => (&[Part::Teams], Others::OfTeam),
-        "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
+        "team.reviewers" | "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "opinion.ask" | "opinion.say" | "opinion.writer" => (&[], Others::None),
+        "opinion.end" | "opinion.summary" => (&[Part::Inbox], Others::None),
+        "issue.review" | "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
         "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
             (&[Part::Teams], Others::None)
@@ -192,6 +197,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             // A cycle can lose its last issue by it, or get one again.
             &[
                 Part::Asks,
+                Part::Canvases,
                 Part::Inbox,
                 Part::Teams,
                 Part::Trash,
@@ -294,8 +300,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "docs_folder.trash" | "docs_folder.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
-        | "requests.forget" | "session.watch" => (&[], Others::None),
+        "house_rule.told" | "triage.told" | "review.told" | "opinion.told" | "vote.told"
+        | "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
+            (&[], Others::None)
+        }
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.
@@ -344,11 +352,15 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
         "company_key.change" | "company_key.limit" | "company_key.pick" | "chat.again"
-        | "chat.refresh" | "chat.refreshed" | "chat.brought" | "chat.keep" | "chat.answer"
-        | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
-        | "chat.offer_choice" | "chat.took_offer" | "mac_engine.change" | "mac_model.add"
-        | "mac_model.away" | "mac_model.back" | "mac_model.change" | "mac_model.open"
-        | "tuning.usual" => (&[Part::Chats], Others::None),
+        | "chat.refresh" | "chat.refreshed" | "chat.keep" | "chat.answer" | "chat.model"
+        | "chat.name" | "chat.new" | "chat.say" | "chat.tune" | "chat.offer_choice"
+        | "chat.took_offer" | "mac_engine.change" | "mac_model.add" | "mac_model.away"
+        | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
+            (&[Part::Chats], Others::None)
+        }
+        "chat.branch" | "chat.brought" | "chat.chapter" => {
+            (&[Part::Chats, Part::Prefs], Others::None)
+        }
         "issue.reaction" => (&[Part::Inbox], Others::None),
         "own_field.save" | "own_field.trash" | "own_field.put_back" => {
             (&[Part::Fields, Part::Trash], Others::OfField)
@@ -428,6 +440,7 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.reviewers' THEN after ->> 'team'
             WHEN 'team.estimates' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
@@ -454,7 +467,13 @@ const SINCE: &str = "
         iif(kind = 'issue.team', before ->> 'issue', NULL),
         iif(kind = 'draft.set', after ->> 'pref', NULL),
         op IS 'add_team_like',
-        undoes IS NOT NULL AND issue_id IS NOT NULL
+        undoes IS NOT NULL AND issue_id IS NOT NULL,
+        CAST(CASE kind
+            WHEN 'comment.body' THEN after ->> 'comment'
+            WHEN 'attachment.add' THEN after ->> 'attachment'
+            WHEN 'room.told' THEN after ->> 'names'
+            WHEN 'room.read' THEN after ->> 'said'
+        END AS TEXT)
     FROM events WHERE id > ?1
     -- Keeping a work folder changes nothing shown in the window.
     AND NOT (kind = 'note' AND op IS 'keep_state')";
@@ -506,6 +525,7 @@ impl Store {
                 issues: Vec::new(),
                 parts: Part::ALL.to_vec(),
                 drafts: Vec::new(),
+                said: None,
                 too_many: true,
             };
             // A number from other data, such as what was there before a backup was
@@ -517,6 +537,7 @@ impl Store {
             let mut issues = BTreeSet::new();
             let mut old_ids = BTreeSet::new();
             let mut drafts = BTreeSet::new();
+            let mut said = Some(BTreeSet::new());
             let mut others: BTreeMap<Others, Vec<i64>> = BTreeMap::new();
             let mut statement = conn.prepare(SINCE)?;
             let mut rows = statement.query([at])?;
@@ -535,6 +556,12 @@ impl Store {
                 // a line alone until the page has been read anew.
                 if row.get::<_, bool>(7)? {
                     parts.insert(Part::Inbox);
+                }
+                if let Some(all) = &mut said {
+                    match said_before(conn, &kind, issue, row.get(8)?)? {
+                        Some(these) => all.extend(these),
+                        None => said = None,
+                    }
                 }
                 issues.extend(issue);
                 let by = others.entry(which).or_default();
@@ -580,10 +607,78 @@ impl Store {
                 issues,
                 parts: parts.into_iter().collect(),
                 drafts: drafts.into_iter().collect(),
+                said: said
+                    .filter(|all| all.len() <= NAMED)
+                    .map(|all| all.into_iter().collect()),
                 too_many,
             })
         })
     }
+}
+
+/// The messages that were there before an event of this kind and look different since: what
+/// `Changes::said` names. `what`: what the event itself says of them. Nothing if it doesn't.
+fn said_before(
+    conn: &Connection,
+    kind: &str,
+    issue: Option<i64>,
+    what: Option<String>,
+) -> Result<Option<Vec<SaidId>>, CoreError> {
+    let sql = match kind {
+        "room.read" => {
+            return Ok(what.and_then(|what| serde_json::from_str(&what).ok()));
+        }
+        "comment.body" => "SELECT CAST(?1 AS INTEGER), NULL",
+        "attachment.add" => {
+            "SELECT id, NULL FROM comments
+             WHERE issue_id = (SELECT issue_id FROM attachments WHERE id = ?1)
+                 AND attachment_id = ?1"
+        }
+        // What was told counts towards the agent's limit for an hour, so whatever
+        // else other agents said to it may have to wait longer now.
+        "room.told" => {
+            "WITH told AS (SELECT id, crew_id FROM room_names
+                 WHERE id IN (SELECT value FROM json_each(?1)))
+             SELECT comment_id, message_id FROM room_names WHERE id IN (SELECT id FROM told)
+             UNION
+             SELECT comment_id, message_id FROM room_names
+             WHERE told_at IS NULL AND read_at IS NULL AND by_crew IS NOT NULL
+                 AND (crew_id IN (SELECT crew_id FROM told)
+                     OR (crew_id IS NULL AND issue_id IN (SELECT issue_id FROM claims
+                         WHERE crew_id IN (SELECT crew_id FROM told) AND ended_at IS NULL)))"
+        }
+        // A file says that it comes from outside if its issue does.
+        "issue.outside" => {
+            "SELECT id, NULL FROM comments WHERE issue_id = ?1 AND attachment_id IS NOT NULL"
+        }
+        // Whoever has the issue is the one who is told.
+        "claim.start" | "claim.end" | "claim.told" => {
+            "SELECT comment_id, message_id FROM room_names
+             WHERE room_id IS NULL AND issue_id = ?1 AND read_at IS NULL"
+        }
+        // Whether and when anybody at all is told.
+        "crew.talk" | "claim.rest" | "run.limit" => return Ok(None),
+        _ => return Ok(Some(Vec::new())),
+    };
+    let what = match kind {
+        "claim.start" | "claim.end" | "claim.told" | "issue.outside" => {
+            issue.map(|issue| issue.to_string())
+        }
+        _ => what,
+    };
+    let Some(what) = what else {
+        return Ok(None);
+    };
+    let mut statement = conn.prepare_cached(sql)?;
+    let found = statement
+        .query_map([what], |row| {
+            Ok(match row.get(0)? {
+                Some(comment) => Some(SaidId::Comment(comment)),
+                None => row.get::<_, Option<i64>>(1)?.map(SaidId::Message),
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Some(found.into_iter().flatten().collect()))
 }
 
 impl Others {

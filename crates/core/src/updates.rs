@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::access::{visible_names, visible_projects};
 use crate::sizes::{LONG, SHORTER, at_most};
+use crate::snooze::IN_SIGHT;
 use crate::store::newest_event;
 use crate::things::Thing;
 use crate::views::shown;
@@ -683,8 +684,10 @@ fn count(
         sent_back,
         stuck: now_so("i.stuck_reason IS NOT NULL AND ?2 = 'null'", Value::Null)?,
         waits_for_owner: now_so(
-            "(i.id IN (SELECT value FROM json_each(?2))
-                 OR EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL))",
+            &format!(
+                "(i.id IN (SELECT value FROM json_each(?2)) OR ({IN_SIGHT}
+                     AND EXISTS(SELECT 1 FROM asks a WHERE a.issue_id = i.id AND a.closed_at IS NULL)))"
+            ),
             json!(inbox::to_check(conn, true)?),
         )?,
         late,

@@ -113,12 +113,6 @@ pub(crate) fn run(given: &[OsString], json: bool) -> u8 {
     let ready = Ready::for_command(&mut command, agent, read.dash_is_text, json, practice);
     let mut ready = match ready {
         Ok(ready) => ready,
-        Err(failed)
-            if failed.message == crate::words::NOT_RUNNING
-                && matches!(command, Command::Pr { .. }) =>
-        {
-            return ending.end(crate::pull::open(None, &command), None);
-        }
         Err(failed) => return ending.end(Err(failed), None),
     };
     if let Command::Claim { ids, anyway } = &command
@@ -178,6 +172,7 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Next { .. }
         | Command::Fields { .. }
         | Command::Cycles { .. }
+        | Command::Opinions { .. }
         | Command::Votes { .. }
         | Command::Roadmap
         | Command::Automations { .. }
@@ -242,6 +237,8 @@ pub(crate) fn changes(command: &Command) -> bool {
         | Command::Check { .. }
         | Command::Ask { .. }
         | Command::Triage { what: Some(_), .. }
+        | Command::Review { .. }
+        | Command::Opinion { .. }
         | Command::Vote { .. }
         | Command::Create { .. }
         | Command::Edit { .. }
@@ -776,7 +773,7 @@ impl Ready {
                     .into()
             }),
             Command::Whoami => self.look(command, Op::Whoami, whoami),
-            Command::Canvas { what, id } => self.drawing(command, what.as_ref(), *id),
+            Command::Canvas { what, id, at } => self.drawing(command, what.as_ref(), (*id, *at)),
             Command::Notes { canvas, issue, page, before, limit } => {
                 let of = match (canvas, issue, page) {
                     (Some(canvas), _, _) => NotesOf::Canvas(*canvas),
@@ -983,6 +980,27 @@ impl Ready {
                         .join("\n")
                 },
             ),
+            Command::Review { .. } => crate::review::run(self, command),
+            Command::Opinions { id, limit, live_offset } => self.look(
+                command,
+                Op::Opinions { id: id.clone(), limit: *limit, offset: *live_offset },
+                |show, page| crate::votes::opinions(show, id, &page),
+            ),
+            Command::Opinion { id, round, answer, summary } => {
+                use nonlinear_wire::OpinionReply;
+                let reply = if let Some(text) = answer {
+                    serde_json::from_str(text).map(OpinionReply::Answer)
+                } else {
+                    serde_json::from_str(summary.as_deref().unwrap_or_default())
+                        .map(OpinionReply::Summary)
+                }
+                .map_err(|_| Failed::new("Couldn’t read the JSON. Check non opinion --help for the fields."))?;
+                self.change(
+                    command,
+                    Op::Opinion { id: id.clone(), round: *round, reply },
+                    |_, (): ()| format!("Recorded your response. Check progress with non opinions {id}."),
+                )
+            }
             Command::Votes { id, all, after } => {
                 let one = id.is_some();
                 let op = Op::Votes {
@@ -1303,7 +1321,7 @@ impl Ready {
             }
             Command::Save { file, to, version } => self.save(command, (*file, *version), to),
             Command::Start { id } => crate::start::start(self, command, id),
-            Command::Pr { .. } => crate::pull::open(Some(self), command),
+            Command::Pr { .. } => crate::pull::open(self, command),
             Command::Merge { number } => crate::merge::merge(self, command, *number),
             Command::Claim { ids, anyway } => {
                 let id = ids.first().cloned().unwrap_or_default();

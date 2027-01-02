@@ -5,9 +5,11 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, named_params};
 
+use crate::asks::OPEN;
 use crate::claims::{awake_until, quiet_before, working};
 use crate::pulls::pulls_by_crew;
 use crate::rows::{crew, rows_of};
+use crate::snooze::IN_SIGHT;
 use crate::undo_rules::held_after;
 use crate::{AgentWork, Became, CoreError, CrewMember, IssueRow, Lately, Ms, Store};
 
@@ -117,10 +119,9 @@ fn signs(conn: &Connection, only: Option<i64>, now: Ms) -> Result<HashMap<i64, S
         "SELECT crew.id,
              EXISTS(SELECT 1 FROM sessions WHERE crew_id = crew.id AND {working}),
              heard.last,
-             (SELECT count(*) FROM asks LEFT JOIN issues ON issues.id = asks.issue_id
-                 LEFT JOIN teams ON teams.id = issues.team_id
-                 WHERE asks.crew_id = crew.id AND asks.closed_at IS NULL
-                     AND issues.trashed_at IS NULL AND teams.trashed_at IS NULL)
+             (SELECT count(*) FROM asks a LEFT JOIN issues i ON i.id = a.issue_id
+                 LEFT JOIN teams t ON t.id = i.team_id
+                 WHERE a.crew_id = crew.id AND {OPEN} AND {IN_SIGHT})
          FROM crew
          LEFT JOIN (SELECT crew_id, max(last_heard) AS last FROM sessions GROUP BY crew_id) heard
              ON heard.crew_id = crew.id

@@ -442,7 +442,7 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | 13/13b | Choose for me | 13/10, 13/12, 13/13, 9i/7b |
 | 13/14 | The setup works for everybody: by keyboard, by voice, in large letters | 13/10, 13/11, 13/12b, 13/12c, 13/13, 13/13b |
 | 13/15 | Watch people who have never seen it, and mend where they stop | 13/14 |
-| 13/16 | Attack the setup, and ask the owner | 13/15 |
+| 13/16 | Attack the setup, and ask the owner | 13/15, needless/19 |
 | 14/1 | Draw add-ons, and write down who could misuse them | 14/3 |
 | 14/2 | Named places in the window where an add-on can stand | |
 | 14/3 | Add-ons without code: put in, switch off, take out | |
@@ -569,7 +569,25 @@ A task is written `9e/10b`: the plan, then the number. The names of the plans st
 | watching/4 | Show the app and its controls in the shared pane | watching/3a, 11/11 |
 | watching/4b | Sign in with the phone's passkey by QR code | watching/4 |
 | watching/6 | Check browser safety and the cost of watching | watching/5, watching/3b |
-
+| needless/1 | Plan cycles of any length, and correct templates and project updates later | nothing |
+| needless/2 | Undo what you have just added, and restore two things in one step | nothing |
+| needless/3 | Withdraw a question, line up work for an agent, and snooze without ending a claim | nothing |
+| needless/4 | Change fields and types later, and edit issues of several teams together | nothing |
+| needless/5 | Find, copy and answer in chats and rooms without loading them by hand first | 12/15d |
+| needless/6 | Ask for any number of canvas versions, and move a canvas | 8/10, 8/19 |
+| needless/7 | Every picker finds every issue, also finished and older ones | nothing |
+| needless/8 | Move pages between projects, prove a line with several files, and lift single limits | nothing |
+| needless/8b | Read, quote and search code to the end, and lift limits on keys and repositories | nothing |
+| needless/10 | Switch the AI of a chat that works in a project | 12/15d |
+| needless/11 | Share a project between teams, and move it to another one | needless/2, needless/4 |
+| needless/12 | Rename an issue ID prefix, and keep every old ID | nothing |
+| needless/13 | Choose what agents may change in Nonlinear | nothing |
+| needless/14 | Send pictures and files in chats on a Claude or Codex plan | needless/10 |
+| needless/15 | Let a chat work in a project's main folder | needless/10 |
+| needless/16 | Ask the owner when Codex wants more rights | needless/10, 12/15d |
+| needless/17 | Turn on Ultrafast where its price is said | 12/8 |
+| needless/18 | Edit files in the main copy if the owner says so | nothing |
+| needless/19 | Look for needless rules once more, over the whole app | needless/1 to 18, 13/15 |
 
 ## What "done" means, and questions
 
@@ -8090,6 +8108,12 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: The owner has done the tries in the table of the plan that they wanted to do, in any order.
 - Done: Each answer is written down, and for each try that was left out what is built instead.
 
+### watching/2
+
+- For: Everybody who builds the browser for agents knows who could attack it, and what has to hold.
+- Done: `docs/notes/watching-threats.md` says for each way what stops it, where, and which test holds it.
+- Done: Somebody who didn't write it has looked for a way that is missing, and what they found stands in it.
+
 ### watching/4b
 
 - For: Whoever signs in to a website in the built-in browser with a passkey, such as at "Sign in with Apple".
@@ -8139,3 +8163,200 @@ Each task has a heading of its own. The first answer is the pick.
 - Done: Nothing can be pressed in such a picture.
 - Done: All other tests that the plan names for this task pass, too.
 - Done: The owner has worked a day with three agents that use helpers, and has said whether the panel shows what they wanted to know.
+
+### needless/1
+
+- For: Plans change, and so can their dates, drafts and published words.
+- Done: The dates of every planned cycle can be changed, and its neighbors follow. Finished cycles stay as they are.
+- Done: The running cycle can end earlier or later, and the next one can begin a few days earlier.
+- Done: A cycle can be longer than eight weeks, more than 15 can be planned, and the time for 200 weekly cycles is written down.
+- Done: A project that waits for 26 weeks of history gets its finish date.
+- Done: Another template becomes the default in one step with one undo.
+- Done: Each author has their own draft of a project update, and nothing comes out without the owner's yes.
+- Done: A published update can be corrected by its author and the owner. It says so, and the earlier words can be read.
+
+### needless/2
+
+- For: Whoever adds or removes something by mistake takes it back at once.
+- Done: ⌘Z takes back a new comment, project, team, page, file or link, unless somebody has used it since.
+- Done: Resolving a note and skipping a scheduled issue can be undone while nothing has followed.
+- Done: A status that no issue ever used can go to Trash, and its type can change while no issue is in it.
+- Done: A comment or subpage comes back together with its issue or page in one step.
+- Done: Adding a link that is in Trash offers to restore it.
+- Done: A project or team goes to Trash after one question that lists who works there.
+- Done: Every other new thing that can't be undone yet can be, or its reason is written down.
+- Done: The long random walk through undo finds nothing lost.
+
+### needless/3
+
+- For: Agents and the owner hand work, questions and answers to each other without detours.
+- Done: A question can be withdrawn by the agent that asked and by the owner, and the issue is free for others again.
+- Done: An issue can wait for one agent that isn't on shift, and nobody else gets it meanwhile.
+- Done: The owner gives finished work to one agent for review, and nobody checks their own work.
+- Done: Pauses can be changed while everything is stopped, and nothing starts because of it.
+- Done: The owner can lead a project, and several agents can sort Triage.
+- Done: An agent corrects its own comment, and the owner changes an answer later. Both say so.
+- Done: Snoozing leaves a claim alone, and works for several issues and outside reports.
+- Done: A press on Refresh in Usage looks again at once.
+
+### needless/4
+
+- For: Fields, types and boards can be changed later, and several issues at once.
+- Done: Choices of a custom field can be added, renamed and recolored, and no issue gets another value by it.
+- Done: The type and team of a custom field can change after a question that counts what doesn't fit.
+- Done: Every issue type can have its own reviewer, and go back to what holds for everything else.
+- Done: Who reviews pull requests can be chosen apart from who reviews issues, and all lines from before decide the same.
+- Done: A team's label can be used in all teams.
+- Done: Issues of several teams get their shared project, an estimate of the same scale, or no milestone and no cycle, in one step.
+- Done: A card can be dropped into another priority, project, owner or agent.
+- Done: Flags can be hidden on cards, and a one-day issue can be moved to an earlier day on the timeline.
+
+### needless/5
+
+- For: Conversations can be searched, kept and answered to their end.
+- Done: Find in a chat looks through the whole conversation.
+- Done: Copying or saving a conversation takes all of it in one press, or says that it failed.
+- Done: An imported conversation can be renamed and kept for good.
+- Done: What is ticked can be imported while the list still loads.
+- Done: A comment and a message in any room can have several files, and all of them are in the backups.
+- Done: The search across rooms goes on to its end.
+- Done: A room can be marked as read or hidden without opening it.
+- Done: An Inbox line can be answered when nobody has its issue.
+
+### needless/6
+
+- For: The canvas sets no number that somebody could reach in ordinary use.
+- Done: More than six versions and more than ten opinions can be asked for, and a request goes whole or not at all.
+- Done: A new canvas can start with several agents.
+- Done: The same part can be duplicated again and again.
+- Done: A note can be about nine parts or more, and every part of a big screen can be pointed at.
+- Done: A project can keep more than 60 styles.
+- Done: A canvas can be sent to a finished issue, and moved to another project or issue.
+
+### needless/7
+
+- For: Nobody has to guess whether an issue exists.
+- Done: Every picker of issues finds finished and older ones.
+- Done: An issue is found by its title, however many comments and files mention the same words.
+- Done: Every list that is cut says how many there are and goes on.
+- Done: A long pasted passage is looked for with all its words, and the slowest search is measured before and after.
+
+### needless/8
+
+- For: Docs and files take what people have.
+- Done: Two folders with the same name can be in Docs, under different names there.
+- Done: A page moves to another project after a question that says who can read it there.
+- Done: Agents list, compare and check versions of pages with their tools.
+- Done: One requirement can be proved with several files, and the backups have them all.
+- Done: A PDF can be enlarged beyond 400 percent, and any emoji can be a reaction.
+- Done: Every link that can be saved can be opened.
+- Done: Long goals, more than 50 files for a new issue and more than 20 choices in a question are taken.
+- Done: Every other number in the list of sizes has its reason, or is gone.
+
+### needless/8b
+
+- For: Code, keys and repositories have no end that nobody is told about.
+- Done: A note on code can be about more than 200 lines and have a picture.
+- Done: Before a file is quoted in a chat its lines are shown, and the whole file can be chosen.
+- Done: A long quote can be read to its end, and side by side can be chosen in a narrow window.
+- Done: The search goes through big source files, and the list of changed files goes on after the first 2,000.
+- Done: Every repository of a GitHub account can be chosen, and a team can have more than 100.
+- Done: Saving a key never changes how long it tries again.
+- Done: A common shortcut can be used for Quick Add after a warning.
+- Done: Another pane can be opened while one fills the window, and two backups can be looked at together.
+
+### needless/10
+
+- For: The owner can change the AI in the middle of the work.
+- Done: Another model of the same AI on the same account goes on at once, with the folder and the permissions as they were.
+- Done: Another AI or account gets nothing before the owner has said yes in the Mac's own question.
+- Done: A box in that question turns it off for later, and counts only together with the yes.
+- Done: The same choice is a switch in Settings, and only the Mac's own question can turn it off.
+- Done: With the question off, the picker still says which folder the AI gets and what it may do there.
+- Done: The chat says where another AI went on.
+- Done: No agent, no page and no retry can switch the AI.
+
+### needless/11
+
+- For: Work that two teams share is one project.
+- Done: A project can have several teams, and one of them leads.
+- Done: A project moves to another team in one step with one undo.
+- Done: The question names which agents can see the project afterwards.
+- Done: A team that leaves leaves none of its issues in the project.
+- Done: Agent access to the project's folders goes off when a team joins, and undo doesn't turn it on.
+- Done: Every place that goes by a project's team was looked at, and the pull request lists them.
+- Done: An import that runs again keeps the teams that the owner chose.
+- Done: The new field and its questions are drawn.
+
+### needless/12
+
+- For: The letters of a team's issue IDs can be corrected.
+- Done: Every old ID finds its issue, also after two renames and after going back.
+- Done: No number is given out twice.
+- Done: Automations, drafts, favorites and open windows go along.
+- Done: A branch and a pull request with the old ID still move their issue.
+- Done: A prefix can have up to 20 letters and digits.
+- Done: The time for 5,000 issues is written down.
+- Done: The question before it says how many issues get new IDs.
+
+### needless/13
+
+- For: The owner decides what agents may change, and isn't stuck with the first choice.
+- Done: Everything that only the owner can change today is in one list with what it is called on the page.
+- Done: The owner can allow it for all agents, for a project or for one agent, and the nearest choice counts.
+- Done: Without a choice of the owner's, everything is as it was.
+- Done: An agent never gets more rights by a change that it may make.
+- Done: An agent never lowers the proof that its own work needs.
+- Done: The window, the command line, the tools and undo ask the same decision.
+
+### needless/14
+
+- For: A picture says more than its description, also in a chat on a plan.
+- Done: What each program takes is written down from its own pages, with the day.
+- Done: The owner has sent one picture and one text file in a chat on each of their plans.
+- Done: What a program doesn't take stays in the draft, and the message says why.
+- Done: A file never makes a chat that only talks ask for a tool.
+- Done: The look for passwords comes before a file goes to a company.
+
+### needless/15
+
+- For: Somebody who works in one folder needs no second copy for a chat.
+- Done: The owner can pick a project's main folder, and a worktree stays the first choice.
+- Done: The Mac's question says that the owner's own changes and the agent's then lie in one folder.
+- Done: Writing into the folder of git always asks.
+- Done: The question says whether the files from before can be brought back.
+- Done: A fresh agent has attacked it, and what it found is mended.
+
+### needless/16
+
+- For: The owner is asked in place of a silent no.
+- Done: A request for the network names the host, and one for a folder its whole path.
+- Done: Every question says how long the yes counts.
+- Done: A yes for one step isn't one for the next.
+- Done: A request that Nonlinear doesn't know is refused, and the chat says so.
+- Done: No page and no agent can answer.
+- Done: A fresh agent has attacked it, and what it found is mended.
+
+### needless/17
+
+- For: A paid mode is the owner's choice, and its price is said.
+- Done: Ultrafast is off until the owner turns it on at the account, in the Mac's own question.
+- Done: It is only shown for an account that has it.
+- Done: Undo, a new chat or an agent never turns it on.
+- Done: While it is off, the chat's tuning leads to the switch.
+
+### needless/18
+
+- For: A small change to the main copy needs no other program.
+- Done: The main copy can only be read until the owner says yes for that repository.
+- Done: A file that changed outside is compared before it is saved.
+- Done: The setting says what can go wrong, and stands in sight.
+- Done: Agents don't get more rights by it.
+
+### needless/19
+
+- For: Nonlinear is only called done after somebody has looked for needless rules once more.
+- Done: Three readers who built none of it have gone through the code behind the window, the window, and the running app on the Mac and the phone.
+- Done: Each thing that they found is mended or has its reason written down.
+- Done: Each reason from the first time was looked at again and is still true.
+- Done: The owner has read one page about what was found, what was mended and what stays.

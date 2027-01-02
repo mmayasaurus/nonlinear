@@ -88,6 +88,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::CanvasBack { .. }) => ("canvas back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
         Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
@@ -116,6 +117,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Reviews { .. } => ("reviews", Looks),
+        Op::Review { .. } => ("review", Works),
+        Op::Opinions { .. } => ("opinions", Looks),
+        Op::Opinion { .. } => ("opinion", Works),
+        Op::Owner(OwnerOp::BuildOpinion(_)) => ("build opinion", Owner),
+        Op::Owner(OwnerOp::AskAboutIdea(_)) => ("ask about idea", Owner),
+        Op::Owner(OwnerOp::RequestOpinions { .. }) => ("request opinions", Owner),
+        Op::Owner(OwnerOp::EndOpinions { .. }) => ("end opinions", Owner),
+        Op::Owner(OwnerOp::ChooseSummaryWriter { .. }) => ("choose summary writer", Owner),
         Op::Votes { .. } => ("votes", Looks),
         Op::Vote { .. } => ("vote", Works),
         Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
@@ -269,6 +279,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Models => ("chat models", Shows),
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::Permissions => ("chat permissions", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
             ChatOp::MacEngines => ("own engines", Shows),
             ChatOp::MacModels | ChatOp::MacRefresh => ("own models", Shows),
@@ -298,6 +309,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::AskAgain { .. } => ("ask again", Sets),
             ChatOp::Stop { .. } => ("stop chat", Sets),
             ChatOp::Rename { .. } => ("rename chat", Sets),
+            ChatOp::Branch { .. } => ("new chat from a message", Sets),
+            ChatOp::TurnFile { .. } => ("file changed by a reply", Shows),
+            ChatOp::TurnFiles { .. } => ("files changed by a reply", Shows),
+            ChatOp::Suggestion { .. } => ("change a chat suggestion", Sets),
+            ChatOp::SaidAt { .. } => ("where a message is", Shows),
+            ChatOp::Chapter { .. } => ("chapter of a chat", Sets),
             ChatOp::Model { .. } => ("choose model", Sets),
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
@@ -467,6 +484,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::MayMerge { .. }) => ("may merge", Owner),
         Op::Owner(OwnerOp::LinkPull { .. }) => ("link pull", Owner),
         Op::Owner(OwnerOp::TrustAuthor { .. }) => ("trust author", Owner),
+        Op::Window(WindowOp::ReviewQueue { .. }) => ("review queue", Shows),
+        Op::Window(WindowOp::IssueForPull { .. }) => ("issue for pull", Sets),
+        Op::Window(WindowOp::SendReview(_)) => ("send review", Sets),
+        Op::Window(WindowOp::PullReview { .. }) => ("pull review", Shows),
+        Op::Window(WindowOp::ReviewFile { .. }) => ("review file", Shows),
         Op::Window(WindowOp::GitWork { .. }) => ("git work", Shows),
         Op::Window(WindowOp::WhereItWouldStart { .. }) => ("where it would start", Shows),
         Op::Window(WindowOp::ShowFolder { .. }) => ("show folder", Shows),
@@ -477,6 +499,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CodeDrafts { .. }) => ("code drafts", Shows),
         Op::Window(WindowOp::CodeDraft { .. }) => ("code draft", Sets),
         Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
+        Op::Window(WindowOp::CodeRuns { .. }) => ("code runs", Shows),
+        Op::Window(WindowOp::CodeRunText { .. }) => ("code run text", Shows),
+        Op::Window(WindowOp::CodeRunPane { .. }) => ("code run pane", Sets),
+        Op::Window(WindowOp::CodeRunStop { .. }) => ("code run stop", Sets),
+        Op::Window(WindowOp::CodeRunLast { .. }) => ("code run last", Shows),
+        Op::Window(WindowOp::CodeRunSend { .. }) => ("code run send", Stores),
         Op::Window(WindowOp::Tools) => ("tools", Shows),
         Op::Window(WindowOp::SetChatContext { .. }) => ("set chat context", Stores),
         Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
@@ -663,6 +691,7 @@ pub(crate) async fn answer(
                     | Op::Owner(
                         OwnerOp::ChangePart(_)
                             | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::CanvasBack { .. }
                             | OwnerOp::AskScreens(_)
                             | OwnerOp::AskOpinions(_)
                     )
@@ -790,6 +819,31 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Wait for the owner before taking a place among calls using the store.
+    let confirmed = if let Ok(Op::Owner(OwnerOp::Undo { event, .. })) = &call.op {
+        allowed(caller, call.needs)?;
+        window::takes_its_time(link);
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let event = *event;
+        let app = Arc::clone(app);
+        blocking(move || {
+            app.in_place()?;
+            if !app.store.has_answered(&ctx)?
+                && let Some(question) = app.store.permission_undo_question(event)?
+            {
+                crate::chats::runner::confirm_permissions(&app, question, false)?;
+                return Ok::<_, Refusal>(true);
+            }
+            Ok(false)
+        })
+        .await??
+    } else {
+        false
+    };
     // Neither must one that waits for a window.
     let seen = match &call.op {
         Ok(op) if allowed(caller, call.needs).is_ok() => {
@@ -846,8 +900,21 @@ pub(crate) async fn answer(
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
+    let link = link.cloned();
     blocking(move || {
+        if confirmed {
+            window::still_waiting(&app, link.as_ref())?;
+        }
+        let review = match &call.op {
+            Ok(Op::Review { id, .. }) => Some(id.clone()),
+            _ => None,
+        };
         let answer = work_on(&app, caller, call, visitor, seen);
+        if let Some(id) = review
+            && answer.is_ok()
+        {
+            crate::chats::review(&app, &id);
+        }
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -1342,8 +1409,12 @@ impl Asked<'_> {
                 version,
                 part,
                 to_save,
+                beside,
             } => value(if to_save == Some(true) {
+                // First: nothing else that is asked for skips this check.
                 store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else if let Some(other) = beside {
+                store.screen_beside(ctx.actor, canvas, &thing, version, other)
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),
@@ -1455,6 +1526,24 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Reviews { id } => value(store.reviews(ctx, &id)),
+            Op::Review { id, change } => {
+                value(
+                    store.review_with(ctx, &id, &change, |source, target, patch, delta| {
+                        crate::worktrees::verify_review(
+                            &self.app.settings.watching,
+                            source,
+                            target,
+                            patch,
+                            delta,
+                        )
+                    }),
+                )
+            }
+            Op::Opinions { id, limit, offset } => {
+                value(store.opinions(ctx.actor, &id, limit, offset))
+            }
+            Op::Opinion { id, round, reply } => value(store.opinion(ctx, &id, round, &reply)),
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))
             }
@@ -1937,6 +2026,18 @@ impl Asked<'_> {
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
             }
+            OwnerOp::BuildOpinion(plan) => value(store.build_opinion(ctx, &plan)),
+            OwnerOp::AskAboutIdea(ask) => value(store.ask_about_idea(ctx, &ask)),
+            OwnerOp::RequestOpinions {
+                id,
+                who,
+                until,
+                options,
+            } => value(store.request_opinions(ctx, &id, &who, until, &options)),
+            OwnerOp::EndOpinions { round } => value(store.end_opinions(ctx, round)),
+            OwnerOp::ChooseSummaryWriter { round, name } => {
+                value(store.choose_summary_writer(ctx, round, &name))
+            }
             OwnerOp::AskForVote { ids, who, until } => {
                 value(store.ask_for_vote(ctx, &ids, &who, until))
             }
@@ -2004,7 +2105,11 @@ impl Asked<'_> {
                 canvas,
                 thing,
                 version,
-            } => value(store.screen_back(ctx, canvas, thing, version)),
+                seen,
+            } => value(store.screen_back(ctx, canvas, thing, version, seen)),
+            OwnerOp::CanvasBack { canvas, to, seen } => {
+                value(store.canvas_back(ctx, canvas, to, seen))
+            }
             OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
             OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),

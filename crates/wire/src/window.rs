@@ -884,6 +884,37 @@ pub enum WindowOp {
         next: Option<Uuid>,
         offset: Option<usize>,
     },
+    /// Run and Test in one work folder. Answers `CodeRuns`.
+    CodeRuns {
+        id: String,
+        folder: String,
+    },
+    /// Answers `CodeRunText`.
+    CodeRunText {
+        run: Uuid,
+    },
+    /// Asks the Mac to show the pane for Run or Test, which the owner answers there. `write` begins
+    /// with the field for the command. A page can neither say the command nor the answer.
+    CodeRunPane {
+        id: String,
+        folder: String,
+        kind: crate::CodeRunKind,
+        write: bool,
+    },
+    CodeRunStop {
+        run: Uuid,
+    },
+    /// The last 200 lines, to be looked at before they go anywhere. Answers `CodeRunLast`.
+    CodeRunLast {
+        run: Uuid,
+    },
+    /// Puts exactly what was shown on the issue, as a file from outside, with the owner's words.
+    CodeRunSend {
+        id: String,
+        run: Uuid,
+        shown: Uuid,
+        say: String,
+    },
     /// Only the lists on disk. Answers ToolInventory.
     Tools,
     /// Change a previous answer only if it is still the one shown.
@@ -920,6 +951,31 @@ pub enum WindowOp {
     SetCrewTalk {
         from: crate::CrewTalk,
         to: crate::CrewTalk,
+    },
+    ReviewQueue {
+        team: String,
+        project: Option<i64>,
+        page: crate::QueuePage,
+    },
+    IssueForPull {
+        team: String,
+        project: Option<i64>,
+        pull: i64,
+        head: String,
+        title: String,
+        anyway: bool,
+    },
+    SendReview(crate::ReviewBatch),
+    PullReview {
+        pull: i64,
+        head: String,
+    },
+    ReviewFile {
+        pull: i64,
+        head: String,
+        base: String,
+        path: String,
+        anyway: bool,
     },
 }
 
@@ -975,6 +1031,9 @@ pub const GO_BACK_PAGE: &str = "/preferences/backups?go_back=";
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 pub struct WaitingOnYou {
     pub waiting: u32,
+    /// How many of them each team has, by its prefix. None that has nothing. What belongs to no
+    /// team, such as a notice, is only in `waiting`.
+    pub teams: Vec<(String, u32)>,
     pub waits_for_me: Option<u32>,
     /// Agents on shift for whom new work is on hold.
     pub held_agents: u32,

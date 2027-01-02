@@ -64,13 +64,14 @@ test('⌘Z is told what was saved by whatever stays with the change, and not by 
 /** Those that the core calls something else than whoever sends them. */
 const inTheCore: Partial<Record<string, string>> = {
   submit: 'create_issue', triage_rule: 'set_triage_rule', create: 'create_issue', file_issue: 'create_issue', note_to_issue: 'create_issue', pick_to_issue: 'create_issue', edit_issue: 'edit', mark_done: 'done', ask_answered: 'report_answer',
-  change_hooks: 'note_hooks',
+  change_hooks: 'note_hooks', code_run_send: 'attach_printed',
   'chat lead': 'chat_lead', 'chat take_offer': 'take_offer', 'chat leave_offer': 'leave_offer',
   'chat new': 'chat_new', 'chat say': 'chat_say', 'chat go_on': 'chat_again', 'chat ask_again': 'chat_again', 'chat refresh': 'refresh_action',
-  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat usual': 'set_tuning_usual',
+  'chat tune': 'chat_tune', 'chat model': 'chat_set_model', 'chat rename': 'chat_rename', 'chat branch': 'chat_branch', 'chat chapter': 'chat_chapter', 'chat suggestion': 'set_pref', 'chat usual': 'set_tuning_usual',
   'chat keep_conversations': 'keep_conversations', 'chat bring_in': 'bring_in', 'chat mac_llama': 'mac_llama',
   'chat mac_add': 'mac_model_add', 'chat mac_change': 'mac_model_change',
   edit_folder: 'write_docs_text',
+  issue_for_pull: 'create_issue',
 }
 
 test('⌘Z stops at a proposal that ended a claim before reaching an earlier edit', () => {
@@ -102,7 +103,7 @@ test('⌘Z knows of each call whether the core takes it back, and says no more t
   const isNew = (why = '') => /^You can['’]t undo (?:creating|adding)\b/.test(why)
   expect(said.filter(({ way, why }) => isNew(why) && typeof way !== 'object')).toEqual([])
   expect(said.filter(({ why }) => isNew(why)).map(({ name }) => name).sort()).toEqual([
-    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'duplicate_page', 'learn', 'new_page', 'resolve', 'save_look',
+    'add_account', 'add_crew', 'add_docs_folder', 'add_font', 'add_label_to_team', 'add_link', 'add_note', 'add_project', 'add_status', 'add_team', 'attach', 'canvas_new', 'chat branch', 'chat mac_add', 'chat new', 'comment', 'decide_from', 'duplicate_page', 'learn', 'new_page', 'resolve', 'save_look',
   ])
 })
 

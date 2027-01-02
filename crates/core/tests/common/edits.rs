@@ -462,6 +462,7 @@ pub fn all_there_is(b: &Bench) -> Value {
         ("chat_said", &[], "id"),
         ("chat_offers", &["choice_event"], "answer"),
         ("chat_files", &[], "id"),
+        ("chat_turn_files", &[], "said_id, position"),
         ("tuning_usual", &[], "program, model"),
         ("mac_engines", &[], "id"),
         ("mac_models", &[], "id"),

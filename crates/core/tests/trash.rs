@@ -2549,12 +2549,17 @@ fn every_column_with_a_text_is_thought_of() {
     .unwrap();
     for (table, name) in found.difference(&stays) {
         let value = match (table.as_str(), name.as_str()) {
-            ("issue_fields", "value") => format!("json_quote('{WORD}' || rowid)"),
+            ("issue_fields", "value") | ("issues", "commit_reviews") => {
+                format!("json_quote('{WORD}' || rowid)")
+            }
             // Each of these two tables has a single row and no rowid.
             ("clones" | "trusted", _) | ("issues", "title") => format!("'{WORD}'"),
             ("house_rules" | "house_rule_versions", _) => continue,
             ("teams", "proof_rules") => format!("'{{\"{WORD}\":\"agent\"}}'"),
             ("chats", "refresh") => format!("'{review}'"),
+            ("chat_turn_files", "file") => {
+                format!("json_object('path','{WORD}','how','new','lines',null)")
+            }
             ("teams", "repos")
             | ("repos", "disposable" | "lock_files")
             | ("asks", "choices")
@@ -2567,7 +2572,13 @@ fn every_column_with_a_text_is_thought_of() {
             // No two statuses have the same name, and no two versions the same place.
             _ => format!("'{WORD}' || rowid"),
         };
-        let sql = format!("UPDATE {table} SET {name} = {value}");
+        let sql = if table == "chat_turn_files" {
+            format!(
+                "INSERT INTO chat_turn_files(said_id, position, file) VALUES({coming}, 300, {value})"
+            )
+        } else {
+            format!("UPDATE {table} SET {name} = {value}")
+        };
         b.store
             .write(&owner_ctx(), "seed", &(), |tx| {
                 assert!(tx.conn.execute(&sql, [])? > 0, "no row in {table}");

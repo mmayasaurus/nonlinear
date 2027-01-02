@@ -71,6 +71,10 @@ fn identity(info: &Stat) -> (u64, u64) {
     (i128::from(info.st_dev) as u64, info.st_ino)
 }
 
+fn changed_at(info: &Stat) -> nonlinear_core::Ms {
+    info.st_ctime * 1000 + i64::from(info.st_ctime_nsec as u32 / 1_000_000)
+}
+
 fn marks(info: &Stat, start: (i64, u32)) -> Option<Marks> {
     let marks = Marks {
         device: identity(info).0,
@@ -103,6 +107,7 @@ struct Found {
     list: List,
     files: Vec<(PathBuf, Stat)>,
     folders: BTreeSet<PathBuf>,
+    recent: HashMap<String, nonlinear_core::Ms>,
 }
 
 impl Found {
@@ -196,6 +201,9 @@ impl Found {
                         )),
                     }
                 };
+                if matches!(kept, Kept::Link(_)) {
+                    self.recent.insert(base.to_owned(), changed_at(&info));
+                }
                 self.list
                     .paths
                     .insert(base.to_owned(), Entry { kept, marks: None });
@@ -452,6 +460,11 @@ pub fn keep_with(
                         // An editor may have replaced the file since the scan.
                         before = marks(&now, scan_at);
                     }
+                    // Counting starts after the reply. Never read a later turn's time
+                    // from the live folder, or use a recent time to skip a future copy.
+                    if why == Why::After && before.is_none() {
+                        found.recent.insert(key.to_owned(), changed_at(&now));
+                    }
                     if now.st_size as u64 > limit {
                         Kept::LeftOut(StateLeftOut::TooBig {
                             bytes: now.st_size as u64,
@@ -502,6 +515,7 @@ pub fn keep_with(
         .collect();
     Ok(StateKept {
         state,
+        recent: found.recent,
         new,
         left_out,
         git_unanswered: list.git_unanswered,

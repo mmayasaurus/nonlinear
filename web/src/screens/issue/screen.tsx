@@ -16,6 +16,7 @@ import { PlanFacts } from './plan-facts.tsx'
 import { writeDescription } from './in-place.tsx'
 import { estimateButton, runningVote } from '../estimates/size.tsx'
 import { useSizeOfIssue } from '../votes/live.tsx'
+import { useOpinions } from '../opinions/issue.tsx'
 import { cycleChoices } from '../issues/choices.tsx'
 import { useAnswer, useBasics, useCalledNow, useDrafts, useIssue, useLast, useNotNow, useRow, useRows, useSameIssue, useSend, useStore, useUnsaved, useWhichData } from '../../store/hooks.tsx'
 import { hadOf, statusNumber, statusSeen } from '../../store/ops.ts'
@@ -62,8 +63,10 @@ import { useUndoing } from '../shell/undoing.tsx'
 import { MovingTeam } from '../team/moving.tsx'
 import { asRow } from './as-row.ts'
 import { crewNowOf } from './holder.tsx'
+import { CommitReviews } from './commit-reviews.tsx'
 import { useGitOnIssue } from './git.tsx'
 import { checkedSince, IssuePage } from './issue-page.tsx'
+import { reviewHref } from './pulls.tsx'
 import { changeMeans } from './means-changes.ts'
 import { WebLinks } from './web-links.tsx'
 import { useSendsFrom } from './sent.ts'
@@ -72,14 +75,17 @@ import { isOfTeam } from '../issues/of-team.ts'
 // The page of an issue, with what the store has.
 
 const Code = lazy(() => import('../code/screen.tsx'))
+const Review = lazy(() => import('../code/review.tsx'))
 
-function IssueTabs({ id, code }: { id: string; code: boolean }) {
+function IssueTabs({ issue: { id, pulls }, view, pull }: { issue: IssueView; view: 'issue' | 'code' | 'review'; pull?: number | undefined }) {
+  const review = pull ?? pulls.find((p) => p.work && (p.state === 'open' || p.state === 'draft'))?.work?.id ?? pulls.find((p) => p.work)?.work?.id
   const href = addressOf('/issue/:issue', { issue: id })
   const tabs = useGoesAway<HTMLElement>(() => activeScreen().querySelector<HTMLElement>('.issue-tabs [aria-current="page"]'))
   return (
     <nav ref={tabs} className="issue-tabs" aria-label="Pages of the issue">
-      <Leads className="page-tab" href={href} current={!code}>Issue</Leads>
-      <Leads className="page-tab" href={`${href}?view=code`} current={code}>Code</Leads>
+      <Leads className="page-tab" href={href} current={view === 'issue'}>Issue</Leads>
+      <Leads className="page-tab" href={`${href}?view=code`} current={view === 'code'}>Code</Leads>
+      {review !== undefined && <Leads className="page-tab" href={reviewHref(id, review)} current={view === 'review'}>Review</Leads>}
     </nav>
   )
 }
@@ -91,24 +97,30 @@ export function IssueScreen({ issue: id = '' }: ScreenProps) {
 
 function OneIssue({ id, name }: { id: string; name: string }) {
   const { issue, problem } = useIssue(id)
-  const [view] = useChoice('view', 'issue', ['issue', 'code'])
+  const [view] = useChoice('view', 'issue', ['issue', 'code', 'review'])
+  const [which] = useWords('pull')
+  const data = useWhichData()
   const { copy } = useBasics()
   // Its drafts go by what the window calls it, so the page shows it under that ID and no other.
   const now = useLast(issue?.id === useCalledNow(id) ? issue : undefined)
   // The window has shown by now whether there is such an issue. What comes here only waits.
   if (!now) return problem === undefined ? null : <p className="issue-quiet">{problem}</p>
-  const code = typeof copy === 'string' && view === 'code'
-  if (code) {
+  if (typeof copy === 'string' && view !== 'issue') {
+    const pull = now.pulls.find((one) => one.work && String(one.work.id) === which)
     return (
       <div className="issue-screen">
         <div className="issue">
           <header className="issue-head">
             <span className="issue-id">{now.id}</span>
             <h1 className="issue-head-title"><Words>{now.title}</Words></h1>
-            <IssueTabs id={now.id} code />
+            <IssueTabs issue={now} view={view} pull={pull?.work?.id} />
             <Notifications what={{ issue: now.id }} name={now.id} inProject={now.project !== null} />
           </header>
-          <Suspense fallback={<p className="issue-quiet">Loading files…</p>}><Code id={now.id} /></Suspense>
+          <Suspense fallback={<p className="issue-quiet">Loading files…</p>}>
+            {view === 'code' ? <Code id={now.id} /> : pull?.work
+              ? <Review key={JSON.stringify([data, pull.work.id])} issue={now} pull={pull} work={pull.work} />
+              : <p className="issue-quiet">This pull request isn’t linked to this issue.</p>}
+          </Suspense>
         </div>
       </div>
     )
@@ -349,6 +361,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
   const edit = (change: Change, then: () => void) => {
     undoing.sent(send(change.field, wordsOf(change), { edit: [{ what: { issue: id }, changes: [withSeen(change, issue, choices)] }] }, saved(then)).answer)
   }
+  const opinions = useOpinions(issue)
   const { estimate: size, estimateSaid, described, ...sized } = useSizeOfIssue({
     issue, writing, onAddSubIssue: addSubIssue, onDescription: writeDescription,
     onEstimate: (change) => {
@@ -439,9 +452,10 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
       <PagesAround value={pageOf}>
       <IssuePage
         git={git}
+        reviews={<CommitReviews key={id} id={id} />}
         ask={<Ask project={issue.project} issue={id} />}
         bell={<Notifications what={{ issue: id }} name={id} inProject={issue.project !== null} />}
-        tabs={typeof copy === 'string' && <IssueTabs id={id} code={false} />}
+        tabs={typeof copy === 'string' && <IssueTabs issue={issue} view="issue" />}
         {...{ name, flags, choices, crew, spent, to, writing, off, found, uploads, openFact, subClaims }}
         filePicture={(file) => filePictureUrl(String(file.id))}
         filePlayer={(file) => {
@@ -533,7 +547,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
             onWake: () => { undoing.sent(send('snooze', null, { owner: { snooze: { id, until: null, end_claim: null, wake: true } } }, saved(nothing)).answer) },
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
-        planning={{ ...sized, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
+        planning={{ ...sized, ...opinions, beside: <>{opinions.beside}{sized.beside}</>, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
           value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
           onChange: (to, from) => {
             const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })

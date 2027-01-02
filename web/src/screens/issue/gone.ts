@@ -1,6 +1,10 @@
+import { OUTPUT_COMMENT } from '../../parts/drafts.ts'
+import { isReviewNote } from '../code/review-drafts.ts'
 import { saidNothing } from '../waiting/sort.ts'
 import { askOfDraft } from '../../parts/question.tsx'
 import { checkOfDraft } from '../../parts/verdict.tsx'
+import type { OpinionRound } from '../../wire/OpinionRound.ts'
+import { WHY } from '../triage/sort.ts'
 import { voteOfDraft } from '../votes/drafts.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 
@@ -12,11 +16,22 @@ export type CheckNow = number | null
     of the parts wants them. `vote`: the one that is open now. `fields`: those that somebody added.
     As long as nobody knows which ones there are, nothing written there counts as gone. */
 export function goneFrom(
-  issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'>,
+  issue: Pick<IssueView, 'done_means' | 'comments' | 'asks'> & Partial<Pick<IssueView, 'status_kind'>>,
   check: CheckNow,
   name: string,
-  { vote, fields }: { vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
+  { vote, fields, request }: { request?: OpinionRound | null | undefined; vote?: number | null | undefined; fields?: readonly { id: number }[] | undefined } = {},
 ): string | null {
+  if (isReviewNote(name)) return placeInWords(name)
+  if (name === WHY) return issue.status_kind === undefined || issue.status_kind === 'triage' ? null : placeInWords(name)
+  if (request !== undefined) {
+    const plan = /^plan (\d+) /.exec(name)
+    if (plan) return request?.round === Number(plan[1]) && !request.built ? null : placeInWords(name)
+    if (name.startsWith('opinion ')) {
+      const where = name.slice('opinion '.length).replace(/ time$/, '')
+      if (where === 'idea' || (request && where === String(request.round))) return null
+      return placeInWords(name)
+    }
+  }
   const voted = voteOfDraft(name)
   if (voted) {
     if (vote === undefined || voted.vote === vote) return null
@@ -42,6 +57,14 @@ export function goneFrom(
 
 /** The same for an issue that has no page any more: then no draft has its place. */
 export function placeInWords(name: string): string {
+  if (isReviewNote(name)) return 'a note for an agent in a pull request'
+  if (name === WHY) return 'why you wanted to decline this issue'
+  if (name.startsWith('opinion ')) return name.endsWith(' time') ? 'a deadline for opinions' : 'a request for opinions'
+  if (name.startsWith('plan ')) {
+    if (name.endsWith(' means')) return 'requirements for a proposed plan'
+    if (name.endsWith(' parts')) return 'sub-issues for a proposed plan'
+    return 'the description of a proposed plan'
+  }
   if (askOfDraft(name) !== null) return 'an answer to a question'
   const checked = checkOfDraft(name)
   if (checked) return checked.kind === 'check' ? 'what you saw, when you checked it' : 'what is missing, when you checked it'
@@ -50,5 +73,6 @@ export function placeInWords(name: string): string {
   if (/^(new )?line\b/.test(name)) return 'in a line of Done means'
   if (/^tick /.test(name)) return 'what you saw, for a line of Done means'
   if (/^comment/.test(name)) return 'in a comment'
+  if (name === OUTPUT_COMMENT) return 'in a comment on command output'
   return name === 'title' || name === 'description' ? `in the ${name}` : 'for this issue'
 }

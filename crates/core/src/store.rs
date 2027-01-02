@@ -99,7 +99,10 @@ pub(crate) const MIGRATIONS: &[TableFile] = &[
     TableFile::new(include_str!("migrations/0038_other_talks.sql")),
     TableFile::new(include_str!("migrations/0039_chat_fill.sql")),
     TableFile::new(include_str!("migrations/0040_chat_handoff.sql")),
-    TableFile::new(include_str!("migrations/0043_update_authors.sql")),
+    TableFile::new(include_str!("migrations/0041_opinions.sql")),
+    TableFile::new(include_str!("migrations/0042_commit_reviews.sql")),
+    TableFile::new(include_str!("migrations/0043_turn_files.sql")),
+    TableFile::new(include_str!("migrations/0044_update_authors.sql")),
 ];
 
 /// Who Nonlinear's own doings are recorded as.
@@ -157,6 +160,8 @@ pub struct Store {
     pub(crate) read: crate::brief::Read,
     /// The words of answers in chats that aren't saved yet.
     pub(crate) chat_words: Mutex<Waiting>,
+    /// Replies and their copies while the file list is being counted. Taken before the writer.
+    pub(crate) counting: Mutex<std::collections::BTreeMap<i64, i64>>,
     /// A database with its own log can be put back by hand too. Ask the other
     /// copies once, when the first chat starts, without writing at startup.
     pub(crate) last_chat_in_copies: OnceLock<i64>,
@@ -172,6 +177,7 @@ pub struct Store {
     pub(crate) home: Home,
     pub(crate) pull_looks: Mutex<crate::ready::Looks>,
     pub(crate) github_time: Arc<Mutex<Option<crate::pulls::GitHubTime>>>,
+    pub(crate) permission_clock: Mutex<crate::permissions::GrantClock>,
     clock: Arc<dyn Clock>,
     limits: Limits,
 }
@@ -224,6 +230,7 @@ pub struct Tx<'a> {
     pub conn: &'a Connection,
     pub ctx: &'a Ctx,
     pub now: Ms,
+    pub(crate) permission_now: Ms,
     pub limits: Limits,
     /// None for the housekeeping, which nobody asked for.
     pub(crate) call: Option<Call<'a>>,
@@ -281,6 +288,7 @@ impl<'a> Tx<'a> {
             conn,
             ctx,
             now,
+            permission_now: now,
             limits,
             call: None,
             shifts,
@@ -379,7 +387,12 @@ impl Store {
         }
         // If the history can't be read, everything else still can. The first change says so.
         let newest = newest_event(&writer).unwrap_or_default();
+        let permission_clock = Mutex::new(crate::permissions::GrantClock::new(
+            clock.as_ref(),
+            claims::last_tick(&writer)?,
+        ));
         Ok(Store {
+            permission_clock,
             work_gate: crate::stop_all::Gate::open(&writer, &home.dir, clock.now())?,
             readers,
             key_reader: Mutex::new(key_reader),
@@ -402,6 +415,7 @@ impl Store {
             news: News::since(newest),
             read: crate::brief::Read::default(),
             chat_words: Mutex::default(),
+            counting: Mutex::default(),
             last_chat_in_copies,
             clearing_chats: Mutex::default(),
             chat_saving: Mutex::default(),
@@ -986,7 +1000,7 @@ impl Store {
             let mut conn = self.to_save()?;
             let transaction = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let shifts = RefCell::default();
-            let tx = Tx::new(
+            let mut tx = Tx::new(
                 &transaction,
                 &SYSTEM,
                 self.now(),
@@ -994,9 +1008,12 @@ impl Store {
                 &shifts,
                 &self.work_gate,
             );
+            let cutoff = self.permission_now();
+            tx.permission_now = cutoff;
             housekeeping(&tx)?;
             let value = f(&tx)?;
             let news = self.commit(transaction, shifts.into_inner())?;
+            self.expiry_saved(cutoff);
             Ok((value, news))
         };
         run().map_err(|e| name_folder(e, &self.home.dir))
@@ -1138,14 +1155,10 @@ impl Store {
         }
         // Housekeeping is Nonlinear's own doing, whoever's request set it off.
         let shifts = RefCell::default();
-        housekeeping(&Tx::new(
-            &outer,
-            &SYSTEM,
-            now,
-            self.limits,
-            &shifts,
-            &self.work_gate,
-        ))?;
+        let cutoff = self.permission_now();
+        let mut system = Tx::new(&outer, &SYSTEM, now, self.limits, &shifts, &self.work_gate);
+        system.permission_now = cutoff;
+        housekeeping(&system)?;
         // Asking is a sign of life, whatever the answer turns out to be.
         claims::asked(&Tx::new(
             &outer,
@@ -1158,11 +1171,9 @@ impl Store {
 
         let kept = shifts.borrow().len();
         let mut inner = outer.savepoint()?;
-        match change(
-            &Tx::new(&inner, ctx, now, self.limits, &shifts, &self.work_gate),
-            asked,
-            f,
-        ) {
+        let mut request = Tx::new(&inner, ctx, now, self.limits, &shifts, &self.work_gate);
+        request.permission_now = cutoff;
+        match change(&request, asked, f) {
             Ok(value) => {
                 // This also covers indirect revocation through Trash or team membership.
                 for grant in self
@@ -1184,6 +1195,7 @@ impl Store {
                     crate::bells::after_change(&wake, since)?;
                 }
                 *news = self.commit(outer, shifts.into_inner())?;
+                self.expiry_saved(cutoff);
                 Ok(value)
             }
             // Until the notice is saved, even the housekeeping would fill
@@ -1196,7 +1208,10 @@ impl Store {
                 if !inner.is_autocommit() && inner.rollback().and_then(|()| inner.commit()).is_ok()
                 {
                     shifts.borrow_mut().truncate(kept);
-                    *news = self.commit(outer, shifts.into_inner()).unwrap_or_default();
+                    if let Ok(saved) = self.commit(outer, shifts.into_inner()) {
+                        *news = saved;
+                        self.expiry_saved(cutoff);
+                    }
                 }
                 Err(error)
             }
@@ -1324,6 +1339,7 @@ fn housekeeping(tx: &Tx) -> Result<(), CoreError> {
         crate::cycles::advance(tx, None)?;
     }
     crate::snooze::wake_due(tx)?;
+    crate::permissions::expire(tx)?;
     crate::votes::end_due(tx)?;
     claims::catch_up(tx)?;
     match pending {

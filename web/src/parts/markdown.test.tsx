@@ -107,7 +107,7 @@ test('HTML that never ends takes no time, and changes nothing around it', () => 
 
 test('web links open outside and copied addresses open in the window', () => {
   const copied = [
-    '/project/2', '/docs?doc=3', '/project/2/pages?doc=3', '/canvas/4', '/view/5', '/chats?chat=6',
+    '/project/2', '/docs?doc=3', '/project/2/pages?doc=3', '/canvas/4', '/view/5', '/chats?chat=6', '/chats?chat=6&said=7',
     '/rooms?room=room-everyone', '/rooms?room=room-pair-1-2&post=m7', '/rooms?room=TST-14&post=c8',
     '/issue/TST-14', '/issue/TST-14/file/2?version=3', '/file/5?version=2', '/file/5',
   ]

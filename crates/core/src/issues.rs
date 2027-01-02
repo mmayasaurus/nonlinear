@@ -40,11 +40,12 @@ pub(crate) struct Found {
     pub name: String,
 }
 
-/// What on a canvas an issue is made of.
+/// What an issue is made of.
 #[derive(serde::Serialize)]
 enum MadeOf {
     Note(i64),
     Pick(i64, u32),
+    Pull(i64, String),
 }
 
 impl Store {
@@ -132,6 +133,25 @@ impl Store {
         )
     }
 
+    /// Keep the issue and its GitHub link in one change, including on retry and Undo.
+    pub fn issue_for_pull(
+        &self,
+        ctx: &Ctx,
+        new: NewIssue,
+        pull: i64,
+        head: String,
+        anyway: bool,
+    ) -> Result<Filed, CoreError> {
+        self.file_from(
+            ctx,
+            new,
+            anyway,
+            &[],
+            (None, None),
+            Some(MadeOf::Pull(pull, head)),
+        )
+    }
+
     fn file_from(
         &self,
         ctx: &Ctx,
@@ -143,7 +163,7 @@ impl Store {
     ) -> Result<Filed, CoreError> {
         if from.is_some() && ctx.actor != Actor::Owner {
             return Err(CoreError::Forbidden(
-                "Only the owner can turn a note or a design into an issue.".into(),
+                "Only the owner can turn a note, design or pull request into an issue.".into(),
             ));
         }
         // Repeated labels and paths can take a long time to check. Do that before
@@ -177,6 +197,7 @@ impl Store {
                 Some(MadeOf::Pick(canvas, _)) => {
                     crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
                 }
+                Some(MadeOf::Pull(..)) => true,
                 None => false,
             };
             let (chosen, incomplete_template) = crate::templates::fill(tx, &mut new, template)?;
@@ -213,6 +234,9 @@ impl Store {
                 Some(MadeOf::Note(note)) => crate::notes::becomes(tx, note, issue.id)?,
                 Some(MadeOf::Pick(canvas, thing)) => {
                     crate::canvas::becomes(tx, canvas, thing, issue.id)?
+                }
+                Some(MadeOf::Pull(pull, ref head)) => {
+                    self.link_new_pull(tx, &issue, pull, head, &new.title)?;
                 }
                 None => (),
             }
@@ -358,19 +382,7 @@ impl Store {
     ) -> Result<i64, CoreError> {
         self.write(ctx, "comment", &(id, body, outside), |tx| {
             let issue = find_to_change(tx, id)?;
-            if body.trim().is_empty() {
-                return Err(CoreError::Invalid("A comment can't be empty.".into()));
-            }
-            let comment = add_comment(tx, issue.id, "comment", body, None)?;
-            if ctx.actor == Actor::Owner {
-                // Existing claim notices still announce these. An explicit read
-                // can find the same comment even if the issue changed hands.
-                tx.conn.execute(
-                    "INSERT INTO room_names(comment_id,who,issue_id,event_id)
-                    VALUES(?1,'comment',?2,?3)",
-                    (comment, issue.id, newest_event(tx.conn)?),
-                )?;
-            }
+            let comment = said_in_comment(tx, &issue, body)?;
             if outside {
                 tx.conn
                     .execute("UPDATE comments SET outside = 1 WHERE id = ?1", [comment])?;
@@ -408,6 +420,24 @@ impl Store {
             status_by_hand(tx, id, kind)
         })
     }
+}
+
+/// A comment of whoever asks. One of the owner's is also found by whoever gets the issue later.
+pub(crate) fn said_in_comment(tx: &Tx, issue: &Found, body: &str) -> Result<i64, CoreError> {
+    if body.trim().is_empty() {
+        return Err(CoreError::Invalid("A comment can't be empty.".into()));
+    }
+    let comment = add_comment(tx, issue.id, "comment", body, None)?;
+    if tx.ctx.actor == Actor::Owner {
+        // Existing claim notices still announce these. An explicit read
+        // can find the same comment even if the issue changed hands.
+        tx.conn.execute(
+            "INSERT INTO room_names(comment_id,who,issue_id,event_id)
+                    VALUES(?1,'comment',?2,?3)",
+            (comment, issue.id, newest_event(tx.conn)?),
+        )?;
+    }
+    Ok(comment)
 }
 
 pub(crate) fn status_by_hand(tx: &Tx, id: &str, kind: &str) -> Result<(), CoreError> {
@@ -1006,7 +1036,7 @@ fn insert_issue(
     if !anyway {
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
-    not_filed_around(tx, team, project, kind.as_deref(), title, parent)?;
+    let prior = not_filed_around(tx, team, project, kind.as_deref(), title, parent)?;
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
         "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
@@ -1047,6 +1077,7 @@ fn insert_issue(
         team,
         name: format!("{prefix}-{number}"),
     };
+    crate::reviews::keep(tx, issue.id, prior)?;
     if let Some(source) = found_at {
         tx.conn.execute(
             "UPDATE issues SET found_at=?1 WHERE id=?2",
@@ -1098,10 +1129,11 @@ pub(crate) fn not_filed_around(
     kind: Option<&str>,
     title: &str,
     parent: Option<i64>,
-) -> Result<(), CoreError> {
+) -> Result<Option<nonlinear_wire::ReviewRule>, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
-        return Ok(());
+        return Ok(None);
     };
+    let mut prior = None;
     let mut above = tx.conn.prepare(
         "WITH RECURSIVE above(id) AS (
              VALUES(?1)
@@ -1131,6 +1163,9 @@ pub(crate) fn not_filed_around(
                 [issue, team, crew],
                 |r| r.get(0),
             )?;
+            if counts {
+                prior = crate::reviews::stricter(prior, crate::reviews::effective(tx.conn, issue)?);
+            }
             if counts && looser_choice(tx.conn, issue, team, project, kind)? {
                 return Err(CoreError::Forbidden(format!(
                     "{} looks like the same work, and the owner chose somebody else there to \
@@ -1141,7 +1176,7 @@ pub(crate) fn not_filed_around(
             }
         }
     }
-    Ok(())
+    Ok(prior)
 }
 
 /// Gives a new issue the status, the owners and the dates that it was filed with, each as an

@@ -11,7 +11,7 @@ vi.mock('../panes/panes.tsx', async (original) => ({
 
 function screen(waiting: number | undefined, knowsAll = false, heldAgents = 0, waitsForMe: number | null = null, item?: 'question' | 'check' | 'answered') {
   const props = {
-    summary: waiting === undefined ? undefined : { waiting, held_agents: heldAgents, waits_for_me: waitsForMe },
+    summary: waiting === undefined ? undefined : { waiting, teams: [], held_agents: heldAgents, waits_for_me: waitsForMe },
     knowsAll,
     asks: item === 'question' || item === 'answered'
       ? [{ id: 1, issue: 'TST-1', question: 'Please look.', answered_at: item === 'question' ? null : 2, asked_at: 1, reported_by: null }]

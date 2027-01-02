@@ -6,6 +6,7 @@ import { inParts } from '../../store/in-parts.ts'
 import { useAnswer, useNotNow, useSend, useStore, useWhichData } from '../../store/hooks.tsx'
 import { nameOfChange } from '../../store/named.ts'
 import { issuesOf } from '../../store/ops.ts'
+import type { Op } from '../../wire/Op.ts'
 import type { OwnerOp } from '../../wire/OwnerOp.ts'
 import type { WorkRepo } from '../../wire/WorkRepo.ts'
 import { addressOf } from '../shell/screen.ts'
@@ -57,8 +58,8 @@ export function useGitChange(issue?: string) {
     isSaving,
     refused,
     changed,
-    change: (owner: Choice, then?: () => void) => {
-      const op = { owner }
+    change: (owner: Choice | Extract<Op, { review: unknown }>, then?: () => void) => {
+      const op = 'review' in owner ? owner : { owner }
       send(op, (events) => {
         const issues = issuesOf(op)
         if (!issues.length && issue) issues.push(issue)

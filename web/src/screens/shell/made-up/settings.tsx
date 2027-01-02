@@ -16,6 +16,7 @@ import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
 import { SampleCrewContext, useSampleChatPreferences } from '../../../gallery/crew-context.tsx'
 import { WhoIsThere } from '../../crew/who-is-there.tsx'
+import { AroundSettings } from '../../chats/around-settings.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
@@ -24,6 +25,7 @@ import { KeysSection } from '../../keys/keys-section.tsx'
 import { DocsPreferences } from '../../preferences/docs.tsx'
 import { LiveFinding } from '../../preferences/live.tsx'
 import { Preferences } from '../../preferences/general.tsx'
+import { Permissions } from '../../preferences/permissions.tsx'
 import { PreferencesHead } from '../../preferences/head.tsx'
 import { Appearance, type AppearancePart } from '../../appearance/appearance.tsx'
 import { usualWhole } from '../../appearance/wear.ts'
@@ -94,8 +96,8 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const chatPreferences = useSampleChatPreferences()
-  const pageId = page === 'look' || page === 'chats' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
+  const chatPreferences = useSampleChatPreferences(<AroundSettings />)
+  const pageId = page === 'look' || page === 'permissions' || page === 'chats' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')
   const [draft, setDraft] = useState<string | null>(null)
@@ -113,6 +115,7 @@ export function MadeUpPreferences({ page }: ScreenProps) {
     )
   }
 
+  if (page === 'permissions') return <Permissions />
   if (page === 'chats') return chatPreferences
   if (page === 'finding') return <LiveFinding />
   if (page === 'docs') return <DocsPreferences saving="saved" />

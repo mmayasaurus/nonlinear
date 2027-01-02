@@ -271,6 +271,11 @@ pub struct Changes {
     /// this is empty, nobody can tell which, and all of them have to be asked for.
     #[serde(default)]
     pub drafts: Vec<String>,
+    /// The messages and comments that look different since, each once: edited, told, read, or
+    /// with another version of their file. New ones aren't named, and neither are those in the
+    /// trash: `parts` says both. Nothing if nobody can tell which, and then any may have changed.
+    #[serde(default)]
+    pub said: Option<Vec<crate::SaidId>>,
     /// More issues changed than are worth naming, or nobody can tell what did. `issues`
     /// is empty then, and all rows have to be asked for anew. `parts` still says which
     /// parts: all of them, if nobody can tell.
@@ -352,6 +357,9 @@ pub struct TeamView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub estimates: Option<crate::Estimates>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub reviewers: Option<crate::Reviewers>,
     pub id: i64,
     pub prefix: String,
     pub name: String,

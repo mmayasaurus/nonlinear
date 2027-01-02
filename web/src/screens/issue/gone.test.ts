@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import type { AskView } from '../../wire/AskView.ts'
 import type { CommentView } from '../../wire/CommentView.ts'
 import type { DoneMeans } from '../../wire/DoneMeans.ts'
+import { WHY } from '../triage/sort.ts'
 import { goneFrom } from './gone.ts'
 
 const line = (id: number, metAt: number | null): DoneMeans => ({ id, text: 'It works', met_at: metAt, proof: null, by: null, attachment: null, gone_file: null })
@@ -13,12 +14,15 @@ const comment: CommentView = { id: 7, author_is_person: false, check_mark: null,
 const issue = { done_means: [line(1, null), line(2, 5)], comments: [comment], asks: [ask(3, null), ask(4, 'Yes')] }
 
 test('a draft whose place is on the page has gone nowhere', () => {
-  for (const name of ['title', 'description', 'comment', 'touches', 'new line', 'new line 2', 'line 1', 'line 2', 'tick 1', 'comment 7', 'answer 3', 'check 900', 'send back 900']) {
+  for (const name of [WHY, 'title', 'description', 'comment', 'touches', 'new line', 'new line 2', 'line 1', 'line 2', 'tick 1', 'comment 7', 'answer 3', 'check 900', 'send back 900']) {
     expect(goneFrom(issue, 900, name), name).toBeNull()
   }
 })
 
 test('a draft whose place has gone says where it was written', () => {
+  expect(goneFrom({ ...issue, status_kind: 'backlog' }, 900, WHY)).toBe('why you wanted to decline this issue')
+  expect(goneFrom(issue, 900, 'review note thread-1')).not.toBeNull()
+  expect(goneFrom(issue, 900, 'review note for thread-1')).toBeNull()
   expect(goneFrom(issue, 900, 'line 9')).toBe('in a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 9')).toBe('what you saw, for a line of Done means that was taken away since')
   expect(goneFrom(issue, 900, 'tick 2')).toBe('what you saw, for a line of Done means that was shown since')
