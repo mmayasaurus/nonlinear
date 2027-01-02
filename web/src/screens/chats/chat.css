@@ -135,9 +135,9 @@
 
   .said-model {
     position: relative;
-    /* The button to copy it stands beside it. */
-    max-width: calc(66ch + 32px);
-    padding-right: 32px;
+    /* What can be done with it stands beside it. */
+    max-width: calc(66ch + 88px);
+    padding-right: 88px;
     font-size: 15px;
   }
 
@@ -154,7 +154,8 @@
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    max-width: 78%;
+    /* Its three buttons stand to the left of it, and need their room also in a chat that isn't wide. */
+    max-width: min(78%, calc(100% - 88px));
   }
 
   .said-ground {
@@ -209,23 +210,222 @@
     margin-top: 3px;
   }
 
-  /* It is there all the time, so Tab gets to it. */
-  .said-copy {
+  /* They are there all the time, so Tab gets to them, and nothing moves when they show. */
+  .said-acts {
     position: absolute;
     top: -2px;
     right: 0;
+    display: flex;
+    gap: 2px;
     border-radius: 7px;
     background: var(--panel);
     opacity: 0;
 
-    :is(.said-model, .said-owner):is(:hover, :focus-within) > & {
+    :is(.said-model, .said-owner):is(:hover, :focus-within) > &,
+    &:has([data-open]) {
       opacity: 1;
     }
+
+    @media (hover: none), (any-pointer: coarse) {
+      &,
+      .row-actions {
+        opacity: 1;
+      }
+    }
   }
-  .said-owner > .said-copy {
+  .said-near {
+    display: flex;
+    gap: 2px;
+  }
+  .said-owner > .said-acts {
     top: 5px;
     right: 100%;
     padding-right: 4px;
+  }
+
+  .chat-chapter {
+    scroll-margin-top: 12px;
+    font-weight: 600;
+  }
+  .chat-from,
+  .chat-went {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .chat-went {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .around-above {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    flex: none;
+    padding: 4px 14px 6px;
+  }
+  .around-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    li {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+  }
+  .around-settings {
+    margin-top: 26px;
+    font-size: 13px;
+
+    h3 {
+      margin: 0 0 12px;
+      font-size: 17px;
+    }
+    h4 {
+      margin: 18px 0 8px;
+      font-size: 14px;
+    }
+    p,
+    small {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    small {
+      display: block;
+    }
+  }
+  .around-line > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .around-never {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .around-new {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px;
+    margin: 10px 0 14px;
+
+    .field {
+      flex: 1 1 220px;
+    }
+  }
+  .around-example {
+    margin: 10px 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--side);
+    --ko: var(--side);
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 14px;
+      min-height: 20px;
+      color: var(--mut);
+    }
+    > p {
+      display: flex;
+      justify-content: space-between;
+      margin: 8px 0;
+      padding: 9px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+      --ko: var(--panel);
+    }
+  }
+  .turn-files {
+    margin: 10px 0 4px;
+    font-size: 13px;
+
+    > .button {
+      display: flex;
+      width: 100%;
+      justify-content: flex-start;
+      background: var(--card);
+      --ko: var(--card);
+
+      > :last-child {
+        margin-left: auto;
+      }
+      &[aria-expanded='true'] > :last-child {
+        rotate: 90deg;
+      }
+    }
+    li > .button {
+      display: flex;
+      width: 100%;
+      height: auto;
+      min-height: 34px;
+      justify-content: flex-start;
+      gap: 10px;
+      white-space: normal;
+      text-align: left;
+    }
+    small,
+    p {
+      color: var(--mut);
+      font-size: 13px;
+      font-weight: 400;
+    }
+    p {
+      padding: 6px 10px;
+      line-height: 1.45;
+    }
+  }
+  .turn-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .turn-lines {
+    font-family: var(--font-code);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    b {
+      color: var(--done);
+    }
+    i {
+      color: var(--stuck);
+      font-style: normal;
+      font-weight: 700;
+    }
+  }
+  .chat-chapters {
+    padding: 10px 12px;
+
+    > p {
+      padding: 6px;
+      color: var(--mut);
+      line-height: 1.5;
+    }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    li > .button {
+      flex: 1;
+      justify-content: flex-start;
+      min-width: 0;
+      height: auto;
+      min-height: 36px;
+      white-space: normal;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
   }
 
   .said-picture {
@@ -535,8 +735,20 @@
       padding-right: 0;
     }
     /* Where the bar to scroll with comes up, no press gets through to it. */
-    .said-copy {
+    .said-acts {
       right: 5px;
+    }
+    /* Only the menu has room here, and it has all of them. */
+    .said-near {
+      display: none;
+    }
+    @media (hover: none), (any-pointer: coarse) {
+      .said-acts {
+        position: static;
+      }
+      .said-near {
+        display: flex;
+      }
     }
     .tune-button {
       max-width: 120px;

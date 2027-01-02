@@ -5,7 +5,10 @@ export function ChatPreferences({ children }: { children: ReactNode }) {
   return (
     <div className="prefs">
       <PreferencesHead on="chats" />
-      <PreferencesColumn label="Preferences, Chats" place="preferences-chats">{children}</PreferencesColumn>
+      <PreferencesColumn label="Preferences, Chats" place="preferences-chats">
+        <h2>All chats</h2>
+        {children}
+      </PreferencesColumn>
     </div>
   )
 }

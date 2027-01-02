@@ -16,6 +16,7 @@ import { Backups } from '../../backups/backups.tsx'
 import { AccountsPage } from '../../crew/accounts-page.tsx'
 import { SampleCrewContext, useSampleChatPreferences } from '../../../gallery/crew-context.tsx'
 import { WhoIsThere } from '../../crew/who-is-there.tsx'
+import { AroundSettings } from '../../chats/around-settings.tsx'
 import { CrewScreen } from '../../crew/head.tsx'
 import { HooksPage } from '../../crew/hooks-page.tsx'
 import type { CrewLinks } from '../../crew/types.ts'
@@ -95,7 +96,7 @@ function useLoaded(delay: number, key: string): boolean {
 
 export function MadeUpPreferences({ page }: ScreenProps) {
   const mode = useSettingsMode()
-  const chatPreferences = useSampleChatPreferences()
+  const chatPreferences = useSampleChatPreferences(<AroundSettings />)
   const pageId = page === 'look' || page === 'permissions' || page === 'chats' || page === 'backups' || page === 'practice' || page === 'finding' || page === 'docs' ? page : 'general'
   const isLoaded = useLoaded(useSettingsDelay(), pageId)
   const [name, setName] = useState('Owner')

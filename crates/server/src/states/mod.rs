@@ -19,6 +19,8 @@ pub enum Look {
 #[derive(Debug)]
 pub struct StateKept {
     pub state: i64,
+    /// Times too recent to reuse as marks, for attributing changes to this turn only.
+    pub(crate) recent: std::collections::HashMap<String, nonlinear_core::Ms>,
     pub new: bool,
     pub left_out: Vec<(String, StateLeftOut)>,
     pub git_unanswered: bool,

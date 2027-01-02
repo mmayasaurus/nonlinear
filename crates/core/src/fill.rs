@@ -289,6 +289,10 @@ pub(crate) fn finish(tx: &Tx, said: i64, report: &Report, whole: bool) -> Result
         .map(|s| hex(&Sha256::digest(s.as_bytes())));
     let old = session(tx.conn, chat)?.filter(|s| s.id == id);
     let mut usage = report.usage.clone();
+    if let Some(changed) = &mut usage.changed {
+        let later = crate::turn_changes::split_files(changed);
+        crate::turn_changes::keep_rest(tx.conn, said, &later)?;
+    }
     if let Some(total) = report.thread_total {
         usage.tokens = match &old {
             Some(s) => s.thread_total.and_then(|before| since(total, before)),

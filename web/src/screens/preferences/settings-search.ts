@@ -72,7 +72,8 @@ export const preferencesSearch: Readonly<Record<PreferencesPage, SettingsPageMet
   },
   chats: {
     words: ['chats', 'context'],
-    settings: [{ id: 'long-chat', name: 'When a conversation gets long', words: ['remind me', 'tokens', 'context used', 'full', 'refresh context automatically', 'handoff', 'do nothing'] }],
+    settings: [{ id: 'long-chat', name: 'When a conversation gets long', words: ['remind me', 'tokens', 'context used', 'full', 'refresh context automatically', 'handoff', 'do nothing'] },
+      { id: 'around', name: 'Around the message box', words: ['text field', 'suggestions', 'commands running', 'in the background', 'changed files', 'branch', 'permissions', 'context used', 'above', 'below', 'order'] }],
   },
   practice: {
     behindPage: 'general',

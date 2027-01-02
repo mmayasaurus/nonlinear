@@ -7,7 +7,6 @@ import { dayAt } from '../../parts/days.ts'
 import { Dialog } from '../../parts/dialog.tsx'
 import { Field } from '../../parts/field.tsx'
 import { Segments } from '../../parts/segments.tsx'
-import { Switch } from '../../parts/tick.tsx'
 import type { ChatRow } from '../../wire/ChatRow.ts'
 import { OwnTime, readOwnTime } from '../crew/own-time.tsx'
 import { focusSetting } from '../shell/settings-find.ts'
@@ -20,7 +19,7 @@ import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { Picker } from '../../parts/picker.tsx'
 import { Refused } from '../../parts/refused.tsx'
-import { useBasics, usePref, usePreferences, usePrefValue } from '../../store/hooks.tsx'
+import { useBasics, usePreferences, usePrefValue } from '../../store/hooks.tsx'
 import type { ProjectView } from '../../wire/ProjectView.ts'
 import type { JsonValue } from '../../wire/serde_json/JsonValue.ts'
 import { conflictKey, useAIs, useChange, useLayers, usePermissionDeadlines, type Level } from '../chats/context.tsx'
@@ -144,7 +143,6 @@ function Group({ name, children, count, unit }: { name: string; children: ReactN
 
 export function Permissions() {
   const [open, show] = useState(false)
-  const [visible, setVisible] = usePref<boolean>(showPermissions, true)
   const { projects, teams, crew } = useBasics()
   const prefs = usePreferences()
   const requested = [...prefs].flatMap(([key, value]) => key.startsWith(base + 'chat.') && value != null && value !== 'above' ? [Number(key.slice((base + 'chat.').length))] : [])
@@ -221,7 +219,6 @@ export function Permissions() {
           </Group>}
           <Refused what="Couldn’t load chats.">{problem}</Refused>
           <Group name="Chats" count={overrides.length} unit="chat">
-            <div className="context-setting permission-line"><Switch label="Show permissions in chats" isSelected={visible} onChange={setVisible} /><span>You’ll always see when Go ahead is on.</span></div>
             {!!answer?.chats.length && <LongList label="Chats" rows={answer.chats} keep={({ id }) => overrides.includes(id)} onMore={more}
             {...(answer.total !== undefined && { total: answer.total })}>{(shown) => shown.map((row) => {
             const agent = prefs.get(`chat-context.agent.${String(row.id)}`) ?? row.lead_crew
@@ -248,7 +245,6 @@ export function Permissions() {
   )
 }
 
-const showPermissions = 'chats.show-permissions'
 const hour = 3_600_000
 // jiff::Timestamp::MAX reserves room for time zone offsets.
 const lastTime = 253_402_207_200_999
@@ -389,7 +385,6 @@ export function ChatPermission({ row, open, notice }: { row: ChatRow; open: () =
   const { key, raw, parent } = useChatPermission(row)
   const { work } = row
   const setting = useChange(key, raw, message)
-  const hidden = usePrefValue(showPermissions) === false
   const time = useClock((now) => work?.until === undefined ? '' : left(work.until, now), work?.until !== undefined)
   if (!work) return null
   const expired = work.expired || time === 'Go ahead ended'
@@ -401,7 +396,6 @@ export function ChatPermission({ row, open, notice }: { row: ChatRow; open: () =
       : <Button size="snug" href={addressOf('/preferences/:page?', { page: 'permissions' })}>Permissions</Button>}
     <Refused what="Permissions unchanged.">{setting.refused}</Refused>
   </div></Goes>
-  if (hidden && !go) return null
   const elsewhere = !go && own && mode(parent?.raw ?? null) === 'go'
   const codex = 'account' in row.place && row.place.account.program === 'codex'
   const label = expired ? names.ask : go ? `Go ahead · ${time || 'Always'}` : work.mode
