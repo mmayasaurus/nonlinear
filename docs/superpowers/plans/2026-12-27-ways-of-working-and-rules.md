@@ -538,6 +538,10 @@ Count each agent or account once and each explicitly chosen model by its account
 
 The server checks patches and differences against Git in the worktree recorded by `non start`. Open point: when the claim has no confirmed worktree, only the writer’s `non` can read Git and the server relies on the supplied text.
 
+Show text even when Git attributes mark it as binary. Count and name unreadable binary files in the review result and merge question without holding up the pull request.
+
+When checking fixes, give a verdict on each earlier finding and report new findings about the difference. The writer answers those in turn. Without a new change, only verdicts are accepted. Stopping and skipping still apply.
+
 Record the commit that passed. Check it again before pushing and at `OpenPull`, including on retries. Push by commit, never by a moving branch name. If the tip changed, send only the difference from the last reviewed commit to a reviewer and repeat the check after every fix or conflict resolution. "Open anyway" covers only the changed commit the owner saw. Its notice on the pull request is required even when the public summary is off.
 
 If the change won't fit in one review, group related files by folder and by what calls what. Give the same reviewer all the parts and report "Read in 3 parts" with the actual count. Before an agent starts a pull request over 2,500 lines or 100 files, suggest once that it check whether the work belongs in two pull requests. Work continues. In Reviews each limit can be any number or "Never".

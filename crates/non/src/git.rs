@@ -76,17 +76,25 @@ impl Git {
                 .args(args)
                 .stdout(Stdio::piped())
                 .spawn().map_err(|_| FAILED)?;
+            let mut preview = false;
             let read = child.stdout.take().ok_or(FAILED).and_then(|out| {
+                if let ["cat-file", "blob", _] = args {
+                    use std::io::Read;
+                    let mut bytes = Vec::new();
+                    out.take(nonlinear_wire::BINARY_PREFIX as u64).read_to_end(&mut bytes).map_err(|_| FAILED)?;
+                    preview = bytes.len() == nonlinear_wire::BINARY_PREFIX;
+                    return Ok(bytes);
+                }
                 crate::input::all_of(out, "Git’s answer").map_err(|_| FAILED)?
-                    .ok_or("This change is too large for one review. Split it into smaller changes and try again.")
+                    .ok_or(nonlinear_wire::REVIEW_TOO_LARGE)
             });
-            if read.is_err() {
+            if preview || read.is_err() {
                 // The reader stopped before EOF. Git may still be writing.
                 let _ = child.kill();
             }
             let ended = child.wait().map_err(|_| FAILED)?;
             let bytes = read?;
-            if !ended.success() {
+            if !preview && !ended.success() {
                 return Err(FAILED);
             }
             Ok(bytes)

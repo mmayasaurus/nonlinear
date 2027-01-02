@@ -11,7 +11,7 @@ import type { ReviewRound } from '../../wire/ReviewRound.ts'
 import type { ReviewVerdict } from '../../wire/ReviewVerdict.ts'
 import { Problem } from '../panes/sending.tsx'
 import { useGitChange } from '../team/git-work.ts'
-import { useConfirmation } from './git.tsx'
+import { UnreadableFiles, useConfirmation } from './git.tsx'
 
 const status = {
   waiting: 'Waiting for a reviewer',
@@ -91,6 +91,7 @@ export function CommitReviews({ id }: { id: string }) {
         {target && <>
           <header><strong>{status[state]}</strong> {required > 0 && <span>Review {number} of {required}</span>} {by && (state === 'reading' || state === 'checking') && <Words>{by}</Words>}</header>
           <Target target={target} />
+          <UnreadableFiles names={answer.unreadable} />
           {waiting && <p>The writer can’t open or update the pull request until the review passes or you skip it.</p>}
         </>}
         {!!skipped.length && <LongList label="Unavailable reviewers" rows={skipped.map((line, id) => ({ line, id }))}>
@@ -117,6 +118,7 @@ export function CommitReviews({ id }: { id: string }) {
               }}>Skip remaining reviews</Button>
             </>}>
             <p>This applies only to commit <Commit hash={target.commit} />. The pull request will say you skipped the remaining reviews. Nothing will be sent to GitHub now.</p>
+            <UnreadableFiles names={answer.unreadable} />
           </Ask>
         </WhileHere>}
         <Problem>{refused}</Problem>

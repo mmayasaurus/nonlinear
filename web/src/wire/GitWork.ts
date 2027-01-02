@@ -4,4 +4,4 @@ import type { PullChoice } from "./PullChoice.ts";
 import type { PullKind } from "./PullKind.ts";
 import type { WorkRepo } from "./WorkRepo.ts";
 
-export type GitWork = { rules: MergeRules, repos: Array<WorkRepo>, pulls: Array<PullChoice>, links: Array<[number, string, PullKind]>, total: number, };
+export type GitWork = { rules: MergeRules, repos: Array<WorkRepo>, pulls: Array<PullChoice>, links: Array<[number, string, PullKind]>, unreadable: Array<string>, total: number, };

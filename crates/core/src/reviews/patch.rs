@@ -1,41 +1,7 @@
 //! Read unified diff paths, guard the text and check evidence for findings.
 use super::{CoreError, ReviewFinding, ReviewWeight, check_text};
 
-// Git quotes a path as a C string, with octal escapes for individual
-// bytes. An unquoted name with spaces can have a tab after it.
-fn git_name(raw: &str) -> Option<String> {
-    let raw = raw.strip_suffix('\t').unwrap_or(raw);
-    let Some(inner) = raw.strip_prefix('"') else {
-        return Some(raw.to_owned());
-    };
-    let mut bytes = inner.strip_suffix('"')?.bytes();
-    let mut name = Vec::new();
-    while let Some(byte) = bytes.next() {
-        if byte != b'\\' {
-            if byte == b'"' {
-                return None;
-            }
-            name.push(byte);
-            continue;
-        }
-        name.push(match bytes.next()? {
-            c @ (b'"' | b'\\') => c,
-            b't' => b'\t',
-            b'n' => b'\n',
-            b'r' => b'\r',
-            b'a' => 7,
-            b'b' => 8,
-            b'v' => 11,
-            b'f' => 12,
-            c @ b'0'..=b'3' => {
-                let digit = |b: u8| b.checked_sub(b'0').filter(|d| *d < 8);
-                (c - b'0') * 64 + digit(bytes.next()?)? * 8 + digit(bytes.next()?)?
-            }
-            _ => return None,
-        });
-    }
-    Some(String::from_utf8_lossy(&name).into_owned())
-}
+use nonlinear_wire::git_name;
 
 pub(super) fn check_patch(text: &str) -> Result<(), CoreError> {
     check_text(text)?;

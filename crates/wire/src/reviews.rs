@@ -120,6 +120,8 @@ pub enum ReviewAction {
     Judge {
         revision: i64,
         each: Vec<ReviewVerdict>,
+        #[serde(default)]
+        findings: Vec<ReviewFinding>,
     },
     Stop {
         revision: i64,
@@ -169,6 +171,8 @@ pub struct ReviewPage {
     pub rounds: Vec<ReviewRound>,
     /// Only for the agent whose turn it is.
     pub task: Option<String>,
+    #[serde(default)]
+    pub unreadable: Vec<String>,
 }
 
 /// Both ends ask Git exactly the same question. A fresh review starts at
@@ -199,9 +203,10 @@ pub fn review_patch(
         };
         format!("{from}...{commit}")
     };
-    let bytes = read(&[
+    let args = [
         "-c",
         "core.quotePath=false",
+        "--literal-pathspecs",
         "diff",
         "--no-ext-diff",
         "--no-textconv",
@@ -209,29 +214,152 @@ pub fn review_patch(
         "--ignore-submodules=none",
         "--src-prefix=a/",
         "--dst-prefix=b/",
-        &range,
-        "--",
-    ])?;
-    if previous && bytes.is_empty() {
+    ];
+    let text = |bytes| String::from_utf8(bytes).map_err(|_| INVALID_TEXT);
+    let patch = text(read(&[&args[..], &[&range, "--"]].concat())?)?;
+    if previous && patch.is_empty() {
         return Ok(format!(
             "No files changed since the reviewed commit {base}."
         ));
     }
-    let text = String::from_utf8(bytes).map_err(|_| {
-        "Git found text that isn’t valid UTF-8. Check the changed files before requesting a review."
-    })?;
-    // Git also calls a text file binary when its attributes turn diff off.
-    if !text.contains("Binary files ") {
-        return Ok(text);
+    if !patch.lines().any(binary_line) {
+        return Ok(patch);
     }
+
+    // Without rename detection each header names the same path twice, even
+    // for additions and deletions. Never split a name on spaces or " and ".
+    let args = [&args[..], &["--no-renames", "--full-index"]].concat();
+    let patch = text(read(&[&args[..], &[&range, "--"]].concat())?)?;
     let mut shown = String::new();
-    for line in text.split_inclusive('\n') {
-        if line.starts_with("Binary files ") && line.trim_end().ends_with(" differ") {
-            shown.push_str(line.trim_end());
-            shown.push_str(". The change can’t be shown.\n");
+    for file in sections(&patch)? {
+        let Some((header, _)) = file.split_once("\nBinary files ") else {
+            append_section(&mut shown, file)?;
+            continue;
+        };
+        let (name, ids) = binary_change(file).ok_or(CANNOT_READ)?;
+        let mut binary = false;
+        for id in ids {
+            if !id.bytes().all(|b| b == b'0') {
+                let bytes = read(&["cat-file", "blob", id])?;
+                binary |= bytes.iter().take(BINARY_PREFIX).any(|b| *b == 0);
+            }
+        }
+        if binary {
+            let name = serde_json::to_string(&name).map_err(|_| CANNOT_READ)?;
+            append_section(
+                &mut shown,
+                &format!("{header}\nBinary file {name} can’t be shown."),
+            )?;
         } else {
-            shown.push_str(line);
+            let forced = text(read(
+                &[&args[..], &["--text", &range, "--", &name]].concat(),
+            )?)?;
+            // A literal path can also select children if a file became a
+            // directory. Keep only the section with the same path and blobs.
+            let section = sections(&forced)?
+                .find(|part| part.starts_with(header) && !part.lines().any(binary_line))
+                .ok_or(CANNOT_READ)?;
+            append_section(&mut shown, section)?;
         }
     }
     Ok(shown)
+}
+
+fn sections(patch: &str) -> Result<impl Iterator<Item = &str>, &'static str> {
+    Ok(patch
+        .strip_prefix("diff --git ")
+        .ok_or(CANNOT_READ)?
+        .split("\ndiff --git "))
+}
+
+fn append_section(shown: &mut String, section: &str) -> Result<(), &'static str> {
+    shown.push_str("diff --git ");
+    shown.push_str(section);
+    if !section.ends_with('\n') {
+        shown.push('\n');
+    }
+    if shown.len() > crate::MAX_CALL {
+        return Err(REVIEW_TOO_LARGE);
+    }
+    Ok(())
+}
+
+/// Like Git's buffer_is_binary, inspect just the first 8000 bytes.
+pub const BINARY_PREFIX: usize = 8000;
+pub const REVIEW_TOO_LARGE: &str =
+    "This change is too large for one review. Split it into smaller changes and try again.";
+const INVALID_TEXT: &str =
+    "Git found text that isn’t valid UTF-8. Check the changed files before requesting a review.";
+const CANNOT_READ: &str = "Git couldn’t show a changed file. Check the commit and try again.";
+
+fn binary_line(line: &str) -> bool {
+    line.starts_with("Binary files ") && line.ends_with(" differ")
+}
+
+fn binary_change(file: &str) -> Option<(String, [&str; 2])> {
+    let mut lines = file.lines();
+    let pair = lines.next()?;
+    let (old, new) = pair.split_at_checked(pair.len() / 2)?;
+    let old = git_name(old)?;
+    let new = git_name(new.strip_prefix(' ')?)?;
+    let name = new.strip_prefix("b/")?;
+    if old.strip_prefix("a/")? != name {
+        return None;
+    }
+    let index = lines.find_map(|line| line.strip_prefix("index "))?;
+    let (before, after) = index.split_whitespace().next()?.split_once("..")?;
+    Some((
+        name.to_owned(),
+        [
+            crate::object_id(before.as_bytes())?,
+            crate::object_id(after.as_bytes())?,
+        ],
+    ))
+}
+
+/// Only metadata lines can start with this prefix. Hunk content always
+/// has a leading space, plus or minus, even if it quotes the same words.
+pub fn unreadable_files(patch: &str) -> impl Iterator<Item = String> + '_ {
+    patch.lines().filter_map(|line| {
+        let name = line
+            .strip_prefix("Binary file ")?
+            .strip_suffix(" can’t be shown.")?;
+        serde_json::from_str(name).ok()
+    })
+}
+
+// Git quotes a path as a C string, with octal escapes for individual
+// bytes. An unquoted name with spaces can have a tab after it.
+pub fn git_name(raw: &str) -> Option<String> {
+    let raw = raw.strip_suffix('\t').unwrap_or(raw);
+    let Some(inner) = raw.strip_prefix('"') else {
+        return Some(raw.to_owned());
+    };
+    let mut bytes = inner.strip_suffix('"')?.bytes();
+    let mut name = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte != b'\\' {
+            if byte == b'"' {
+                return None;
+            }
+            name.push(byte);
+            continue;
+        }
+        name.push(match bytes.next()? {
+            c @ (b'"' | b'\\') => c,
+            b't' => b'\t',
+            b'n' => b'\n',
+            b'r' => b'\r',
+            b'a' => 7,
+            b'b' => 8,
+            b'v' => 11,
+            b'f' => 12,
+            c @ b'0'..=b'3' => {
+                let digit = |b: u8| b.checked_sub(b'0').filter(|d| *d < 8);
+                (c - b'0') * 64 + digit(bytes.next()?)? * 8 + digit(bytes.next()?)?
+            }
+            _ => return None,
+        });
+    }
+    Some(String::from_utf8_lossy(&name).into_owned())
 }

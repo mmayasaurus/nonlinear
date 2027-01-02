@@ -19,6 +19,7 @@ import type { PullWork } from '../../wire/PullWork.ts'
 import type { StartPlace } from '../../wire/StartPlace.ts'
 import { copyLater } from '../copying.ts'
 import { Problem } from '../panes/sending.tsx'
+import { counted } from '../said/said.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { useGitChange, useGitPage } from '../team/git-work.ts'
 import { SameFiles } from './same-files.tsx'
@@ -206,6 +207,16 @@ function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: str
   )
 }
 
+export function UnreadableFiles({ names }: { names: readonly string[] }) {
+  if (!names.length) return null
+  return <>
+    <p>Reviewers couldn’t read {counted(names.length, 'binary file')}.</p>
+    <LongList label="Files reviewers couldn’t read" rows={names}>
+      {(shown) => shown.map((name) => <div key={name} data-key={name}><FolderPath>{name}</FolderPath></div>)}
+    </LongList>
+  </>
+}
+
 function Permit({ issue, pull, work, crew, target }: Omit<OnPull, 'clean'> & { crew: string | undefined; target: string }) {
   const { off, change, refused } = useGitChange(issue.id)
   const { open, ask, close: dismiss } = useConfirmation(!work.approved && crew
@@ -257,6 +268,7 @@ function Permit({ issue, pull, work, crew, target }: Omit<OnPull, 'clean'> & { c
         <p>{crew} can merge this commit into the branch below. A change to the commit, branch or linked issues needs your approval again.</p>
         <FolderPath>{work.commit}</FolderPath>
         <FolderPath>{work.default_branch}</FolderPath>
+        <UnreadableFiles names={links.answers[0]?.unreadable ?? []} />
         {(links.total > 12 || search) && <Field label="Find a linked issue" value={search} onChange={(text) => { setSearch(text); setCount(5) }} />}
         {links.lines.length > 0 ? (
           <LongList label="Linked issues" rows={links.lines} total={links.total} onMore={setCount} isLoading={links.isLoading}>

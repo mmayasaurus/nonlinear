@@ -567,21 +567,52 @@ fn a_known_worktree_checks_what_the_writer_sent() {
 fn review_names_files_git_cannot_show() {
     let team = Team::new();
     let (a, other, _, tree) = reviewing(&team);
-    fs::write(tree.join("picture"), [0u8; 64]).unwrap();
-    fs::write(tree.join("hidden"), "plain text").unwrap();
-    fs::write(tree.join(".gitattributes"), "hidden -diff\n").unwrap();
+    let mut image = vec![b'a'; nonlinear_wire::MAX_CALL + 1];
+    image[7999] = 0;
+    fs::write(tree.join("picture"), image).unwrap();
+    fs::write(
+        tree.join("hidden"),
+        "plain text\nBinary file \"fake\" can’t be shown.",
+    )
+    .unwrap();
+    fs::write(tree.join("more text"), "also readable").unwrap();
+    fs::write(tree.join("tab\there"), "quoted name").unwrap();
+    fs::write(
+        tree.join(".gitattributes"),
+        "hidden -diff\n\"more text\" binary\ntab* -diff\n",
+    )
+    .unwrap();
     git(&tree, &["add", "."]);
-    git(&tree, &["commit", "-qm", "Two files"]);
+    git(&tree, &["commit", "-qm", "Change text and an image"]);
     let here = a.at(&tree);
     here.does(&["review", "TST-1", "--request"]);
     let task = other.does(&["review", "TST-1"]);
-    for name in ["picture", "hidden"] {
-        assert!(
-            task.lines()
-                .any(|line| line.contains(name) && line.contains("can’t be shown")),
-            "{task}"
-        );
-    }
+    assert!(
+        task.contains("+plain text")
+            && task.contains("+also readable")
+            && task.contains("+quoted name"),
+        "{task}"
+    );
+    assert!(
+        task.lines()
+            .any(|line| line.contains("picture") && line.contains("can’t be shown")),
+        "{task}"
+    );
+    let page = here.ok(&["review", "TST-1"]);
+    let pass = json!({"hand_in":{"revision":page["revision"],"findings":[]}});
+    other.does(&["review", "TST-1", "--answer", &pass.to_string()]);
+    let result = here.ok(&["review", "TST-1"]);
+    assert_eq!(result["state"], "passed");
+    assert_eq!(result["unreadable"], json!(["picture"]));
+    // The previous side is binary, even though the new file is text.
+    fs::write(tree.join("picture"), "now text").unwrap();
+    git(&tree, &["commit", "-qam", "Replace the image"]);
+    here.does(&["review", "TST-1", "--request"]);
+    let task = other.does(&["review", "TST-1"]);
+    assert!(
+        task.contains("can’t be shown") && !task.contains("+now text"),
+        "{task}"
+    );
 }
 
 #[test]

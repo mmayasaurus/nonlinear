@@ -292,7 +292,10 @@ pub(crate) fn verify_review(
     let until = Instant::now() + how.patience;
     let read = |base: &str, previous| {
         nonlinear_wire::review_patch(base, &target.commit, previous, |args| {
-            git.read(args, nonlinear_wire::MAX_CALL as u64, until)
+            match args {
+                ["cat-file", "blob", id] => git.blob(id, nonlinear_wire::BINARY_PREFIX as u64, until),
+                _ => git.read(args, nonlinear_wire::MAX_CALL as u64, until),
+            }
                 .ok_or("Git couldn’t read the change. Check the base branch and both commits in this worktree.")
         }).map_err(|why| CoreError::Invalid(why.into()))
     };

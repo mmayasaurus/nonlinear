@@ -60,6 +60,14 @@ pub(crate) fn status(page: ReviewPage) -> String {
     if let Some(target) = page.target {
         lines.push(format!("Commit {}", target.commit));
     }
+    let count = page.unreadable.len();
+    if count != 0 {
+        let files = if count == 1 { "file" } else { "files" };
+        lines.push(format!("Reviewers couldn’t read {count} binary {files}."));
+        for name in page.unreadable {
+            lines.push(quoted_from(&name, true));
+        }
+    }
     for skipped in page.skipped {
         lines.push(quoted_from(&skipped, true));
     }

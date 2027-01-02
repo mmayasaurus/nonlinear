@@ -337,6 +337,7 @@ fn the_builder_answers_and_the_next_one_judges() {
     let judge = |revision| ReviewAction::Judge {
         revision,
         each: vec![ReviewVerdict::StillThere],
+        findings: vec![],
     };
     assert!(b.store.review(&other.ctx(), &id, &judge(revision)).is_err());
     b.store
@@ -368,6 +369,68 @@ fn the_builder_answers_and_the_next_one_judges() {
     assert_eq!(end.rounds.len(), 1);
     assert_eq!(end.rounds[0].answers, ["Doesn’t apply"]);
     assert_eq!(end.rounds[0].verdicts, [ReviewVerdict::StillThere]);
+}
+
+#[test]
+fn a_fix_can_bring_new_findings() {
+    use nonlinear_wire::{ReviewState, ReviewVerdict};
+    let (b, id, a, other, mut target) = example(1);
+    let page = || b.store.reviews(&a.ctx(), &id).unwrap();
+    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    b.store
+        .review(&other.ctx(), &id, &findings(page().revision))
+        .unwrap();
+    target.commit = "b".repeat(40);
+    let answer = ReviewAction::Answer {
+        revision: page().revision,
+        target: target.clone(),
+        each: vec!["Kept the line".into()],
+        patch: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1,2 @@\n-original\n+fixed\n+duplicate".into(),
+        difference: "diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +2 @@\n-last\n+duplicate".into(),
+    };
+    b.store.review(&a.ctx(), &id, &answer).unwrap();
+    let task = b.store.reviews(&other.ctx(), &id).unwrap().task.unwrap();
+    let form = task
+        .lines()
+        .find(|line| line.starts_with("{\"judge\""))
+        .unwrap();
+    let mut reply: serde_json::Value = serde_json::from_str(form).unwrap();
+    assert!(reply["judge"]["findings"].is_array());
+    reply["judge"]["each"] = json!(["mended"]);
+    reply["judge"]["findings"] = json!([
+        {"what":"Duplicates the line","why":"Writes twice","place":"file:2","confidence":"high","weight":"must"},
+        {"what":"Another claim","why":"Outside the fix","place":"file:1","confidence":"high","weight":"must"}
+    ]);
+    let judge = |reply| {
+        b.store
+            .review(&other.ctx(), &id, &serde_json::from_value(reply).unwrap())
+    };
+    judge(reply.clone()).unwrap();
+    let next = page();
+    assert_eq!(next.state, ReviewState::Mending);
+    assert_eq!(next.rounds[0].verdicts, [ReviewVerdict::Mended]);
+    assert_eq!(next.rounds[1].target, target);
+    assert_eq!(next.rounds[1].findings[0].weight, ReviewWeight::Must);
+    assert_eq!(next.rounds[1].findings[1].weight, ReviewWeight::Should);
+    b.store
+        .review(
+            &a.ctx(),
+            &id,
+            &ReviewAction::Answer {
+                revision: next.revision,
+                target,
+                each: vec!["Intentional".into(), "Unchanged".into()],
+                patch: String::new(),
+                difference: String::new(),
+            },
+        )
+        .unwrap();
+    reply["judge"]["revision"] = json!(page().revision);
+    reply["judge"]["each"] = json!(["mended", "mended"]);
+    assert!(judge(reply.clone()).is_err());
+    reply["judge"]["findings"] = json!([]);
+    judge(reply).unwrap();
+    assert_eq!(page().state, ReviewState::Passed);
 }
 
 #[test]
@@ -452,6 +515,7 @@ fn the_next_reviewer_gets_the_fixed_state() {
     let judge = ReviewAction::Judge {
         revision: page().revision,
         each: vec![ReviewVerdict::Mended],
+        findings: vec![],
     };
     b.store.review(&other.ctx(), &id, &judge).unwrap();
     assert!(b.store.review(&other.ctx(), &id, &judge).is_err());
@@ -512,7 +576,16 @@ fn open_anyway_marks_the_pull_and_history_for_that_commit_only() {
     use nonlinear_core::testing::owner_ctx;
     use nonlinear_wire::ReviewState;
     let (b, id, a, other, mut target) = example(1);
-    b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
+    b.store
+        .review(
+            &a.ctx(),
+            &id,
+            &ReviewAction::Request {
+                target: target.clone(),
+                patch: "diff --git a/image b/image\nBinary file \"image\" can’t be shown.\n".into(),
+            },
+        )
+        .unwrap();
     let page = || b.store.reviews(&owner_ctx(), &id).unwrap();
     let revision = page().revision;
     let skip = ReviewAction::Bypass {
@@ -563,9 +636,35 @@ fn open_anyway_marks_the_pull_and_history_for_that_commit_only() {
     assert_eq!(page().state, ReviewState::Reading);
     common::asked::undo(&b, undone.events[0]).unwrap();
     assert_eq!(page().state, ReviewState::Bypassed);
+    let mut pull = common::seen_pull(REPO, 7, &id, nonlinear_core::PullState::Open);
+    pull.commit.clone_from(&target.commit);
+    b.store
+        .saw_pulls(&common::seen_as(&b, REPO, REPO), &[pull])
+        .unwrap();
+    let work = b.store.view_issue(&id).unwrap().pulls[0]
+        .work
+        .clone()
+        .unwrap();
+    let preview = nonlinear_wire::GitPage {
+        issue: id.clone(),
+        preview: Some((work.id, work.target.unwrap())),
+        search: String::new(),
+        offset: 0,
+        limit: 5,
+    };
+    let unreadable = || {
+        b.store
+            .git_work_page("TST", Some(&preview))
+            .unwrap()
+            .unreadable
+    };
+    assert_eq!(unreadable(), ["image"]);
     target.commit = "c".repeat(40);
     b.store.review(&a.ctx(), &id, &ask(&target)).unwrap();
     assert_eq!(page().state, ReviewState::Reading);
+    assert!(page().unreadable.is_empty());
+    // The pull request itself still names the earlier commit.
+    assert_eq!(unreadable(), ["image"]);
     assert!(b.store.review(&owner_ctx(), &id, &skip).is_err());
 }
 
