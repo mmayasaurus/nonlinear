@@ -190,7 +190,7 @@ test('a picked design becomes an issue with its files, and each leads to the oth
   // The canvas goes on before anybody files it. The issue gets what was picked.
   await put('<h1>Notifications</h1><button data-name="save">Another one</button>')
   const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes: [/ResizeObserver loop completed with undelivered notifications/, /Blocked script execution in '.*\/frame'/] })
-  await page.getByRole('button', { name: 'Build B…' }).click()
+  await page.getByRole('button', { name: 'Build this… B' }).click()
   const dialog = page.getByRole('dialog', { name: 'Build this' })
   await expect(dialog).toContainText('Changed since you picked it. The canvas now shows version 3. The issue gets version 2.')
   await expect(dialog).toContainText('Screen HTML · Picture')

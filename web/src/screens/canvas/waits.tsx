@@ -62,7 +62,7 @@ export function Waits({ thing, name, mark, notes, people, askable, onInstead, on
       label={`${name}: ${says}`}
       width={340}
       side="bottom start"
-      button={<Button size="small" look={isOver ? 'secondary' : 'quiet'} label={`${says}. Show options for ${name}`}>{isOver ? 'Show options' : 'Details'}</Button>}
+      button={<Button size="small" look={isOver ? 'secondary' : 'quiet'} label={`${says}. ${isOver ? 'Show options' : 'Details'} for ${name}`}>{isOver ? 'Show options' : 'Details'}</Button>}
     >
       {(close) => (
         <div className="canvas-form canvas-wait" inert={isSending}>

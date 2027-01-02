@@ -70,6 +70,7 @@ import { allowed, cannotEdit, sameScreen, textOn, useHand } from './hand.ts'
 import { WRITING } from '../shortcuts/use-shortcuts.ts'
 import type { Spot } from '../../wire/Spot.ts'
 import type { ScreenSaved } from '../../wire/ScreenSaved.ts'
+import type { ScreensAsked } from '../../wire/ScreensAsked.ts'
 import { HandPanel, LabelEditor, PartMenu } from './parts.tsx'
 import { PreviewLines, ScreenLabels, Screens, screensIn, type GetScreen, type Shown } from './screens.tsx'
 import { isDark as isDarkScreen, pictureAtWidth, pictureOfScreen, standalone } from './screen-picture.ts'
@@ -163,7 +164,7 @@ export interface CanvasProps {
   project: string | undefined
   onLook: (to: ProjectLook | null, from: ProjectLook | null) => Promise<unknown>
   /** Puts an empty screen there for each of `who`, and asks them to fill it. */
-  onAskScreens: (ask: { text: string; who: string[]; size: readonly [number, number]; of: On | null }) => Promise<unknown>
+  onAskScreens: (ask: { text: string; who: string[]; size: readonly [number, number]; of: On | null }) => Promise<Pick<ScreensAsked, 'things'>>
   /** Asks agents about one screen: all of them, or nobody. */
   onAskOpinions: (ask: Omit<OpinionsAsked, 'canvas'>) => Promise<unknown>
   /** A small change by hand to a part of a screen. */
@@ -285,6 +286,9 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
   /** Two of something side by side, over the canvas. */
   const [comparing, setComparing] = useState<Comparing | null>(null)
   const [isMaking, setIsMaking] = useState(false)
+  /** Screens that somebody asked for here. The answer comes before they are on the canvas, and then all of it is shown:
+      they stand beside the others, where the side panel would cover them. */
+  const [awaited, setAwaited] = useState<readonly number[] | null>(null)
   /** What was picked when “Build this” opened. */
   const [building, setBuilding] = useState<CanvasPick | null>(null)
   /** What is being saved, sent or linked, and of which part it began. */
@@ -1015,15 +1019,23 @@ function OpenCanvas(props: CanvasProps & { drafting: Drafting; onCopy: (save: Sa
     const typed = drafting.drafts[key]?.text ?? text
     send(key, { no: 'The request wasn’t sent.', isSeen: () => asks !== null || shows.current.talk, isKept: true }, async () => {
       await sync.saved()
-      await props.onAskScreens({ text, who, size: [Math.round(w), Math.round(h)], of })
+      setAwaited((await props.onAskScreens({ text, who, size: [Math.round(w), Math.round(h)], of })).things)
     }, () => {
       if (asks && current.current.drafts[key]?.text !== typed) return
       drafting.putAway(key, typed)
       if (key === 'talk') setSide('talk')
       setAsks(null)
-      requestAnimationFrame(() => { if (its && api) its.show(api) })
     })
   }
+  const showAll = useEffectEvent(() => { if (its && api) its.show(api) })
+  useEffect(() => {
+    if (!awaited?.every((n) => byN.has(n))) return undefined
+    const frame = requestAnimationFrame(() => {
+      showAll()
+      setAwaited(null)
+    })
+    return () => { cancelAnimationFrame(frame) }
+  }, [awaited, byN])
   // ---- Touching up a picture ----
 
   // Only once the drawing isn't `inert` anymore. Without the focus on it, Backspace would be "one page back".

@@ -244,6 +244,7 @@ export class CanvasServer {
   }
   async askScreens({ text = 'A screen', who, size: [w, h] }: { text?: string; who: readonly string[]; size: readonly [number, number] }) {
     await this.#turn()
+    const things: number[] = []
     for (const name of who) {
       const all = [...this.things.values()].filter(({ gone }) => !gone)
       const id = `asked ${String(this.#last + 1)}`
@@ -259,6 +260,7 @@ export class CanvasServer {
       while (taken.has(`alternative ${letter().toLowerCase()}`)) version++
       this.save('owner', this.row.change, 'Asked for a screen', [{ add: { type: 'frame', id, name: `Alternative ${letter()}`, x, y: 60, width: w, height: h } }])
       const thing = this.things.get(id)
+      if (thing) things.push(thing.n)
       if (thing) this.things.set(id, { ...thing, screen: { html: null, version: 0, by: null, waits_for: name, since: Date.now(), request: (this.notes.at(-1)?.id ?? 0) + 1 } })
       // The note comes in the same change, and that can’t be undone.
       const [n, at] = [this.row.change, Date.now()]
@@ -267,6 +269,7 @@ export class CanvasServer {
       this.notes = [...this.notes, { id: (this.notes.at(-1)?.id ?? 0) + 1, pin: { canvas: { canvas: 7, spot } }, body: text, for_who: name, picture: null, found: 'sure', state: 'open', author: 'owner', at, replies: [], seen_by: [], issue: null }]
     }
     this.#hear()
+    return { things }
   }
 
   /** `null`: nobody makes it anymore, and why. */

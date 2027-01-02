@@ -81,7 +81,7 @@ export function AddThere({ alike: [one], off, onAdd }: { alike: readonly Alike[]
         <div className="canvas-into-same">
           <Icon name="same" size={18} color="acc" />
           <p>Similar issue: <strong>{one.id}</strong>, <Words>{one.title}</Words></p>
-          <Button look="text" label={`Add to issue ${one.id}`} off={off} onPress={() => { onAdd(one.id) }}>Add to existing issue</Button>
+          <Button look="text" label={`Add to existing issue ${one.id}`} off={off} onPress={() => { onAdd(one.id) }}>Add to existing issue</Button>
         </div>
       )}
     </div>

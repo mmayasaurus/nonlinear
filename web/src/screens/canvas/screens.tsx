@@ -260,7 +260,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
           {canChoose && !isPicked && !broken.has(thing.id) && typeof mark?.html === 'number' && <Button size="small" label={`Pick this design… ${name}`} off={readOnly ?? off ?? noPick(thing)} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {isPicked && typeof mark?.html === 'number' && !broken.has(thing.id) && (built
             ? <Button size="small" icon="mine" href={built.href} label={`Open issue ${built.issue}, based on ${name}`}>{built.issue}</Button>
-            : <Button size="small" look="primary" label={`Build ${name}…`} off={readOnly ?? off} onPress={onBuild}>Build this…</Button>)}
+            : <Button size="small" look="primary" label={`Build this… ${name}`} off={readOnly ?? off} onPress={onBuild}>Build this…</Button>)}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
         </div>}
       </div>

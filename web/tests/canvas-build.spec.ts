@@ -31,7 +31,7 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
   await page.getByRole('textbox', { name: /Why/ }).fill('Easy to hit.')
   await page.getByRole('button', { name: 'Pick design' }).click()
-  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
   const dialog = page.getByRole('dialog', { name: 'Build this' })
   await expect(dialog).toContainText('Linked to version 1')
   await expect(dialog).toContainText('Screen HTML · Picture · Project colors and fonts')
@@ -51,19 +51,19 @@ test('what stands in “Build this” is what the issue gets, once', async ({ pa
   expect(filed[0]?.build).toMatchObject({ notes: [{ note: expect.any(Number), line: 'Save both times together.' }], doneMeans: ['The result matches the selected design “Two big buttons”, version 1.'] })
   expect(filed[0]?.build?.files.map(({ name }) => name)).toEqual(['Two big buttons version 1.html', 'Two big buttons version 1.png', 'project-look.css'])
   // It leads to its issue now, and nobody can make a second one.
-  await expect(page.getByRole('link', { name: /Open TST-16/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Build Two big buttons…' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Open issue TST-16/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Build this… Two big buttons' })).toHaveCount(0)
 })
 
 test('an issue gets the picked version although the screen went on, and nothing once another one is picked', async ({ page }) => {
   await open(page)
   await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
   await page.getByRole('button', { name: 'Pick design' }).click()
-  await expect(page.getByRole('button', { name: 'Build Two big buttons…' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Build this… Two big buttons' })).toBeVisible()
   // The same page once more is version 2.
   await page.evaluate(() => {
     const { server } = window.canvased
-    return server.screenBack([...server.things.values()][0]?.n ?? 1, 1)
+    return server.screenBack([...server.things.values()][0]?.n ?? 1, 1, 1)
   })
   await expect(page.getByRole('button', { name: /^Changed since you picked it/ })).toBeVisible()
   /** Another window picks this version. */
@@ -74,7 +74,7 @@ test('an issue gets the picked version although the screen went on, and nothing 
   }, version)
   const changed = 'Your pick changed while this was open.'
   const build = page.getByRole('dialog', { name: 'Build this' })
-  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
   await expect(build).toContainText('Changed since you picked it. The canvas now shows version 2. The issue gets version 1.')
   await expect(build).toContainText('Screen HTML · Picture · Project colors and fonts')
   await pickVersion(2)
@@ -88,7 +88,7 @@ test('an issue gets the picked version although the screen went on, and nothing 
   await expect(separate.getByRole('checkbox', { name: /from the design you picked/ })).not.toBeChecked()
   expect(await page.evaluate(() => window.canvased.server.filed)).toHaveLength(0)
   await separate.getByRole('button', { name: 'Cancel' }).click()
-  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
+  await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
   await build.getByRole('button', { name: 'Create issue' }).click()
   await expect.poll(() => page.evaluate(() => window.canvased.server.filed[0]?.design?.version)).toBe(1)
   expect(await page.evaluate(() => window.canvased.server.filed[0]?.build?.files[0]?.name)).toBe('Two big buttons version 1.html')
@@ -99,8 +99,9 @@ test('a picture that couldn’t be made is said before the issue is created with
   await page.getByRole('button', { name: 'Pick this design… Two big buttons' }).click()
   await page.getByRole('button', { name: 'Pick design' }).click()
   await page.evaluate(() => { window.canvased.server.addFile = () => Promise.reject(new Error('The disk is full.')) })
-  await page.getByRole('button', { name: 'Build Two big buttons…' }).click()
-  await page.getByRole('button', { name: 'Turn into issues…' }).click()
+  await page.getByRole('button', { name: 'Build this… Two big buttons' }).click()
+  // The page behind has such a button too, and nobody reaches that while the window is open.
+  await page.getByRole('dialog', { name: 'Build this' }).getByRole('button', { name: 'Turn into issues…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Turn into issues' })
   await expect(dialog).toContainText('Couldn’t create the picture. The disk is full. You can create the issue without it.')
   await dialog.getByRole('button', { name: /^Create \d+ issue/ }).click()
@@ -129,12 +130,16 @@ test('“Not yet” asks what is missing first, and sends that', async ({ page }
 test('a screen that nobody makes says why, and somebody else can be asked', async ({ page }) => {
   await open(page)
   await page.evaluate(() => window.canvased.server.askScreens({ text: 'Something calmer', who: ['agent-a'], size: [390, 700] }))
+  // Nobody asked in this window, so it stays where it was, and the new screen is beside what is in sight.
+  await page.getByRole('button', { name: /^Show everything/ }).click()
   await page.getByRole('button', { name: /^Waiting for agent-a\./ }).click()
-  await expect(page.getByText('Something calmer')).toBeVisible()
+  // The list of notes has the same words.
+  const details = page.getByRole('dialog', { name: /^Alternative A:/ })
+  await expect(details.getByText('Something calmer')).toBeVisible()
   await page.getByRole('textbox', { name: 'Reason for stopping' }).fill('Two are enough.')
   await page.getByRole('button', { name: 'Stop waiting' }).click()
   await page.getByRole('button', { name: /^You stopped waiting\./ }).click()
-  await expect(page.getByText('Two are enough.')).toBeVisible()
+  await expect(details.getByText('Two are enough.')).toBeVisible()
   await page.getByRole('button', { name: /Ask another agent/ }).click()
   await page.getByRole('option', { name: /agent-b/ }).click()
   await page.getByRole('button', { name: 'Ask', exact: true }).click()

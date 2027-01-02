@@ -148,14 +148,17 @@
       font-weight: 400;
     }
   }
+  /* Two in a line where there is room. Else the drawing tools would cover the last of them. */
   .canvas-below {
     position: absolute;
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
     gap: 6px;
     margin-top: 14px;
 
     > * {
+      flex: 1 0 auto;
+      max-width: 100%;
       pointer-events: auto;
     }
   }

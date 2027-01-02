@@ -221,7 +221,8 @@ export const quietFrames = (api: Api) => { api.updateFrameRendering({ enabled: t
     the tools stand at the bottom. */
 export function show(api: Api, those?: readonly Shape[], maxZoom = 1): void {
   const hasScreen = (those ?? asShapes(api.getSceneElements())).some(({ type }) => type === 'frame')
-  api.scrollToContent(those && asElements(those), { fitToContent: true, animate: false, maxZoom, ...(hasScreen && { canvasOffsets: { top: 62, right: 16, bottom: 112, left: 16 } }) })
+  // Below a screen stand two lines of buttons, and below those the drawing tools.
+  api.scrollToContent(those && asElements(those), { fitToContent: true, animate: false, maxZoom, ...(hasScreen && { canvasOffsets: { top: 62, right: 16, bottom: 152, left: 16 } }) })
 }
 
 /** Waits for the letters of these texts: before that they would be measured in others, and cut off. */

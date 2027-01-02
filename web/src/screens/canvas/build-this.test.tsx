@@ -39,7 +39,7 @@ test('a window sends the design that it shows, and nothing once another one is p
     return renderToStaticMarkup(<BuildThis {...rest} design={shown(1, 1)} now={now} since={since} changes={[]} check={undefined} onDraw={vi.fn()} keep={vi.fn()} onMake={sent} onAdd={sent} onSeparate={vi.fn()} />)
   }
   build(shown(1, 1))
-  press(/^Add to issue TST-4/)
+  press(/^Add to existing issue TST-4/)
   await vi.waitFor(() => { expect(sent).toHaveBeenCalledTimes(1) })
   // The notes that were ticked go along with the words that were made of them.
   expect(sent.mock.lastCall?.[0]).toMatchObject({ design: { thing: 1, version: 1 }, build: { notes: [{ note: 1, line: 'Save both together.' }] } })
