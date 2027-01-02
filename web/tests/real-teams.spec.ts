@@ -1652,7 +1652,7 @@ test.describe('teams', () => {
     await expect(list(other).getByRole('row').nth(1)).toContainText('2nd review · Also assigned to the 1st review')
     const skips = (of: Page) => of.getByRole('switch', { name: 'Skip the AI that wrote it' })
     await expect(skips(page)).toBeChecked()
-    await expect(page.getByText(/Nonlinear tries another AI company first/)).toBeVisible()
+    await expect(page.getByText(/only if no other reviewer is available/)).toBeVisible()
     await skips(page).press('Space')
     await expect(skips(other)).not.toBeChecked()
     await skips(page).press('Space')
