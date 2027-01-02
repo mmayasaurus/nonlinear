@@ -547,7 +547,12 @@ async fn a_reply_counts_its_own_files_and_not_what_somebody_else_wrote_meanwhile
     let after = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
             let after = page_of(&s, &page, chat).await;
-            if !after["chat"]["work"]["facts"].is_null() {
+            let counted = after["said"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|one| !one["turn_use"]["changed"]["count"].is_null());
+            if counted && !after["chat"]["work"]["facts"].is_null() {
                 break after;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

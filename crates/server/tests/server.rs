@@ -4349,7 +4349,8 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::ChangeFinding(_)
         | WindowOp::KeepTabs { .. }
         | WindowOp::KeepLately { .. } => true,
-        WindowOp::CanvasSince { .. }
+        WindowOp::ReadStyles { .. }
+        | WindowOp::CanvasSince { .. }
         | WindowOp::FindInRooms { .. }
         | WindowOp::RoomPage { .. }
         | WindowOp::Rows(_)

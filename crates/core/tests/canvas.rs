@@ -1309,14 +1309,56 @@ fn a_link_leads_only_to_whoever_may_see_the_canvas_and_a_chat_gets_each_change_o
         s.chat(chat, None).unwrap().said.last().unwrap().files.len()
     };
     assert_eq!(send("Yes"), 1);
-    let look = json!({"sizes":[{"name":"text","value":"18px"}]});
+    let look = json!({
+        "sizes":[{"name":"text","value":"18px","dark":"20px"}],
+        "colors":[{"name":"accent","light":"#abcd","source":["day.css","--accent"]}],
+        "spacing":[{"name":"section","value":"1rem"}],
+        "parts":[{"name":"save","value":"<button>Save</button>","usage":"At the end."}],
+        "shadows":[{"name":"card","value":"0 4px 12px rgba(0, 0, 0, .2)"}]
+    });
     let change = common::edits::edit(What::Project(project), Field::Look, Value::Null, look);
-    let events = s.edit(&owner_ctx(), &[change]).unwrap();
+    let apply = || s.edit(&owner_ctx(), std::slice::from_ref(&change)).unwrap();
+    let events = apply();
     assert_eq!(new().pending, Some(1));
     assert_eq!(send("Yes"), 0);
+    let styles = s
+        .canvas_look(a.ctx().actor, id)
+        .unwrap()
+        .unwrap()
+        .for_agent();
+    assert!(styles.contains("Light mode · day.css · --accent") && styles.contains("no dark value"));
+    assert!(styles.contains("var(--size-text): 18px, 20px in dark mode"));
+    assert!(styles.contains("var(--space-section)") && styles.contains("At the end."));
+    assert_eq!(events.len(), 1);
+    let ask = json!({"canvas":id,"spot":{"change":1,"mark":{"box":{"x":0,"y":0,"w":390,"h":844}},
+        "on":[{"thing":1,"within":{"x":0,"y":0,"w":1,"h":1}}]},
+        "asks":[{"who":"agent-a","text":"Leave notes only."}]});
+    s.ask_opinions(&owner_ctx(), serde_json::from_value(ask).unwrap())
+        .unwrap();
+    let notes = s
+        .notes(a.ctx().actor, nonlinear_wire::NotesOf::Canvas(id))
+        .unwrap();
+    assert_eq!(notes[0].styles.as_deref(), Some(styles.as_str()));
     s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(s.canvas_look(a.ctx().actor, id).unwrap(), None);
     assert_eq!(new().pending, Some(1));
     assert_eq!(send("No"), 1);
+    let last_words = || {
+        s.chat(chat, None)
+            .unwrap()
+            .said
+            .last()
+            .unwrap()
+            .words
+            .clone()
+    };
+    assert!(last_words().contains("no longer uses the project’s styles"));
+    // The same removal also has to reach the chat when the picture hasn't changed.
+    let events = apply();
+    assert_eq!(send("No"), 0);
+    s.undo(&owner_ctx(), events[0], None).unwrap();
+    assert_eq!(send("No"), 0);
+    assert!(last_words().contains("no longer uses the project’s styles"));
 }
 
 #[test]
@@ -2544,7 +2586,7 @@ fn a_pick_stays_at_its_version_and_whoever_made_an_idea_hears_of_it() {
         version: Some(1),
         size: (width, 844),
         dark: false,
-        look,
+        look: look.map(Box::new),
     };
     let choose = |kept: &PickedAs| {
         let to = json!({"thing":2,"name":"Calm","why":"","kept":kept});
@@ -2973,4 +3015,81 @@ fn a_picked_box_is_the_same_once_it_is_saved_by_hand_and_another_without_its_wor
     assert!(!changed(json!([line(straight)])));
     assert!(changed(json!([words("Send")])));
     assert!(changed(json!([{"remove":{"thing":"words"}}])));
+}
+
+#[test]
+fn style_files_are_data_and_keep_every_choice_in_source_order() {
+    let sheet = r#"
+        @import "other.css";
+        :root, :host {
+            --accent: #123;
+            --accent: rgb(0 0 0)!important;
+            --image: u\72l("other.png");
+            --font-body: "a;b", serif;
+        }
+        .dark, [data-theme = "dark"] { --accent: #eee }
+        html/**/.dark, :root.dark { --page: #fff }
+        html .dark { --nested: #000 }
+        :root > .dark { --child: #000 }
+        .dark body { --descendant: #000 }
+        html /* comment */.dark { --inside: #000 }
+        html/**/ [data-theme="dark"] { --local: #000 }
+        [data-theme="d ark"] { --different: #000 }
+        @media (prefers-color-scheme: d ark) { :root { --split: #000 } }
+        @media (prefers-color-scheme: dark) { :root { --space-card: 8px } }
+        .other { color: red; }
+    "#;
+    let part = r#"<button onclick="no()">Save</button><script src="other.js"></script><img src="other.png">"#;
+    let read = nonlinear_core::read_styles(sheet, Some(part), None).unwrap();
+    assert_eq!(
+        read.values,
+        [
+            ("--accent".to_owned(), "#123".to_owned(), false),
+            ("--accent".to_owned(), "rgb(0 0 0)".to_owned(), false),
+            ("--font-body".to_owned(), "\"a;b\", serif".to_owned(), false),
+            ("--accent".to_owned(), "#eee".to_owned(), true),
+            ("--page".to_owned(), "#fff".to_owned(), true),
+            ("--space-card".to_owned(), "8px".to_owned(), true)
+        ]
+    );
+    assert_eq!(read.left_out.len(), 13, "{:?}", read.left_out);
+    for what in [
+        "other.css",
+        "other.png",
+        ".other",
+        "onclick",
+        "other.js",
+        "--nested",
+        "--child",
+        "--descendant",
+        "--inside",
+        "--local",
+        "--different",
+        "--split",
+    ] {
+        assert!(
+            read.left_out.iter().any(|line| line.contains(what)),
+            "{what}"
+        );
+    }
+    assert_eq!(read.html.as_deref(), Some("<button>Save</button><img>"));
+    for value in [
+        json!({"shadows":[{"name":"image","value":"0 0 url(other.png)"}]}),
+        json!({"parts":[{"name":"part","value":"<script>no()</script>"}]}),
+        json!({"fonts":[{"name":"text","value":"'\"' , \""}]}),
+        json!({"colors":[{"name":"space-gap","light":"#aaa"}],"spacing":[{"name":"gap","value":"4px"}]}),
+    ] {
+        let look = serde_json::from_value(value).unwrap();
+        assert!(nonlinear_core::read_styles("", None, Some(&look)).is_err());
+    }
+    // A request stays readable behind a big style sheet, and says what it leaves out.
+    let sizes: Vec<_> = (0..5000)
+        .map(|n| json!({"name":n.to_string(),"value":"4px"}))
+        .collect();
+    let big: nonlinear_wire::ProjectLook =
+        serde_json::from_value(json!({"spacing":sizes})).unwrap();
+    assert!(big.for_agent().contains("var(--space-4999)"));
+    let short = big.in_short("Ask for them.");
+    assert!(short.len() < 13_000 && short.contains("var(--space-0)"));
+    assert!(short.ends_with("values omitted. Ask for them."), "{short}");
 }

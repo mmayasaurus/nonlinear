@@ -998,6 +998,11 @@ pub enum WindowOp {
     /// Somebody pressed “Refresh”: the plans are looked at again at once. Only what Nonlinear does
     /// by itself waits ten minutes.
     RefreshLimits,
+    ReadStyles {
+        look: Option<crate::ProjectLook>,
+        css: String,
+        html: Option<String>,
+    },
 }
 
 /// All the page may see of a saved key. Both names are outside text.
