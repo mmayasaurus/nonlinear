@@ -106,7 +106,7 @@ test.describe('how much of a project is done', () => {
   test('the timeline counts what was finished longer than two weeks ago, as the roadmap does', async ({ nonlinear, openWindow }) => {
     const project = await add(nonlinear, 'Dye garden', 'started', null, { starts_on: today, due_on: later(today, { days: 9 }) })
     const ids: string[] = []
-    for (const title of ['Dig the beds', 'Sow the madder', 'Water the weld', 'Pick the woad']) ids.push(await file(nonlinear.call, title, { project }))
+    for (const title of ['Dig the beds', 'Plant the seeds', 'Water the rows', 'Pick the leaves']) ids.push(await file(nonlinear.call, title, { project }))
     for (const id of ids.slice(0, 3)) await moveTo(nonlinear, id, 'done')
     await inThePast(nonlinear, (database) => { database.prepare('UPDATE issues SET finished_at = finished_at - ? WHERE finished_at IS NOT NULL').run(15 * 24 * 60 * 60_000) })
     const { planned } = await nonlinear.call('roadmap')
@@ -121,7 +121,7 @@ test.describe('how much of a project is done', () => {
   test('the timeline doesn’t count what was canceled as done', async ({ nonlinear, openWindow }) => {
     const project = await add(nonlinear, 'Dye garden', 'started', null, { starts_on: today, due_on: later(today, { days: 9 }) })
     const ids: string[] = []
-    for (const title of ['Dig the beds', 'Sow the madder', 'Water the weld', 'Pick the woad']) ids.push(await file(nonlinear.call, title, { project }))
+    for (const title of ['Dig the beds', 'Plant the seeds', 'Water the rows', 'Pick the leaves']) ids.push(await file(nonlinear.call, title, { project }))
     const [first = '', ...others] = ids
     await moveTo(nonlinear, first, 'done')
     for (const id of others.slice(0, 2)) await moveTo(nonlinear, id, 'canceled')
