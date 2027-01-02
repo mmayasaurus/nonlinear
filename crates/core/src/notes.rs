@@ -852,23 +852,23 @@ impl Store {
                     "This is a suggestion. Accept or decline it instead.".into(),
                 ));
             }
-            tx.conn.execute(
-                "UPDATE notes SET state=?1,settled_at=?2 WHERE id=?3",
-                params![
-                    if settled { "settled" } else { "open" },
-                    settled.then_some(tx.now),
-                    note
-                ],
-            )?;
+            let before = decision(tx.conn, &place, note)?;
+            let state = if settled { "settled" } else { "open" };
+            if before["state"] != state {
+                tx.conn.execute(
+                    "UPDATE notes SET state=?1,settled_at=?2 WHERE id=?3",
+                    params![state, settled.then_some(tx.now), note],
+                )?;
+            }
+            // “Not yet” can reject a newer preview even when the note is already open.
             if !settled && matches!(place, Place::Canvas(_)) {
                 not_yet(tx.conn, note)?;
             }
-            tx.event(
-                "note.settle",
-                place.issue(),
-                Value::Null,
-                place.event(json!({"note":note,"settled":settled})),
-            )
+            let after = decision(tx.conn, &place, note)?;
+            if after == before {
+                return Ok(());
+            }
+            tx.event("note.state", place.issue(), before, after)
         })
     }
 
@@ -905,11 +905,11 @@ impl Store {
                 return Ok(news);
             }
             let Some(after) = after else { return Ok(news) };
-            let mut stmt = conn.prepare(
-                "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1
-                AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle') AND actor IS NOT ?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
-                ORDER BY id",
-            )?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT id,after ->> 'canvas',after ->> 'note',after ->> 'change' FROM events WHERE id>?1 AND {}
+                AND kind IN ('canvas.change','canvas.pick','note.add','note.answer','note.settle','note.state') AND actor IS NOT ?2 AND (?3 IS NULL OR after ->> 'canvas'=?3)
+                ORDER BY id", crate::undo_rules::still_says("events")
+            ))?;
             let author = match actor {
                 Actor::ReadOnly => None,
                 _ => Some(actor.author()?),
@@ -1086,4 +1086,72 @@ pub(crate) fn heard(tx: &Tx, crew: i64, notes: &[(i64, i64)]) -> Result<(), Core
         )?;
     }
     Ok(())
+}
+
+// A reopened canvas finding also remembers which screen version was rejected.
+// Keep that number, never the pin's text or picture, with the decision.
+fn decision(conn: &Connection, place: &Place, note: i64) -> Result<Value, CoreError> {
+    let (state, at, pin): (String, Option<i64>, String) = conn.query_row(
+        "SELECT state,settled_at,pin FROM notes WHERE id=?1",
+        [note],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let mut side = place.event(json!({"note":note,"state":state,"at":at}));
+    if matches!(place, Place::Canvas(_)) {
+        let pin: PinnedTo = serde_json::from_str(&pin)?;
+        if let PinnedTo::Canvas { spot, .. } = pin
+            && let Some(preview) = spot.on.first().and_then(|on| on.preview.as_ref())
+        {
+            side["rejected_through"] = json!(preview.rejected_through);
+        }
+    }
+    Ok(side)
+}
+
+pub(crate) fn take_back(tx: &Tx, event: &crate::undo::Event) -> Result<String, CoreError> {
+    let note = event.after["note"].as_i64().ok_or_else(missing)?;
+    let place = place_of(tx.conn, tx.ctx.actor, note)?;
+    let followed = tx
+        .conn
+        .prepare_cached(
+            "SELECT 1 FROM events WHERE id>?1 AND kind GLOB 'note.*' AND kind!='note.seen'
+         AND (after ->> 'note'=?2 OR before ->> 'note'=?2)",
+        )?
+        .exists((crate::undo_rules::last_of(tx.conn, event.id)?, note))?;
+    if followed || decision(tx.conn, &place, note)? != event.after {
+        return Err(CoreError::Invalid(
+            "Someone replied to or changed this note. Open the thread to review it.".into(),
+        ));
+    }
+    let before = &event.before;
+    if before["rejected_through"] != event.after["rejected_through"] {
+        let stored: String =
+            tx.conn
+                .query_row("SELECT pin FROM notes WHERE id=?1", [note], |r| r.get(0))?;
+        let mut pin: PinnedTo = serde_json::from_str(&stored)?;
+        if let PinnedTo::Canvas { spot, .. } = &mut pin
+            && let Some(preview) = spot.on.first_mut().and_then(|on| on.preview.as_mut())
+        {
+            preview.rejected_through = serde_json::from_value(before["rejected_through"].clone())?;
+            tx.conn.execute(
+                "UPDATE notes SET pin=?1 WHERE id=?2",
+                (serde_json::to_string(&pin)?, note),
+            )?;
+        }
+    }
+    tx.conn.execute(
+        "UPDATE notes SET state=?1,settled_at=?2 WHERE id=?3",
+        params![
+            before["state"].as_str().ok_or_else(missing)?,
+            before["at"].as_i64(),
+            note
+        ],
+    )?;
+    tx.event(
+        "note.state",
+        place.issue(),
+        event.after.clone(),
+        before.clone(),
+    )?;
+    Ok("Restored the note’s previous status.".into())
 }

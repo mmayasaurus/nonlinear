@@ -1,5 +1,5 @@
-import { use, type ReactNode, type Ref } from 'react'
-import { Dialog as Box, Heading } from 'react-aria-components/Dialog'
+import { use, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
+import { Dialog as Box, Heading, OverlayTriggerStateContext } from 'react-aria-components/Dialog'
 import { Modal, ModalOverlay } from 'react-aria-components/Modal'
 import { Text } from 'react-aria-components/Text'
 import { Around } from '../screens/shell/around.ts'
@@ -56,11 +56,29 @@ type DialogProps = {
     }
 )
 
+/** A dialog that stands in another and would open together with it waits until that one is open. Each
+    makes everything outside it inert, so the one in front has to be the last to open. */
+function useAfterOuter() {
+  const isInside = use(OverlayTriggerStateContext) !== null
+  const [outer] = useState(() => {
+    let isOpen = !isInside
+    return {
+      isOpen: () => isOpen,
+      // React listens once everything of this step is on the page, and then asks again.
+      listen: () => {
+        isOpen = true
+        return () => undefined
+      },
+    }
+  })
+  return useSyncExternalStore(outer.listen, outer.isOpen, outer.isOpen)
+}
+
 /** A small window over the whole screen. Nothing else can be used until it is closed. */
 export function Dialog({
   ref,
   children,
-  isOpen,
+  isOpen: wanted,
   onClose,
   returnTo,
   width = 560,
@@ -74,6 +92,7 @@ export function Dialog({
   stays = false,
 }: DialogProps) {
   const guide = use(Around)?.guide?.dialog
+  const isOpen = useAfterOuter() && wanted
   const restoreFocus = useFocusBack(isOpen, returnTo)
   return (
     <ModalOverlay

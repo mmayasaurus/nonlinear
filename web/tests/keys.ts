@@ -15,5 +15,8 @@ export const toEndOfText = isMac ? 'Meta+ArrowDown' : 'Control+End'
 /** Moves the caret to the end of a one-line text field. */
 export const toEndOfLine = isMac ? 'Meta+ArrowRight' : 'End'
 
+/** Moves the caret to the start of a one-line text field. */
+export const toStartOfLine = isMac ? 'Meta+ArrowLeft' : 'Home'
+
 /** Takes back what was typed last in a text field. */
 export const undo = isMac ? 'Meta+z' : 'Control+z'

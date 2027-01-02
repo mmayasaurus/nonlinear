@@ -5,6 +5,7 @@ import { Empty } from '../../parts/empty.tsx'
 import { useGoesAway, type ReturnTo } from '../../parts/hanging.ts'
 import { Keys } from '../../parts/keys.tsx'
 import { useThrowAway } from '../../parts/thrown-away.ts'
+import { isSuggestion } from '../../store/pages.ts'
 import { YouWereWriting } from '../../parts/you-were-writing.tsx'
 import type { NewPage } from '../../wire/NewPage.ts'
 import { Panes, Quiet, useStaysOpen } from '../panes/panes.tsx'
@@ -330,7 +331,7 @@ function Opened({ id, linked, onGo, usePage, onVersions, ...props }: OpenedProps
       <div className="docs-gone">
         <YouWereWriting
           drafts={written}
-          gone={(where) => (where === 'name' ? 'the name of a page that’s no longer available' : where === 'text' ? 'on a page that’s no longer available' : 'about a page that’s no longer available')}
+          gone={(where) => (where === 'name' ? 'the name of a page that’s no longer available' : where === 'text' ? 'on a page that’s no longer available' : isSuggestion(where) ? 'Suggestion for a page that’s no longer available' : 'about a page that’s no longer available')}
           write={write}
           throwAway={throwAway}
           drop={drop}

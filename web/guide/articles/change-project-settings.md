@@ -23,4 +23,4 @@ Use `button:Project settings` to edit a project’s details or move it to `scree
 
 - Picker and date changes save immediately, and the top right shows **Everything is saved**, **Saving…**, or **Not everything is saved**.
 - Use `key:undo` to reverse an edit or a move to Trash.
-- Trashing a project is blocked if any agent holds a `word:claim` in it; end those claims or wait until they finish first. Restoring the project from `screen:/trash` brings its issues back too.
+- If agents are working on the project, review their issues before choosing `button:End claims and move to Trash`. Restoring the project from `screen:/trash` brings its issues back too.

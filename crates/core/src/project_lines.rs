@@ -22,7 +22,7 @@ impl Store {
                         AND issues.team_id IN (SELECT id FROM teams WHERE trashed_at IS NULL) AND {open}),
                      EXISTS(SELECT 1 FROM imported_ids WHERE kind='project' AND ours=projects.id),
                      (SELECT health FROM updates WHERE project_id = projects.id AND state = 'out'
-                      ORDER BY id DESC LIMIT 1)
+                      ORDER BY upto DESC LIMIT 1)
                  FROM projects JOIN teams ON teams.id = projects.team_id OR teams.id IN
                      (SELECT team_id FROM project_teams WHERE project_id = projects.id)
                  WHERE projects.trashed_at IS NULL AND teams.trashed_at IS NULL

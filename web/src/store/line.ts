@@ -36,6 +36,7 @@ export interface Unsaved {
   says: string
   /** The mark of a question in the server's refusal. */
   shown?: string
+  linkInTrash?: { id: string; event: number; title: string }
   /** It doesn't go by itself any more. Somebody has to decide what becomes of it. */
   needsYou: boolean
   /** `about`: an issue's ID, or what the thing is and its name, for a sentence. `what`: the
@@ -96,6 +97,7 @@ interface Waiting {
   tries: number
   says: string
   shown?: string
+  linkInTrash?: Unsaved['linkInTrash']
   /** What is there instead, once it is `changed`, and of which thing of the call. */
   clash?: { about: string; what?: What; field: Field; now: JsonValue }
   /** It isn't sent by itself any more, and why. */
@@ -103,6 +105,7 @@ interface Waiting {
   /** It shows on the screen until everything that this load brings is there. */
   untilLoad: number
   /** A form clears its drafts when it hears this answer. Its saved values must be visible first. */
+  undoEvent?: number
   afterLoad?: JsonValue | Refused
   /** When it was sent last. */
   sentAt: number
@@ -119,7 +122,7 @@ interface Waiting {
   then: Then[]
 }
 
-type Then = (answer: JsonValue | undefined, saved: Op) => void
+type Then = (answer: JsonValue | undefined, saved: Op, undoEvent?: number) => void
 
 interface Tell {
   kept: (answer: JsonValue) => void
@@ -183,7 +186,7 @@ const isSaidToBoxes = ({ choice, op }: Waiting) =>
   !prefOf(op) && (choice !== undefined || (typeof op === 'object' && ('comment' in op || 'learn' in op)))
 
 // These must check the value, claim or losses the owner saw against the new data.
-const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'empty_trash',
+const withExpectations = new Set(['skip_automation', 'undo_automation', 'triage_rule', 'judge', 'edit', 'edit_issue', 'place', 'set_draft', 'move_to_team', 'join_labels', 'done', 'mark_done', 'undo', 'trash', 'put_back', 'restore_shown', 'empty_trash',
   'work_folder', 'may_merge', 'trust_author', 'goes_first', 'link_pull'])
 
 /** A pasted list or a batch of hand edits has one number of its own, and goes under no other: by that the server knows it,
@@ -406,7 +409,8 @@ export class Line {
     one.sentAt = Date.now()
     this.#lookLater()
     this.#around.send(one.op, one.id).then(
-      ({ ok }) => {
+      ({ ok, undo_event }) => {
+        if (undo_event != null) one.undoEvent = undo_event
         if (!this.#before) this.#isKept(one, ok)
       },
       (why: unknown) => {
@@ -486,7 +490,7 @@ export class Line {
     // After whoever waits for the answer has heard it, as it was when this hung on the answer.
     for (const then of one.then.splice(0)) {
       queueMicrotask(() => {
-        if (!this.#before) then(expired ? undefined : answer, one.op)
+        if (!this.#before) then(expired ? undefined : answer, one.op, one.undoEvent)
       })
     }
   }
@@ -504,8 +508,8 @@ export class Line {
   }
 
   #isRefused(one: Waiting, why: Refused) {
-    const { field, now, what, draft, changed, done, answered_at, shown, uncertain } = (why.detail ?? {}) as {
-      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown; uncertain?: boolean
+    const { field, now, what, draft, changed, done, answered_at, shown, uncertain, link_in_trash } = (why.detail ?? {}) as {
+      field?: Field; now?: JsonValue; what?: string; draft?: string; changed?: unknown; done?: boolean; answered_at?: number; shown?: unknown; uncertain?: boolean; link_in_trash?: Unsaved['linkInTrash']
     }
     if (done === true) {
       this.#isKept(one, why)
@@ -540,6 +544,8 @@ export class Line {
     one.says = why.message
     // The reason says which answer is there. Whoever saves this one again has read that.
     if (why.status === 409 && answered_at !== undefined) one.op = hasSeen(one.op, answered_at)
+    if (link_in_trash) one.linkInTrash = link_in_trash
+    else delete one.linkInTrash
     one.shown = why.status === 409 && typeof shown === 'string' && shown !== '' ? shown : undefined
     this.#noes += 1
     one.state = 'refused'
@@ -586,7 +592,7 @@ export class Line {
       next.op = eachChange(next.op, (other, about) => {
         if (other.field !== change.field || !same(about, what) || !follows(other, change)) return other
         // Two successive cycle picks include both changes. Keep the first pick in the final value.
-        return other.field === 'cycles' || other.field === 'estimates' ? { ...other, from: change.from } : rebase(other, change.from)
+        return other.field === 'cycles' || other.field === 'estimates' || other.field === 'reviewers' ? { ...other, from: change.from } : rebase(other, change.from)
       })
       if (how === 'all or nothing') {
         next.tell.push(...one.tell.splice(0))
@@ -1008,12 +1014,13 @@ export class Line {
       : ownerName(op) !== undefined ? this.#around.ownerNow()
       : beside && this.#around.valueNow(beside, clash.field)
     const there = now === undefined ? clash?.now : now
-    const wanted = (mine?.change.field === 'cycles' || mine?.change.field === 'estimates') && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
+    const wanted = (mine?.change.field === 'cycles' || mine?.change.field === 'estimates' || mine?.change.field === 'reviewers') && there !== undefined ? putOnto(mine.change, there) : mine?.change.to
     return {
       key,
       first: one.first,
       op,
       ...this.#stateOf(one),
+      ...(one.state === 'refused' && one.linkInTrash && { linkInTrash: one.linkInTrash }),
       ...(one.state === 'refused' && one.shown !== undefined && { shown: one.shown }),
       needsYou: one.state === 'refused' || one.state === 'changed' || one.held !== undefined,
       canDrop: this.#canDrop(one),

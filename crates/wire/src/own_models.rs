@@ -15,6 +15,8 @@ pub const MODELS_AT_ONCE: &str = "own.models_at_once";
 pub const CHATS_AT_ONCE: &str = "chats.at_once";
 /// How many minutes a quiet chat keeps its program, or `"until_quit"`. Without it, 10.
 pub const CHATS_KEEP: &str = "chats.keep_minutes";
+/// The messages that the owner wants suggested above the message box.
+pub const CHATS_SUGGESTIONS: &str = "chats.suggestions";
 /// See `CHATS_KEEP`.
 pub const UNTIL_QUIT: &str = "until_quit";
 

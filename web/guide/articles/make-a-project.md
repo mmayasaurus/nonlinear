@@ -23,4 +23,4 @@ Add a project inside the active team to group related issues under one goal, mar
 - Closing the dialog with `button:Cancel` or `key:back` keeps your inputs as a draft for that team in `screen:/drafts`.
 - Everything else—state, priority, labels, and start or due dates—lives in `screen:/project/:project/settings` once the project exists.
 - If you have no team yet, the dialog offers `button:Add a team` first because every project belongs to a team.
-- Adding a project cannot be undone with `key:undo`; to remove it, move it to Trash from `screen:/project/:project/settings` or from the project’s title menu.
+- Press `key:undo` to move a new project to `screen:/trash` before anyone changes or uses it. Later, use `screen:/project/:project/settings` or the project’s title menu.

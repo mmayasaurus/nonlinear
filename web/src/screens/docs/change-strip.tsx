@@ -3,6 +3,7 @@ import { Portrait } from '../../icons/portraits.tsx'
 import { Ago } from '../../parts/ago.tsx'
 import { Button } from '../../parts/button.tsx'
 import { useGoesAway, useSentIt, type ReturnTo } from '../../parts/hanging.ts'
+import { few } from '../../parts/listed.ts'
 import { Words } from '../../parts/long-words.tsx'
 import { toast } from '../../parts/toast.tsx'
 import { useSending } from '../panes/sending.tsx'
@@ -17,16 +18,24 @@ interface ChangeStripProps {
   isShown: boolean
   /** Nothing if the marks can't be shown now. */
   onShow: ((isShown: boolean) => void) | undefined
-  onTakeBack: (version: number) => Promise<TakenBack>
+  /** Goes to the next marked place. */
+  onNext?: (() => void) | undefined
+  /** Says that they know all of it. */
+  onRead?: (() => void) | undefined
+  /** Nothing as long as what it would take back isn't in sight. */
+  onTakeBack: ((version: number) => Promise<TakenBack>) | undefined
   /** Somebody here has words in the page that the server doesn't have. */
   isWritten: boolean
   returnTo: ReturnTo
+  /** Why there is nothing to take back. */
+  noUndo?: string | undefined
   off?: string | undefined
 }
 
 /** One quiet line above the text: who has just changed something in it, with one press that takes
     it back. What it sends names the version, so a change that comes meanwhile stays. */
-export function ChangeStrip({ change: { by, at, version, places }, face, isShown, onShow, onTakeBack, isWritten, returnTo, off }: ChangeStripProps) {
+export function ChangeStrip({ change: { by, at, version, places, people = [by], readAt }, face, isShown, onShow, onNext, onRead, onTakeBack, isWritten, returnTo, noUndo, off }: ChangeStripProps) {
+  const names = few(people.map(whoIs))
   const { send, stateOf } = useSending()
   /** The version that the server has taken back. The page can be there a moment later. */
   const [taken, setTaken] = useState<number | null>(null)
@@ -39,6 +48,7 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
         lead={<Portrait name={by} face={face} size={22} silent />}
         acts={
           <>
+            {isShown && onNext && places.length > 1 && <Button look="text" again onPress={onNext}>Next change</Button>}
             {onShow && (
               <Button
                 look="text"
@@ -50,10 +60,11 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
                 {isShown ? 'Hide changes' : 'Show changes'}
               </Button>
             )}
-            <Quietly>
+            {onRead && <Quietly><Button look="text" off={off} onPress={onRead}>Mark as read</Button></Quietly>}
+            {onTakeBack && <Quietly>
               <Button
                 look="text"
-                off={off}
+                off={off ?? noUndo}
                 isPending={isSending || taken === version}
                 onPress={() => {
                   sent()
@@ -68,17 +79,18 @@ export function ChangeStrip({ change: { by, at, version, places }, face, isShown
                       stayed > 0 && `Skipped ${placesInWords(stayed)} with newer edits.`,
                       isWritten && 'Your unsaved text still includes the change.',
                     ].filter((one) => one !== false)
-                    toast({ text: `Undid changes by ${whoIs(by)}`, icon: 'undo', ...(note.length > 0 && { note: note.join(' ') }) })
+                    toast({ text: `Undid changes by ${names}`, icon: 'undo', ...(note.length > 0 && { note: note.join(' ') }) })
                   })
                 }}
               >
                 Undo
               </Button>
-            </Quietly>
+            </Quietly>}
           </>
         }
       >
-        <strong><Words>{`${whoIs(by)} changed ${placesInWords(places.length)}`}</Words></strong>, <Ago at={at} />.
+        <strong><Words>{`${names} changed ${placesInWords(places.length)}`}</Words></strong>
+        {people.length > 1 && readAt !== undefined ? <> since you last read this page <Ago at={readAt} />.</> : <>, <Ago at={at} />.</>}
       </Strip>
       {problem !== undefined && <Refused what="Nothing was undone.">{problem}</Refused>}
       {isShown && (

@@ -213,6 +213,15 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             version: 1,
         },
         WindowOp::PageNamedIn { page: 1 },
+        WindowOp::PageSince {
+            page: 1,
+            read: None,
+        },
+        WindowOp::SawPage {
+            page: 1,
+            version: 1,
+            places: vec![],
+        },
         WindowOp::TextPageLinks {
             source: nonlinear_wire::PageSource::Message(1),
         },
@@ -352,6 +361,45 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             kind: TrashKind::Issue,
             id: "TST-1".into(),
         }),
+        WindowOp::ReviewQueue {
+            page: nonlinear_wire::QueuePage {
+                queue: false,
+                filter: None,
+                pull: None,
+                offset: 0,
+                limit: 100,
+            },
+            team: "TST".into(),
+            project: None,
+        },
+        WindowOp::IssueForPull {
+            team: "TST".into(),
+            project: None,
+            pull: 1,
+            head: word.into(),
+            title: word.into(),
+            anyway: true,
+        },
+        WindowOp::SendReview(nonlinear_wire::ReviewBatch {
+            pull: 1,
+            head: word.into(),
+            base: word.into(),
+            viewer: word.into(),
+            body: None,
+            replies: Default::default(),
+            resolve: Default::default(),
+        }),
+        WindowOp::PullReview {
+            pull: 1,
+            head: word.into(),
+        },
+        WindowOp::ReviewFile {
+            pull: 1,
+            head: word.into(),
+            base: word.into(),
+            path: word.into(),
+            anyway: false,
+        },
         WindowOp::GitHub,
         WindowOp::ReposToChoose,
         WindowOp::Worktrees,
@@ -499,11 +547,34 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
             chat: 1,
             name: word.into(),
         }),
+        WindowOp::Chats(ChatOp::Branch { chat: 1, said: 1 }),
+        WindowOp::Chats(ChatOp::Suggestion {
+            id: "own-1".into(),
+            put: Some(("always".into(), word.into())),
+        }),
+        WindowOp::Chats(ChatOp::SaidAt { said: 1 }),
+        WindowOp::Chats(ChatOp::TurnFiles {
+            chat: 1,
+            said: 1,
+            from: 0,
+        }),
+        WindowOp::Chats(ChatOp::TurnFile {
+            chat: 1,
+            said: 1,
+            path: word.into(),
+        }),
+        WindowOp::Chats(ChatOp::Chapter {
+            chat: 1,
+            said: 1,
+            was: String::new(),
+            name: word.into(),
+        }),
         WindowOp::Chats(ChatOp::Usual {
             model: 1,
             tuning: Tuning::default(),
         }),
         WindowOp::Chats(ChatOp::WhoWorks),
+        WindowOp::Chats(ChatOp::Permissions),
         WindowOp::CodeFolders { id: "TST-1".into() },
         WindowOp::CodeLook {
             id: "TST-1".into(),
@@ -710,6 +781,31 @@ pub fn window_ops(word: &str) -> Vec<WindowOp> {
         },
         WindowOp::Finding,
         WindowOp::ChangeFinding(nonlinear_wire::FindingAction::ReadNew),
+        WindowOp::CodeRuns {
+            id: "TST-1".into(),
+            folder: word.into(),
+        },
+        WindowOp::CodeRunText {
+            run: uuid::Uuid::nil(),
+        },
+        WindowOp::CodeRunPane {
+            id: "TST-1".into(),
+            folder: word.into(),
+            kind: nonlinear_wire::CodeRunKind::Run,
+            write: false,
+        },
+        WindowOp::CodeRunStop {
+            run: uuid::Uuid::nil(),
+        },
+        WindowOp::CodeRunLast {
+            run: uuid::Uuid::nil(),
+        },
+        WindowOp::CodeRunSend {
+            id: "TST-1".into(),
+            run: uuid::Uuid::nil(),
+            shown: uuid::Uuid::nil(),
+            say: word.into(),
+        },
         WindowOp::WorkStop,
         WindowOp::StopAll { after_step: false },
         WindowOp::ResumeAll { event: 0 },

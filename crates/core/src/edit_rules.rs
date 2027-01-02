@@ -151,6 +151,7 @@ const RULES: &[Rule] = &[
         May::Owner("Only the owner can plan a cycle. Leave a comment to suggest a change."),
     ),
     rule(Kind::Team, Field::Cycles, "team.cycles", TEAMS),
+    rule(Kind::Team, Field::Reviewers, "team.reviewers", TEAMS),
     rule(Kind::Team, Field::Estimates, "team.estimates", TEAMS),
     rule(Kind::Issue, Field::Estimate, "issue.estimate", May::Agents),
     rule(Kind::Issue, Field::Own, "issue.own", May::Agents),
@@ -289,6 +290,7 @@ const RULES: &[Rule] = &[
         TEAMS,
     ),
     rule(Kind::Team, Field::Repos, "team.repos", TEAMS),
+    rule(Kind::Status, Field::Type, "status.type", TEAMS),
     rule(Kind::Status, Field::Name, "status.rename", TEAMS),
     rule(Kind::Status, Field::Hidden, "status.hidden", TEAMS),
     rule(Kind::Status, Field::Position, "status.position", TEAMS),
@@ -337,6 +339,7 @@ pub(crate) fn says_what_agents_may_do(kind: Kind, field: Field) -> bool {
         (kind, field),
         (Kind::Crew, Field::Teams)
             | (Kind::Project, Field::Orchestrator)
+            | (Kind::Team, Field::Reviewers)
             | (Kind::Team, Field::WhoChecks)
             | (Kind::Team, Field::ProofRules)
     )

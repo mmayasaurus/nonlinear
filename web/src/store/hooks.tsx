@@ -103,6 +103,10 @@ export function useSameIssue(id: string): string {
 }
 
 /** The exact saved value for changes which compare it again in the transaction. */
+export function usePreferences() {
+  return useSeen((store) => store.preferences())
+}
+
 export function usePrefValue(key: string) {
   return useSeen(({ pref }) => pref(key))
 }
@@ -251,7 +255,7 @@ export interface Sending {
       server has it, also if the form is gone by then. `as`: the number of the request, for a
       form that has to know it when it is gone itself. With `isRepeat` it went out under this
       number before, and takes the place of the one that waits in the list of what isn't saved. */
-  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined) => void, as?: { request: string; isRepeat: boolean }) => boolean
+  send: <O extends Op>(op: O, then?: (answer: AnswerTo<O> | undefined, saved?: Op, undoEvent?: number) => void, as?: { request: string; isRepeat: boolean }) => boolean
   isSaving: boolean
   /** Why the server said no, in its own words. */
   refused: string | undefined

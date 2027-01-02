@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashSet};
 use nonlinear_wire::{
     AskScreens, CanvasMark, CanvasThing, ChangePart, Drawn, Found, On, PinnedTo, PutPicture,
     PutScreen, ScreenMark, ScreenPart, ScreenSaved, ScreenVersion, ScreenView, ScreensAsked, Spot,
-    name_key,
+    StoodAs, name_key,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -33,6 +33,36 @@ pub(super) fn html_of(item: &CanvasThing) -> Option<(i64, u32)> {
         u32::try_from(mark["version"].as_u64()?).ok()?,
     ))
 }
+/// How big it is, in whole pixels, and in which mode it shows.
+pub(super) fn stands(item: &CanvasThing) -> StoodAs {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let side = |key: &str| item.body[key].as_f64().unwrap_or_default().round() as u32;
+    StoodAs {
+        size: (side("width"), side("height")),
+        dark: item.body["customData"]["dark"] == true,
+    }
+}
+
+/// How a version stood there before the next one came.
+fn stood(
+    conn: &Connection,
+    canvas: i64,
+    item: &CanvasThing,
+    of: &Kept,
+) -> Result<StoodAs, CoreError> {
+    if html_of(item).is_some_and(|(id, _)| id == of.id) {
+        return Ok(stands(item));
+    }
+    let next: Option<i64> = conn.query_row(
+        "SELECT min(change_no) FROM canvas_screens WHERE canvas_id=?1 AND n=?2 AND change_no>?3",
+        params![canvas, item.n, of.change],
+        |r| r.get(0),
+    )?;
+    let last = next.map_or(of.change, |next| next - 1);
+    let at = super::undo::thing_at(conn, canvas, item.clone(), last)?;
+    Ok(stands(&at))
+}
+
 /// The author that was asked to fill it, while it is empty.
 pub(super) fn waits_for(item: &CanvasThing) -> Option<&str> {
     item.body["customData"]["asked"].as_str()
@@ -71,6 +101,10 @@ pub(super) fn bring(tx: &Tx, canvas: &Canvas, n: u32, body: &mut Value) -> Resul
     )?;
     if made > 0 {
         body["customData"]["screen"]["id"] = json!(tx.conn.last_insert_rowid());
+        // The names of versions are those of the screen that was copied.
+        if let Some(own) = body["customData"].as_object_mut() {
+            own.remove("versions");
+        }
     } else {
         // Its canvas was deleted for good. The window says why the frame is empty.
         body["customData"]["gone"] = json!(true);
@@ -152,6 +186,23 @@ pub(super) fn made_by(conn: &Connection, item: &CanvasThing) -> Result<Option<St
         return Ok(None);
     };
     designer(conn, id)
+}
+
+/// Who made one version of it.
+pub(super) fn made_version(
+    conn: &Connection,
+    canvas: i64,
+    n: u32,
+    version: u32,
+) -> Result<Option<String>, CoreError> {
+    let id: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM canvas_screens WHERE canvas_id=?1 AND n=?2 AND version=?3",
+            params![canvas, n, version],
+            |r| r.get(0),
+        )
+        .optional()?;
+    id.map_or(Ok(None), |id| designer(conn, id))
 }
 
 pub(crate) fn designer(conn: &Connection, id: i64) -> Result<Option<String>, CoreError> {
@@ -336,7 +387,11 @@ pub(super) fn is_there(
 ) -> Result<CanvasThing, CoreError> {
     thing(conn, canvas, said)?
         .filter(|item| !item.gone)
-        .ok_or_else(|| invalid("That screen isn’t on this canvas. Check its number or name."))
+        .ok_or_else(not_here)
+}
+
+fn not_here() -> CoreError {
+    invalid("That screen isn’t on this canvas. Check its number or name.")
 }
 
 pub(super) fn no_html(n: u32) -> CoreError {
@@ -681,11 +736,18 @@ impl Store {
         canvas: i64,
         n: u32,
         version: u32,
+        seen: Option<u32>,
     ) -> Result<ScreenSaved, CoreError> {
         only_the_owner(ctx)?;
-        self.write(ctx, "screen_back", &(canvas, n, version), |tx| {
+        self.write(ctx, "screen_back", &(canvas, n, version, seen), |tx| {
             let place = get(tx.conn, ctx.actor, canvas)?;
             let item = is_there(tx.conn, canvas, &format!("#{n}"))?;
+            let now = html_of(&item).map(|(_, version)| version);
+            if seen.is_some() && seen != now {
+                return Err(invalid(
+                    "The screen changed. Review the current version before trying again.",
+                ));
+            }
             let there = version_of(tx.conn, canvas, &item, Some(version))?;
             let mut page = html::read(&there.html)?;
             html::carry(&there, &mut page);
@@ -705,11 +767,16 @@ impl Store {
     ) -> Result<ScreenView, CoreError> {
         self.read(|conn| {
             let place = get(conn, actor, canvas)?;
-            let item = is_there(conn, canvas, said)?;
+            // A version that was picked can still be read after its screen was deleted.
+            let item = match version {
+                Some(_) => thing(conn, canvas, said)?.ok_or_else(not_here)?,
+                None => is_there(conn, canvas, said)?,
+            };
             let there = version_of(conn, canvas, &item, version)?;
+            let stood = Some(stood(conn, canvas, &item, &there)?);
             let current = html_of(&item).map(|(id, _)| id);
             let mut statement = conn.prepare(
-                "SELECT version,author,at FROM canvas_screens WHERE canvas_id=?1 AND (n=?2 OR id=?3) ORDER BY version",
+                "SELECT version,author,at,change_no FROM canvas_screens WHERE canvas_id=?1 AND (n=?2 OR id=?3) ORDER BY version",
             )?;
             let mut rows = statement.query(params![canvas, item.n, current])?;
             let mut versions = Vec::new();
@@ -718,6 +785,7 @@ impl Store {
                     version: row.get(0)?,
                     by: shown(conn, row.get(1)?)?,
                     at: row.get(2)?,
+                    change: row.get(3)?,
                 });
             }
             let version = conn.query_row(
@@ -725,6 +793,7 @@ impl Store {
                 [there.id],
                 |r| r.get(0),
             )?;
+            let more_parts = html::has_more_parts(&there.html, there.parts.len());
             let html = match part {
                 Some(part) => html::of_part(&there.html, &html::meant(&there.parts, part)?.path)?,
                 None => there.html,
@@ -740,8 +809,55 @@ impl Store {
                 parts: there.parts,
                 missing_links: (!there.missing_links.is_empty()).then_some(there.missing_links),
                 versions,
+                stood,
+                beside: None,
+                more_parts,
             })
         })
+    }
+
+    /// The same, and which of its parts is which in another version or another screen there.
+    pub fn screen_beside(
+        &self,
+        actor: Actor,
+        canvas: i64,
+        said: &str,
+        version: Option<u32>,
+        (other, its): (u32, u32),
+    ) -> Result<ScreenView, CoreError> {
+        let mut view = self.screen_view(actor, canvas, said, version, None)?;
+        let before = self.screen_view(actor, canvas, &format!("#{other}"), Some(its), None)?;
+        let mut beside: Vec<Option<String>> = vec![None; view.parts.len()];
+        let found: Vec<_> = before
+            .parts
+            .iter()
+            .map(|part| (part, super::find_again(part, &view.parts)))
+            .collect();
+        // A name or an ID says more than equal words, and a likely match never takes the place of
+        // a certain one.
+        let is_named = |one: &ScreenPart, other: &ScreenPart| {
+            let same = |a: &Option<String>, b: &Option<String>| {
+                a == b && a.as_ref().is_some_and(|said| !said.trim().is_empty())
+            };
+            same(&one.name, &other.name) || same(&one.id, &other.id)
+        };
+        for turn in 0..3 {
+            for (part, (at, how)) in &found {
+                if let Some(at) = at
+                    && turn
+                        == match how {
+                            _ if is_named(part, &view.parts[*at]) => 0,
+                            Found::Sure => 1,
+                            _ => 2,
+                        }
+                    && beside[*at].is_none()
+                {
+                    beside[*at] = Some(part.path.clone());
+                }
+            }
+        }
+        view.beside = Some(beside);
+        Ok(view)
     }
 
     /// The same for a file that leaves Nonlinear.
@@ -859,7 +975,7 @@ impl Store {
             let size = fits(ask.size)?;
             if ask.who.is_empty() || ask.who.len() > MOST {
                 return Err(CoreError::Invalid(format!(
-                    "Ask for 1 to {MOST} versions at a time."
+                    "Ask for 1 to {MOST} alternatives at a time."
                 )));
             }
             let mut save = Save::new(tx, &canvas)?;
@@ -869,8 +985,8 @@ impl Store {
                 .query_map([ask.canvas], |r| r.get(0))?
                 .collect::<Result<_, _>>()?;
             let taken: HashSet<String> = names.into_iter().flatten().collect();
-            let mut free = (1..)
-                .map(|n| format!("Version {n}"))
+            let mut free = (0..)
+                .map(|n| format!("Alternative {}", letters(n)))
                 .filter(|name| !taken.contains(&name_key(name)));
             let mut asked: BTreeMap<String, Vec<On>> = BTreeMap::new();
             let (mut things, mut areas) = (Vec::new(), Vec::new());
@@ -910,12 +1026,12 @@ impl Store {
             let what = if count == 1 {
                 "a screen".to_owned()
             } else {
-                format!("{count} versions")
+                format!("{count} alternatives")
             };
             let change = save
                 .finish(&format!("Asked for {what}"), None, None)?
                 .change;
-            // An agent has to know what they are versions of, and the note only lies on the new ones.
+            // An agent has to know what they are alternatives to, and the note only lies on the new ones.
             let text = match &ask.of {
                 Some(of) => {
                     let item = is_there(tx.conn, ask.canvas, &format!("#{}", of.thing))?;
@@ -929,7 +1045,7 @@ impl Store {
                         }
                         _ => screen,
                     };
-                    format!("{}\n\nMake versions of {part}.", ask.text.trim())
+                    format!("{}\n\nMake alternatives to {part}.", ask.text.trim())
                 }
                 None => ask.text.trim().to_owned(),
             };
@@ -968,6 +1084,21 @@ impl Store {
     }
 }
 
+/// A to Z, then AA. A version is the same screen later and has a number. Another idea has letters.
+fn letters(mut n: u32) -> String {
+    let mut text = String::new();
+    loop {
+        text.insert(
+            0,
+            char::from(b'A' + u8::try_from(n % 26).unwrap_or_default()),
+        );
+        if n < 26 {
+            return text;
+        }
+        n = n / 26 - 1;
+    }
+}
+
 fn only_the_owner(ctx: &Ctx) -> Result<(), CoreError> {
     if ctx.actor == Actor::Owner {
         return Ok(());
@@ -978,7 +1109,7 @@ fn only_the_owner(ctx: &Ctx) -> Result<(), CoreError> {
 }
 
 /// One version of a screen: the one that shows now, if nothing is said.
-fn version_of(
+pub(super) fn version_of(
     conn: &Connection,
     canvas: i64,
     item: &CanvasThing,

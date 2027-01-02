@@ -2,7 +2,7 @@
 //! A hook can supply words, but never a process, a place to look or a way to stop.
 
 mod processes;
-pub(crate) use processes::{confirmed, launcher, signed_on};
+pub(crate) use processes::{chat_began, chat_ended, confirmed, launcher, signed_on};
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -117,6 +117,8 @@ fn shifts(store: &Store) -> Result<Vec<Shift>, CoreError> {
 
 struct Run {
     shift: Shift,
+    /// A chat has no shift and no agent. Its program is the root.
+    chat: Option<i64>,
     example: bool,
     root: Option<Process>,
     confirmed: bool,
@@ -196,6 +198,7 @@ impl Run {
     fn new(shift: Shift) -> Self {
         Self {
             shift,
+            chat: None,
             example: false,
             root: None,
             confirmed: false,
@@ -404,7 +407,7 @@ pub(crate) fn of(app: &App, who: RunningFor) -> Result<RunningNow, CoreError> {
         tells: Tells::Nothing,
     };
     let sessions: Vec<_> = match &who {
-        RunningFor::Agent(_) => Vec::new(),
+        RunningFor::Agent(_) | RunningFor::Chat(_) => Vec::new(),
         RunningFor::Issue(issue) => app
             .store
             .crew_at_work()?
@@ -416,6 +419,7 @@ pub(crate) fn of(app: &App, who: RunningFor) -> Result<RunningNow, CoreError> {
     let matches = |s: &Shift| match who {
         RunningFor::Agent(id) => id == s.agent,
         RunningFor::Issue(_) => sessions.contains(&s.session),
+        RunningFor::Chat(_) => false,
     };
     let mut tells = |s: &Shift| match (answer.tells, s.tells()) {
         (_, Tells::HelpersAndCommands) => answer.tells = Tells::HelpersAndCommands,
@@ -426,7 +430,11 @@ pub(crate) fn of(app: &App, who: RunningFor) -> Result<RunningNow, CoreError> {
     for s in shifts.iter().filter(|s| matches(s)) {
         tells(s);
     }
-    for run in all.iter().filter(|r| matches(&r.shift)) {
+    let its = |run: &Run| match who {
+        RunningFor::Chat(id) => run.chat == Some(id),
+        _ => run.chat.is_none() && matches(&run.shift),
+    };
+    for run in all.iter().filter(|r| its(r)) {
         tells(&run.shift);
         answer
             .lines

@@ -207,10 +207,10 @@ describe('what goes back with a line', () => {
 test('why something can’t be undone is said once for all that have it, and not for what can be', () => {
   expect(whyNotUndone([line('claim.start'), line('proof.add'), line('issue.create')])).toEqual([
     'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.',
-    'You can’t undo creation. Move the new item to Trash instead.',
+    'If there’s no Undo for a new item, you can move it to Trash.',
   ])
   expect(whyNotUndone([line('canvas.new'), line('note.add'), line('look.add'), line('font.add')])).toEqual([
-    'You can’t undo creation. Move the new item to Trash instead.',
+    'If there’s no Undo for a new item, you can move it to Trash.',
   ])
   expect(whyNotUndone([line('account.add'), line('account.remove'), line('hooks.add'), line('hooks.take_away')])).toEqual([
     'You can’t undo adding an account. Remove it in AI accounts.',

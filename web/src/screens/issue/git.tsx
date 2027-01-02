@@ -19,6 +19,7 @@ import type { PullWork } from '../../wire/PullWork.ts'
 import type { StartPlace } from '../../wire/StartPlace.ts'
 import { copyLater } from '../copying.ts'
 import { Problem } from '../panes/sending.tsx'
+import { counted } from '../said/said.ts'
 import { AsNamed, FolderPath } from '../said/folder-name.tsx'
 import { useGitChange, useGitPage } from '../team/git-work.ts'
 import { SameFiles } from './same-files.tsx'
@@ -159,7 +160,7 @@ function Decisions({ issue, pull, work, clean }: OnPull) {
 
 // A question belongs to what the owner saw when they opened it. An external
 // change closes it for good, even if the other window then chooses Undo.
-function useConfirmation(subject: string | undefined) {
+export function useConfirmation(subject: string | undefined) {
   // null means it closed from outside. An ordinary close leaves it undefined.
   const [asking, setAsking] = useState<string | null>()
   if (typeof asking === 'string' && asking !== subject) setAsking(null)
@@ -204,6 +205,26 @@ function Trust({ pull, repo, author, login, trusted }: { pull: number; repo: str
       <Problem>{refused}</Problem>
     </div>
   )
+}
+
+export function UnreadableFiles({ names, protectedFiles = [], nothingShown }: { names: readonly string[]; protectedFiles?: readonly string[]; nothingShown?: boolean }) {
+  return <>
+    {nothingShown && <p>No files are left to review.</p>}
+    <Omitted names={protectedFiles} protectedPath />
+    <Omitted names={names} />
+  </>
+}
+
+function Omitted({ names, protectedPath }: { names: readonly string[]; protectedPath?: boolean }) {
+  if (!names.length) return null
+  return <>
+    {protectedPath
+      ? <p>{counted(names.length, 'protected file')} {names.length === 1 ? 'isn’t' : 'aren’t'} shown.</p>
+      : <p>Reviewers couldn’t read {counted(names.length, 'binary file')}.</p>}
+    <LongList label={protectedPath ? 'Protected files' : 'Files reviewers couldn’t read'} rows={names}>
+      {(shown) => shown.map((name) => <div key={name} data-key={name}><FolderPath>{name}</FolderPath></div>)}
+    </LongList>
+  </>
 }
 
 function Permit({ issue, pull, work, crew, target }: Omit<OnPull, 'clean'> & { crew: string | undefined; target: string }) {
@@ -257,6 +278,7 @@ function Permit({ issue, pull, work, crew, target }: Omit<OnPull, 'clean'> & { c
         <p>{crew} can merge this commit into the branch below. A change to the commit, branch or linked issues needs your approval again.</p>
         <FolderPath>{work.commit}</FolderPath>
         <FolderPath>{work.default_branch}</FolderPath>
+        <UnreadableFiles names={links.answers[0]?.unreadable ?? []} protectedFiles={links.answers[0]?.protected ?? []} />
         {(links.total > 12 || search) && <Field label="Find a linked issue" value={search} onChange={(text) => { setSearch(text); setCount(5) }} />}
         {links.lines.length > 0 ? (
           <LongList label="Linked issues" rows={links.lines} total={links.total} onMore={setCount} isLoading={links.isLoading}>

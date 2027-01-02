@@ -25,7 +25,7 @@ use crate::store::newest_event;
 use crate::things::begin;
 use crate::undo::Event;
 use crate::undo_ends::came_in_since;
-use crate::undo_rules::{events_of_step, original_step};
+use crate::undo_rules::{events_of_step, last_of, original_step};
 use crate::{
     Actor, ChangedSince, CoreError, Ctx, HeldIssue, Store, ToTrash, TrashId, TrashKind, Tx, brain,
     given_back, retired,
@@ -35,7 +35,7 @@ impl Store {
     /// Puts something into the trash. Owner only, as everything here.
     ///
     /// An issue that somebody works on doesn't go there like this, and neither does a project
-    /// or a team with one. To retire somebody with claims, use `trash_all` and set `had`
+    /// or a team with one. For those and for retirement, use `trash_all` and set `had`
     /// to the claims the owner saw in `before_trash`.
     pub fn trash(&self, ctx: &Ctx, kind: TrashKind, id: &str) -> Result<(), CoreError> {
         let one = ToTrash {
@@ -70,6 +70,11 @@ impl Store {
             // Before anything is written, so that everybody is named.
             nobody_works_there(tx.conn, &found, &agreed)?;
             for one in &found {
+                if matches!(one.kind, TrashKind::Team | TrashKind::Project) {
+                    for held in holding(tx.conn, one.kind, one.id)? {
+                        end_in_the_trash(tx, known_issue(tx.conn, &held.id)?.0.id)?;
+                    }
+                }
                 put_in(tx, one, None)?;
             }
             events_of_step(tx.conn, since)
@@ -94,30 +99,65 @@ impl Store {
         may_use_it(ctx)?;
         changed_at_once(these.len())?;
         self.write(ctx, "put_back", &these, |tx| {
-            let since = newest_event(tx.conn)?;
             let find = |one: &TrashId| Binned::find(tx.conn, one.kind, &one.id);
-            let mut found = each_once(these.iter().map(find).collect::<Result<_, _>>()?);
-            order(tx.conn, &mut found, false)?;
-            let projects: Vec<i64> = found
-                .iter()
-                .filter(|one| one.kind == TrashKind::Project)
-                .map(|one| one.id)
-                .collect();
-            // An issue that went along with its project comes back with that.
-            found.retain(|one| !one.with.is_some_and(|with| projects.contains(&with)));
-            let mut crew = Vec::new();
-            for one in found {
-                if one.kind == TrashKind::Crew {
-                    crew.push(one.id);
-                }
-                take_out(tx, &one.inside()?, &mut Vec::new())?;
-            }
-            Ok(nonlinear_wire::CameBack {
-                events: events_of_step(tx.conn, since)?,
-                needs_account: crate::accounts::without_account(tx.conn, &crew)?,
-            })
+            restore(tx, these.iter().map(find).collect::<Result<_, _>>()?)
         })
     }
+
+    /// The list of Trash never includes retired crew members. They come back
+    /// through the crew screen, which also gives them their new keys.
+    pub fn restore_shown(
+        &self,
+        ctx: &Ctx,
+        these: &[nonlinear_wire::ShownInTrash],
+    ) -> Result<nonlinear_wire::CameBack, CoreError> {
+        may_use_it(ctx)?;
+        changed_at_once(these.len())?;
+        self.write(ctx, "put_back", &these, |tx| {
+            let by = crate::trash_list::who_put_it_there(tx.conn)?;
+            let mut found = Vec::new();
+            for shown in these {
+                if shown.kind == TrashKind::Crew {
+                    return Err(CoreError::Invalid(
+                        "Reactivate this agent in Crew and accounts.".into(),
+                    ));
+                }
+                let one = Binned::find(tx.conn, shown.kind, &shown.id)?.inside()?;
+                if by.get(&(one.kind, one.id)).map_or(0, |(id, _)| *id) != shown.event {
+                    return Err(CoreError::Invalid(format!(
+                        "{} was moved to Trash again. Check the list and try again.",
+                        begin(&one.name)
+                    )));
+                }
+                found.push(one);
+            }
+            restore(tx, found)
+        })
+    }
+}
+
+fn restore(tx: &Tx, found: Vec<Binned>) -> Result<nonlinear_wire::CameBack, CoreError> {
+    let since = newest_event(tx.conn)?;
+    let mut found = each_once(found);
+    order(tx.conn, &mut found, false)?;
+    let projects: Vec<i64> = found
+        .iter()
+        .filter(|one| one.kind == TrashKind::Project)
+        .map(|one| one.id)
+        .collect();
+    // An issue that went along with its project comes back with that.
+    found.retain(|one| !one.with.is_some_and(|with| projects.contains(&with)));
+    let mut crew = Vec::new();
+    for one in found {
+        if one.kind == TrashKind::Crew {
+            crew.push(one.id);
+        }
+        take_out(tx, &one.inside()?, &mut Vec::new())?;
+    }
+    Ok(nonlinear_wire::CameBack {
+        events: events_of_step(tx.conn, since)?,
+        needs_account: crate::accounts::without_account(tx.conn, &crew)?,
+    })
 }
 
 /// Each of these only once, whatever it was called.
@@ -219,6 +259,7 @@ fn known_as(kind: TrashKind) -> [&'static str; 3] {
         TrashKind::HouseRule => ["house_rule", "house_rules", "rule"],
         TrashKind::Milestone => ["milestone", "milestones", "milestone"],
         TrashKind::Template => ["template", "templates", "template"],
+        TrashKind::Status => ["status", "statuses", "status"],
         TrashKind::Label => ["label", "labels", "label"],
         TrashKind::Fact => ["brain", "brain", "fact"],
         TrashKind::Crew => ["crew", "crew", "crew member"],
@@ -290,7 +331,7 @@ impl Binned {
             TrashKind::Link => "title, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::File => "name, issue_id, NULL, NULL, NULL, emptied_at",
             TrashKind::Project => "name, NULL, NULL, team_id, NULL, emptied_at",
-            TrashKind::Automation | TrashKind::Template | TrashKind::Label => {
+            TrashKind::Automation | TrashKind::Template | TrashKind::Label | TrashKind::Status => {
                 "name, NULL, NULL, team_id, NULL, emptied_at"
             }
             TrashKind::HouseRule => "'', NULL, NULL, NULL, NULL, emptied_at",
@@ -342,6 +383,7 @@ impl Binned {
                     TrashKind::HouseRule => format!("rule number {id}"),
                     TrashKind::Milestone => format!("the milestone \"{name}\""),
                     TrashKind::Template => format!("the template \"{name}\""),
+                    TrashKind::Status => format!("the status \"{name}\""),
                     TrashKind::Label => format!("the label \"{name}\""),
                     TrashKind::Crew => format!("\"{name}\""),
                     TrashKind::Team => format!("the team {name}"),
@@ -399,7 +441,7 @@ impl Binned {
     }
 
     /// What it is on or in, however far up, if that is in the trash.
-    fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
+    pub(crate) fn lies_in(&self, conn: &Connection) -> Result<Option<Binned>, CoreError> {
         if self.kind == TrashKind::File && self.issue.is_none() {
             // A file can still be reached through any other page that shares it.
             let mut pages =
@@ -537,6 +579,9 @@ impl Binned {
             "UPDATE {} SET trashed_at = ?1 WHERE id = ?2",
             table(self.kind)
         );
+        if since.is_some() {
+            crate::reviews::removing(tx, self.kind, self.id)?;
+        }
         tx.conn.execute(&sql, params![since, self.id])?;
         if self.kind == TrashKind::View {
             // On return, start with what fits then. Nothing waits in the trash.
@@ -572,7 +617,9 @@ pub(crate) fn nobody_works_there(
                 }
                 let had = match one.kind {
                     TrashKind::Issue => shown.held_by.as_ref(),
-                    TrashKind::Crew => shown.had.get(&held.id),
+                    TrashKind::Crew | TrashKind::Team | TrashKind::Project => {
+                        shown.had.get(&held.id)
+                    }
                     _ => None,
                 };
                 had.is_some_and(|had| {
@@ -594,6 +641,14 @@ pub(crate) fn nobody_works_there(
     }
     let message = match these {
         [one] if one.kind == TrashKind::Crew => retired_words(&one.name, &held),
+        // Undo shows nobody's claims first, so it has to name them.
+        _ if !agreed.is_empty()
+            && these
+                .iter()
+                .any(|one| matches!(one.kind, TrashKind::Team | TrashKind::Project)) =>
+        {
+            "The claims have changed. Review who is working on each issue and try again.".into()
+        }
         _ => held_words(&what, &held),
     };
     Err(CoreError::Held { message, held })
@@ -699,6 +754,7 @@ pub(crate) fn pass_projects(
 /// may end. `again` is the event that put it back, if that is taken back.
 pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(), CoreError> {
     match one.kind {
+        TrashKind::Status => crate::team_settings::can_trash_status(tx.conn, one.id)?,
         TrashKind::Crew => return retired::retire(tx, one.id),
         TrashKind::Fact => return brain::trash(tx, None, one.id),
         TrashKind::Project => {
@@ -720,6 +776,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
             return Ok(());
         }
         TrashKind::Team => {
+            crate::permissions::revoke(tx, "team", one.id)?;
             pass_projects(tx.conn, one.id, Lead::Trash)?;
             // Only projects with no other live team still have this lead.
             let mut projects = tx
@@ -747,9 +804,9 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         | TrashKind::HouseRule
         | TrashKind::Template
         | TrashKind::Milestone
-        | TrashKind::Chat
         | TrashKind::Look
         | TrashKind::Font => {}
+        TrashKind::Chat => crate::permissions::revoke(tx, "chat", one.id)?,
     }
     if one.kind == TrashKind::Issue {
         end_in_the_trash(tx, one.id)?;
@@ -773,6 +830,7 @@ pub(crate) fn put_in(tx: &Tx, one: &Binned, again: Option<&Event>) -> Result<(),
         TrashKind::HouseRule => "house_rule.trash",
         TrashKind::Template => "template.trash",
         TrashKind::Milestone => "milestone.trash",
+        TrashKind::Status => "status.trash",
         TrashKind::Label => "label.trash",
         TrashKind::View => "view.trash",
         TrashKind::OwnField => "own_field.trash",
@@ -868,6 +926,7 @@ pub(crate) fn take_out(
             said = comes_back(tx, one.id, said, over)?;
             "label.put_back"
         }
+        TrashKind::Status => "status.put_back",
         TrashKind::Issue => "issue.put_back",
         TrashKind::Comment => "comment.put_back",
         TrashKind::Link => "link.put_back",
@@ -988,9 +1047,9 @@ fn thing_of(conn: &Connection, event: &Event) -> Result<Binned, CoreError> {
         .unwrap_or(TrashKind::Issue);
     let id = match kind {
         TrashKind::Issue => event.issue,
-        TrashKind::Comment if event.kind == "comment.add" => event.after[name].as_i64(),
-        TrashKind::Team if event.kind == "team.add" => event.after[name].as_i64(),
-        TrashKind::Canvas if event.kind == "canvas.new" => event.after[name].as_i64(),
+        _ if event.kind.ends_with(".add") || event.kind.ends_with(".new") => {
+            event.after[name].as_i64()
+        }
         _ => event.before[name].as_i64(),
     };
     Binned::numbered(conn, kind, id.unwrap_or_default())
@@ -1049,11 +1108,17 @@ pub(crate) fn turn_around(
     // Whoever has an issue by now stands in the question, and that claim is over already.
     nobody_works_there(tx.conn, std::slice::from_ref(&one), &[])?;
     let (more, went) = came_in_since(tx.conn, &one, step)?.unzip();
+    if let Some(first) = added_in(tx.conn, &one, event)? {
+        let batch = tx.call.filter(|call| call.op == "undo_since");
+        let batch = batch.map(|call| call.step);
+        unchanged_since_add(tx.conn, &one, first, batch, more.is_some())?;
+    }
     put_in(tx, &one, Some(event))?;
     let went = went.unwrap_or_default();
     // Something new hasn't been there before.
     let again = match event.kind.as_str() {
-        "issue.create" | "team.add" | "canvas.new" => "",
+        "issue.create" | "team.add" | "canvas.new" | "project.add" | "page.new" | "status.add"
+        | "comment.add" | "link.add" | "attachment.add" => "",
         _ => " again",
     };
     Ok((
@@ -1108,4 +1173,159 @@ pub(crate) fn changed_since_filing(
     Ok(conn
         .prepare_cached(sql)?
         .query_row(params![serde_json::to_string(issues)?, first], |r| r.get(0))?)
+}
+
+/// Find the creation even on a second Undo after Redo. A manual restore has its own
+/// rules, including the question about anything that came into a project since.
+fn added_in(conn: &Connection, one: &Binned, event: &Event) -> Result<Option<i64>, CoreError> {
+    let kind = match one.kind {
+        TrashKind::Status => "status.add",
+        TrashKind::Comment => "comment.add",
+        TrashKind::Project => "project.add",
+        TrashKind::Team => "team.add",
+        TrashKind::Page => "page.new",
+        TrashKind::File => "attachment.add",
+        TrashKind::Link => "link.add",
+        _ => return Ok(None),
+    };
+    let first = original_step(conn, event.id)?;
+    Ok(conn.query_row(
+        "SELECT step FROM events WHERE step=?1 AND kind=?2 AND after ->> ?3=?4
+         AND op IN ('comment','say','add_project','add_team','add_team_like','add_status','new_page','duplicate_page','attach','attach_printed','attach_to_page','add_link')",
+        params![first,kind,in_events(one.kind),one.id], |r| r.get(0)
+    ).optional()?)
+}
+
+fn unchanged_since_add(
+    conn: &Connection,
+    one: &Binned,
+    first: i64,
+    batch: Option<i64>,
+    more: bool,
+) -> Result<(), CoreError> {
+    // A later edit counts even if somebody has since put the old value back. Undoing
+    // and redoing this creation is an exception, and so is what `batch`, which takes back all
+    // that an agent did, has taken back with it: a comment goes together with the correction
+    // that its author made. References without a history
+    // line on the item itself (including replies and proof) count too.
+    let used = match one.kind {
+        TrashKind::Comment => "EXISTS(SELECT 1 FROM comments WHERE answers=?1)
+            OR EXISTS(SELECT 1 FROM brain WHERE from_comment=?1)
+            OR EXISTS(SELECT 1 FROM reactions WHERE comment_id=?1)
+            OR EXISTS(SELECT 1 FROM votes WHERE opinions ->> '$.source.room.post.comment'=?1)",
+        TrashKind::File => "EXISTS(SELECT 1 FROM comments WHERE attachment_id=?1)
+            OR EXISTS(SELECT 1 FROM done_means WHERE attachment_id=?1)
+            OR EXISTS(SELECT 1 FROM page_files f WHERE f.attachment_id=?1 AND (
+                f.page_id IS NOT (SELECT after ->> 'page' FROM events WHERE id=?2)
+                OR EXISTS(SELECT 1 FROM later WHERE kind='page.version' AND after ->> 'page'=f.page_id)))
+            OR EXISTS(SELECT 1 FROM attachment_versions WHERE attachment_id=?1 AND version>1)",
+        TrashKind::Page => "EXISTS(SELECT 1 FROM pages WHERE parent_id IN made AND id NOT IN made)
+            OR EXISTS(SELECT 1 FROM notes WHERE pin_kind='page' AND pin_ref IN made)
+            OR EXISTS(SELECT 1 FROM page_links WHERE to_page IN made AND page_id NOT IN made)
+            OR EXISTS(SELECT 1 FROM text_page_links WHERE to_page IN made)
+            OR EXISTS(SELECT 1 FROM votes WHERE opinions ->> '$.source.page.id' IN made)
+            OR EXISTS(SELECT 1 FROM later WHERE after ->> 'page' IN made OR before ->> 'page' IN made
+                OR (kind='page.move' AND (before ->> 'parent' IN made OR after ->> 'parent' IN made)))",
+        TrashKind::Project => "EXISTS(SELECT 1 FROM issues WHERE project_id=?1)
+            OR EXISTS(SELECT 1 FROM pages WHERE project_id=?1)
+            OR EXISTS(SELECT 1 FROM docs_folders WHERE project_id=?1)
+            OR EXISTS(SELECT 1 FROM project_teams WHERE project_id=?1)
+            OR EXISTS(SELECT 1 FROM project_links WHERE first_id=?1 OR then_id=?1)
+            OR EXISTS(SELECT 1 FROM initiative_projects WHERE project=?1)
+            OR EXISTS(SELECT 1 FROM chats WHERE lead_project=?1)
+            OR EXISTS(SELECT 1 FROM who_checks WHERE project_id=?1)
+            OR EXISTS(SELECT 1 FROM teams t, json_each(t.reviewers,'$.rules') r
+                WHERE r.value ->> '$.project'=?1)
+            OR EXISTS(SELECT 1 FROM later WHERE kind='owner.chat_context'
+                AND (after ->> 'key' GLOB 'chat-context.*.project.' || ?1
+                    OR after ->> 'key' GLOB 'chat-context.*.project.' || ?1 || '.*'))
+            OR EXISTS(SELECT 1 FROM later WHERE before ->> '$.fields.project'=?1 OR after ->> '$.fields.project'=?1)",
+        TrashKind::Team => "EXISTS(SELECT 1 FROM issues WHERE team_id=?1)
+            OR EXISTS(SELECT 1 FROM projects WHERE team_id=?1)
+            OR EXISTS(SELECT 1 FROM project_teams WHERE team_id=?1)
+            OR EXISTS(SELECT 1 FROM crew_teams WHERE team_id=?1)
+            OR EXISTS(SELECT 1 FROM cycles WHERE team_id=?1)
+            OR EXISTS(SELECT 1 FROM later WHERE kind='owner.chat_context'
+                AND after ->> 'key' GLOB 'chat-context.*.team.' || ?1)
+            OR EXISTS(SELECT 1 FROM later WHERE kind GLOB 'status.*'
+                AND after ->> 'status' IN (SELECT id FROM statuses WHERE team_id=?1))",
+        // Issues are looked at by `can_trash_status`.
+        TrashKind::Status => "EXISTS(SELECT 1 FROM automations a WHERE a.trashed_at IS NULL
+            AND (a.body ->> '$.when.becomes'=?1 OR EXISTS(SELECT 1 FROM json_each(a.body,'$.then') t
+                WHERE t.value ->> '$.set.field'='status' AND t.value ->> '$.set.to'=?1)))",
+        _ => "0",
+    };
+    let sql = format!(
+        "WITH RECURSIVE chain(step) AS (SELECT ?2 UNION SELECT e.step FROM events e JOIN chain ON e.undoes=chain.step),
+         batches(step) AS (SELECT step FROM chain UNION SELECT ?4 WHERE ?4 IS NOT NULL),
+         undone(step) AS (SELECT step FROM batches UNION SELECT e.undoes FROM events e JOIN batches ON e.step=batches.step
+             WHERE e.op='undo_since' AND e.undoes IS NOT NULL),
+         made(id) AS (SELECT after ->> 'page' FROM events WHERE step=?2 AND kind='page.new'),
+         later AS (SELECT kind,before,after FROM events WHERE id>?2 AND (step IS NULL OR step NOT IN (SELECT step FROM undone)))
+         SELECT EXISTS(SELECT 1 FROM later WHERE (after ->> ?3=?1 OR before ->> ?3=?1)
+             AND (?3 IN ('project','team') OR kind GLOB ?3 || '.*')) OR {used}"
+    );
+    if more
+        || conn.query_row(
+            &sql,
+            params![one.id, first, in_events(one.kind), batch],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
+        return Err(CoreError::Invalid(format!(
+            "You can’t undo adding {} because someone has since changed or used it. Review it before moving it to Trash.",
+            one.name
+        )));
+    }
+    Ok(())
+}
+
+/// Check the entire pair before reversing either half. Otherwise putting the
+/// child back in Trash would itself look like later work on the parent.
+pub(crate) fn check_restored(conn: &Connection, step: &[i64]) -> Result<(), CoreError> {
+    let Some(newest) = step.iter().max() else {
+        return Ok(());
+    };
+    // Whoever does a move to Trash again wants it there, as without the undo in between.
+    let first = original_step(conn, *newest)?;
+    let restored: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM events WHERE id=?1 AND op='put_back')",
+        [first],
+        |r| r.get(0),
+    )?;
+    if !restored {
+        return Ok(());
+    }
+    // Undoing this restore and redoing it isn't later work. Nothing else came in between,
+    // or that undo would have been refused.
+    let since = last_of(conn, *newest)?;
+    let changed = match step {
+        [one] => conn
+            .prepare_cached(
+                "SELECT 1 FROM events e JOIN events newer ON newer.id>?2
+             WHERE e.id=?1 AND e.kind='link.put_back' AND newer.kind GLOB 'link.*'
+             AND newer.before ->> 'link'=e.before ->> 'link'",
+            )?
+            .exists([*one, since])?,
+        [one, two] => conn
+            .prepare_cached(
+                "WITH RECURSIVE pair AS (SELECT * FROM events WHERE id IN (?1,?2)),
+             pages_back(id) AS (
+                SELECT before ->> 'page' FROM pair WHERE kind='page.put_back'
+                UNION SELECT p.id FROM pages p JOIN pages_back b ON p.parent_id=b.id)
+             SELECT 1 FROM events WHERE id>?3 AND (
+               (issue_id IN (SELECT issue_id FROM pair WHERE kind='issue.put_back')
+                AND EXISTS(SELECT 1 FROM pair WHERE kind='comment.put_back'))
+               OR ((SELECT count(*) FROM pair WHERE kind='page.put_back')=2
+                   AND (before ->> 'page' IN pages_back OR after ->> 'page' IN pages_back)))",
+            )?
+            .exists([*one, *two, since])?,
+        _ => false,
+    };
+    if changed {
+        return Err(CoreError::Invalid(
+            "Someone changed a restored item. Review it before moving it to Trash.".into(),
+        ));
+    }
+    Ok(())
 }

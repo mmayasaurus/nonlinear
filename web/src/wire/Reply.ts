@@ -26,4 +26,8 @@ life?: string | null,
  * window keeps the newest one that it was ever told. When the server was started
  * anew, it checks with `HasEvent` that the same event is still there.
  */
-newest?: Newest | null, held?: HeldForOwner | null, filed?: Array<Filed> | null, nearly?: boolean, };
+newest?: Newest | null, held?: HeldForOwner | null, filed?: Array<Filed> | null, 
+/**
+ * The history event for a window change whose answer is an item ID or has no value.
+ */
+undo_event?: number | null, nearly?: boolean, };

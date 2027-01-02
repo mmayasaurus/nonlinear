@@ -460,6 +460,19 @@ pub enum WindowOp {
         page: i64,
         version: u32,
     },
+    /// Answers a `PageSince`: what others changed since the owner read the page. `read`: by this
+    /// reading instead, so that the marks stay while the page is open.
+    PageSince {
+        page: i64,
+        read: Option<crate::PageReading>,
+    },
+    /// The owner had this version in front of them, and of what changed in it these places. Only
+    /// what really stood in a window that somebody was at counts.
+    SawPage {
+        page: i64,
+        version: u32,
+        places: Vec<String>,
+    },
     /// Answers a list of `PageNamedIn`: the issues that link to this page.
     PageNamedIn {
         page: i64,
@@ -884,6 +897,37 @@ pub enum WindowOp {
         next: Option<Uuid>,
         offset: Option<usize>,
     },
+    /// Run and Test in one work folder. Answers `CodeRuns`.
+    CodeRuns {
+        id: String,
+        folder: String,
+    },
+    /// Answers `CodeRunText`.
+    CodeRunText {
+        run: Uuid,
+    },
+    /// Asks the Mac to show the pane for Run or Test, which the owner answers there. `write` begins
+    /// with the field for the command. A page can neither say the command nor the answer.
+    CodeRunPane {
+        id: String,
+        folder: String,
+        kind: crate::CodeRunKind,
+        write: bool,
+    },
+    CodeRunStop {
+        run: Uuid,
+    },
+    /// The last 200 lines, to be looked at before they go anywhere. Answers `CodeRunLast`.
+    CodeRunLast {
+        run: Uuid,
+    },
+    /// Puts exactly what was shown on the issue, as a file from outside, with the owner's words.
+    CodeRunSend {
+        id: String,
+        run: Uuid,
+        shown: Uuid,
+        say: String,
+    },
     /// Only the lists on disk. Answers ToolInventory.
     Tools,
     /// Change a previous answer only if it is still the one shown.
@@ -920,6 +964,31 @@ pub enum WindowOp {
     SetCrewTalk {
         from: crate::CrewTalk,
         to: crate::CrewTalk,
+    },
+    ReviewQueue {
+        team: String,
+        project: Option<i64>,
+        page: crate::QueuePage,
+    },
+    IssueForPull {
+        team: String,
+        project: Option<i64>,
+        pull: i64,
+        head: String,
+        title: String,
+        anyway: bool,
+    },
+    SendReview(crate::ReviewBatch),
+    PullReview {
+        pull: i64,
+        head: String,
+    },
+    ReviewFile {
+        pull: i64,
+        head: String,
+        base: String,
+        path: String,
+        anyway: bool,
     },
     /// Somebody pressed “Refresh”: the plans are looked at again at once. Only what Nonlinear does
     /// by itself waits ten minutes.

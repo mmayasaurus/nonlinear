@@ -473,6 +473,16 @@ fn changes_name_each_part_once() {
         seed(&b, "status.rename", rename);
     });
     assert_eq!(status, part(&[Part::Teams]));
+    // Its canvases come along, and their screens wear the styles of the other project.
+    let shop = common::edits::new_project("Shop");
+    let shop = b.store.add_project(&owner_ctx(), shop).unwrap();
+    let to_project = parts(&|| {
+        let edit =
+            json!([{"what":{"issue":id},"changes":[{"field":"project","from":null,"to":shop}]}]);
+        let edit: Vec<nonlinear_core::Edit> = serde_json::from_value(edit).unwrap();
+        b.store.edit(&owner_ctx(), &edit).unwrap();
+    });
+    assert!(to_project.1.contains(&Part::Canvases), "{to_project:?}");
     let label = parts(&|| b.store.add_label(&owner_ctx(), &id, "New").unwrap());
     // A label can say that only the owner accepts the work, which is counted with the inbox.
     assert_eq!(label, with(&[Part::Labels, Part::Inbox]));
@@ -1144,7 +1154,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     );
     says(
         &|| b.store.settle_note(&owner(), 1, true).unwrap(),
-        &[("owner", "note.settle", "", "Note 1")],
+        &[("owner", "note.state", "Note 1 · Done", "Note 1 · Resolved")],
     );
     says(
         &|| {
@@ -1835,6 +1845,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         &|| b.store.chat_rename(&owner(), 1, "Greetings").unwrap(),
         &[("owner", "chat.name", "", it)],
     );
+    says(
+        &|| b.store.chat_chapter(&owner(), 1, 1, "", "Tests").unwrap(),
+        &[("owner", "chat.chapter", "", it)],
+    );
     let high: nonlinear_core::Tuning = serde_json::from_value(json!({ "effort": "high" })).unwrap();
     says(
         &|| {
@@ -1894,6 +1908,10 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             )
         },
         &[("owner", "chat.brought", "", "Chat number 2")],
+    );
+    says(
+        &|| done(b.store.chat_branch(&owner(), 1, coming).unwrap()),
+        &[("owner", "chat.branch", "", "Chat number 3")],
     );
     let preview = b.store.kept_chats(Some(30), false).unwrap();
     says(
@@ -2336,6 +2354,15 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         .next_at
         .unwrap();
     record(&|| b.store.skip_automation(&owner(), rule.id, at).unwrap());
+    let skipped = newest_event(b);
+    record(&|| done(b.store.undo(&owner(), skipped, None).unwrap()));
+    let status = b
+        .store
+        .add_status(&owner(), "TST", "Waiting", "todo")
+        .unwrap()
+        .to_string();
+    record(&|| trash(b, TrashKind::Status, &status));
+    record(&|| put_back(b, TrashKind::Status, &status));
     record(&|| drop(common::edited::house_rule(b, "Explain new words")));
     let folder = b.dir.path().join("crew-1");
     std::fs::create_dir_all(&folder).unwrap();
@@ -2368,6 +2395,18 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         common::edits::change_it(b, What::Team("TST".into()), Field::Estimates, from, to).unwrap()
     };
     record(&|| drop(estimates("off", "any")));
+    record(&|| {
+        drop(
+            common::edits::change_it(
+                b,
+                What::Team("TST".into()),
+                Field::Reviewers,
+                json!(null),
+                json!({"rules":[{"project":null,"count":1,"on":true,"take_next":true,"order":[]}]}),
+            )
+            .unwrap(),
+        )
+    });
     // A vote, from asking for it to making nothing of it.
     let sized = b.issue("How big?");
     record(&|| {
@@ -2398,6 +2437,76 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let vote = vote.running.unwrap().id;
     record(&|| b.store.end_vote(&owner(), vote).unwrap());
     record(&|| drop(b.store.settle_vote(&owner(), vote).unwrap()));
+    let current = || {
+        b.store
+            .opinions(Actor::Owner, &sized, None, None)
+            .unwrap()
+            .rounds[0]
+            .round
+    };
+    record(&|| {
+        b.store
+            .request_opinions(
+                &owner(),
+                &sized,
+                &["agent-a".into()],
+                None,
+                &nonlinear_wire::OpinionOptions {
+                    code: true,
+                    docs: true,
+                    brain: true,
+                    question: None,
+                    source: None,
+                    second: false,
+                },
+            )
+            .unwrap();
+    });
+    record(&|| drop(common::edited::hears(b, &reader)));
+    record(&|| {
+        b.store
+            .opinion(
+                &reader.ctx(),
+                &sized,
+                current(),
+                &nonlinear_wire::OpinionReply::Answer(nonlinear_wire::Opinion {
+                    advice: nonlinear_wire::Advice::DoIt,
+                    why: "It helps".into(),
+                    steps: vec!["Compare".into()],
+                    size: 3.,
+                    risk: "Lost work".into(),
+                    read: vec![],
+                }),
+            )
+            .unwrap()
+    });
+    record(&|| {
+        b.store
+            .choose_summary_writer(&owner(), current(), "agent-b")
+            .unwrap()
+    });
+    let writer = Ctx {
+        actor: Actor::Crew(2),
+        session: None,
+        request_id: None,
+    };
+    record(&|| {
+        b.store
+            .opinion(
+                &writer,
+                &sized,
+                current(),
+                &nonlinear_wire::OpinionReply::Summary(nonlinear_wire::OpinionSummary {
+                    agree: vec![nonlinear_wire::OpinionLine {
+                        text: "Compare".into(),
+                        by: vec![1],
+                    }],
+                    differ: vec![],
+                    questions: vec![],
+                }),
+            )
+            .unwrap()
+    });
     let cycles = b.store.cycles(Actor::Owner, "TST").unwrap();
     let next = &cycles[1];
     record(&|| {
@@ -2475,6 +2584,24 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .publish_update(&owner(), shop, Some(draft.get()), fine, "The door opens.")
             .unwrap();
     });
+    let revision = b
+        .store
+        .project_plan(&owner(), &shop.to_string())
+        .unwrap()
+        .updates
+        .updates[0]
+        .revision;
+    record(&|| {
+        b.store
+            .edit_update(
+                &owner(),
+                &shop.to_string(),
+                revision,
+                fine,
+                "The door opened.",
+            )
+            .unwrap();
+    });
     let next = b
         .store
         .draft_update(&owner(), &shop.to_string(), None, fine, "Next")
@@ -2489,6 +2616,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let work = b.issue("New working copy");
     let who = b.unseen(&reader);
     b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    record(&|| common::review(b, &who, &work, "a/c"));
+    record(&|| {
+        b.store
+            .told(who.id, &b.store.notice_for(who.id).unwrap().unwrap())
+            .unwrap()
+    });
     let place = b.dir.path().join("working");
     record(&|| {
         b.store
@@ -2597,6 +2730,7 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
             .unwrap();
     });
     let mut visible = all_kinds();
+    visible.remove("note.settle"); // Older decisions have no before state.
     visible.remove("repo.approve"); // Older approvals did not record the destination.
     assert!(visible.remove("draft.set"));
     assert_eq!(seen, visible, "each visible kind was seen");
@@ -3002,7 +3136,7 @@ fn the_history_comes_in_pieces_newest_first() {
     assert!(
         first
             .iter()
-            .all(|line| !line.can_undo && !line.undone && line.by == "owner")
+            .all(|line| line.can_undo && !line.undone && line.by == "owner")
     );
     let next = read(Some(&id), Some(first[1].event), 3);
     assert_eq!(text(&next), ["2", "1", "0"]);

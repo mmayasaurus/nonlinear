@@ -105,7 +105,7 @@ export interface Draft {
     only `sent` is called for this try, because `saved` stays with the change. `taken along` is
     one from before the owner went back to a backup, and somebody saves it here now: whoever sent it
     then never hears of that. */
-export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined) => void } | undefined
+export type Hears = (op: Op, how: 'first' | 'again' | 'taken along') => { sent: (answer: Promise<unknown>) => void; saved: (answer: JsonValue | undefined, undoEvent?: number) => void } | undefined
 
 /** What comes once the server has some edits, whenever that is: also after a no and "Save it
     again", and after an answer to the question what counts. `events` is empty if nothing was
@@ -209,7 +209,7 @@ const place = { program: 'window', folder: '/', worktree: null, session: null }
 
 // Field covers other things too. Leaving those out makes a new field need a place here.
 type IssueField = Exclude<Field,
-  | 'cycles' | 'estimates' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
+  | 'cycles' | 'estimates' | 'reviewers' | 'name' | 'goal' | 'color' | 'lead' | 'health' | 'agreement' | 'orchestrator'
   | 'orchestrator_face' | 'orchestrator_model' | 'orchestrator_tuning'
   | 'shown_name' | 'state' | 'waits_for' | 'proof_rules' | 'who_checks' | 'repos' | 'related_by_name' | 'hidden' | 'position'
   | 'group' | 'pick_one' | 'portrait' | 'family' | 'strengths' | 'account' | 'teams' | 'text'
@@ -326,6 +326,9 @@ export class Store {
   readonly #typedHere = new Map<string, Draft>()
   /** One text per window and page, including when the editor is opened again. */
   readonly pageDraft = `text-${crypto.randomUUID()}`
+  /** The same for what is suggested for a page. It has a name of its own, so nothing that saves the
+      page ever sends it. */
+  readonly pageSuggestion = `suggest-${crypto.randomUUID()}`
   readonly #pageWrites = new Map<number, { flush: boolean }>()
   /** What a draft of a field stood over right after its edit was saved: `#fieldSaved` sees to that. */
   readonly #wentOn = new Map<string, string>()
@@ -1346,8 +1349,8 @@ export class Store {
 
       `as`: the number of the request, for whoever has to know it when this page is gone.
       `isRepeat`: it went out before under this number, from a page that was loaded anew since. */
-  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined, saved: Op) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
-    const after = then as ((said: JsonValue | undefined, saved: Op) => void) | undefined
+  readonly send = <O extends Op>(op: O, then?: (said: AnswerTo<O> | undefined, saved: Op, undoEvent?: number) => void, as?: { request: string; isRepeat: boolean }): { key: number | undefined; answer: Promise<AnswerTo<O>> } => {
+    const after = then as ((said: JsonValue | undefined, saved: Op, undoEvent?: number) => void) | undefined
     if (kindOf(op) === 'changes') {
       const { saved, sent } = this.#told(op, 'first')
       const its = (this.#previous ?? this.#line).add(op, after ? [...saved, after] : saved, as && (as.isRepeat ? { repeat: as.request } : { id: as.request })) as { key: number; answer: Promise<AnswerTo<O>> }
@@ -1364,7 +1367,7 @@ export class Store {
   #told(op: Op, how: Parameters<Hears>[1]) {
     const heard = [...this.#ears].flatMap((hears) => hears(op, how) ?? [])
     return {
-      saved: heard.map(({ saved }) => (answer: JsonValue | undefined) => { saved(answer) }),
+      saved: heard.map(({ saved }) => (answer: JsonValue | undefined, _op: Op, undoEvent?: number) => { saved(answer, undoEvent) }),
       sent: (answer: Promise<unknown>) => { for (const { sent } of heard) sent(answer) },
     }
   }
@@ -1457,7 +1460,7 @@ export class Store {
     }
     const thing = this.#basics && thingOf(this.#basics, what)
     const value = thing && Object.hasOwn(thing, field) ? (thing as unknown as Record<string, JsonValue>)[field] : undefined
-    if ((field === 'cycles' || field === 'estimates') && thing && 'team' in what) return value ?? null
+    if ((field === 'cycles' || field === 'estimates' || field === 'reviewers') && thing && 'team' in what) return value ?? null
     return typeof value === 'object' && value !== null ? undefined : value
   }
 
@@ -1843,6 +1846,8 @@ export class Store {
     if (here && theirs && kept !== here) this.#joined.set(key, { text: kept.text, mine: here.text, theirs: theirs.text })
     this.#saveDraft(key)
   }
+
+  readonly preferences = () => this.#seen.prefs
 
   readonly prefKeys = (prefix: string) => [...this.#seen.prefs.keys()].filter((key) => key.startsWith(prefix))
   readonly pref = (key: string): JsonValue | undefined => this.#seen.prefs.get(key)

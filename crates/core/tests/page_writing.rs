@@ -121,6 +121,7 @@ fn two_writers_keep_their_words_and_retries_do_not_write_twice() {
             private: true,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -174,6 +175,7 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
             private: true,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -185,6 +187,7 @@ fn a_hidden_parent_hides_its_children_and_a_restore_keeps_the_links() {
         private: false,
         only_owner_writes: false,
         suggests: false,
+        from: None,
     };
     assert!(s.change_page(&owner_ctx(), child, &share).is_err());
     let inside = s
@@ -414,6 +417,10 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
     let cup = s
         .attach_to_page(&owner_ctx(), mine, "image.png", &sha, None, None)
         .unwrap();
+    let added = common::newest_event(&b);
+    let back = s.undo(&owner_ctx(), added, None).unwrap();
+    assert!(s.page_file(&owner_ctx(), cup.id).is_err());
+    let restored = s.undo(&owner_ctx(), back.events[0], None).unwrap();
     // The next pasted picture has the same name and is another one.
     let (other, _) = s.save_blob(&owner_ctx(), &b"a pot"[..]).unwrap();
     let pot = s
@@ -434,6 +441,7 @@ fn a_file_of_a_page_is_as_safe_and_as_private_as_the_page() {
         assert!(matches!(done.unwrap(), Wrote::Done { .. }));
     };
     write(&owner_ctx(), mine, "", &shown);
+    assert!(s.undo(&owner_ctx(), restored.events[0], None).is_err());
 
     // The number can be guessed, and written down. Neither shows an agent what is private, and
     // neither does it when the owner changes something else on that page.
@@ -618,15 +626,23 @@ fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
     s.undo(&owner_ctx(), events[0], None).unwrap();
     assert_eq!(order(Some(secret)), [inside]);
     // A copy comes with the pages in it, below its original, and shows nobody more either.
-    let copy = s.duplicate_page(&owner_ctx(), secret).unwrap();
+    let ctx = owner_ctx();
+    let copy = s.duplicate_page(&ctx, secret).unwrap();
+    let copied = s.owner_event(ctx.request_id.unwrap()).unwrap().unwrap();
     assert_eq!(order(None), [secret, copy, three, one, two]);
     let twin = order(Some(copy))[0];
     assert_eq!(order(Some(twin)).len(), 1);
     assert_eq!([reads(copy), reads(twin)], [false, false]);
+    let removed = s.undo(&owner_ctx(), copied, None).unwrap();
+    assert!(!order(None).contains(&copy));
+    assert!(s.page(&owner_ctx(), twin, None).is_err());
+    s.undo(&owner_ctx(), removed.events[0], None).unwrap();
+    assert_eq!(order(Some(copy)), [twin]);
     let open = PageAction::Access {
         private: false,
         only_owner_writes: false,
         suggests: false,
+        from: None,
     };
     s.change_page(&owner_ctx(), secret, &open).unwrap();
     assert_eq!([reads(inside), reads(deep)], [true, true]);
@@ -637,6 +653,7 @@ fn a_moved_page_shows_nobody_more_and_goes_back_to_its_place() {
         private: true,
         only_owner_writes: false,
         suggests: false,
+        from: None,
     };
     let undone = |events: Vec<i64>| s.undo(&owner_ctx(), events[0], None).unwrap().message;
     let out = go(deep, None, None).unwrap();
@@ -1006,6 +1023,7 @@ fn a_page_note_moves_with_the_lines_and_never_outlives_access() {
             private: true,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -1080,6 +1098,7 @@ fn only_a_change_of_text_or_name_changes_who_edited_the_page_and_when() {
             private: false,
             only_owner_writes: true,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();
@@ -1117,6 +1136,7 @@ fn only_a_change_of_text_or_name_changes_who_edited_the_page_and_when() {
             private: false,
             only_owner_writes: false,
             suggests: false,
+            from: None,
         },
     )
     .unwrap();

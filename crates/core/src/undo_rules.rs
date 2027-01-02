@@ -62,15 +62,17 @@ pub(crate) enum Way {
     /// A page lies where it lay before.
     MovedPage,
     Automation,
+    NoteState,
     Initiative,
     CycleDates,
     Template,
     HouseRule,
     Milestone,
-    DiscardUpdate,
+    Update,
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
+    Review,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -101,6 +103,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_undo", Ok(())),
     ("canvas_screen", Ok(())),
     ("screen_back", Ok(())),
+    ("canvas_back", Ok(())),
     ("change_part", Ok(())),
     ("canvas_picture", Ok(())),
     (
@@ -119,20 +122,14 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "answer_note",
         Err("You can’t undo a reply. Add another reply to correct it."),
     ),
-    (
-        "settle_note",
-        Err("Reopen or settle the note in its thread."),
-    ),
+    ("settle_note", Ok(())),
     (
         "place_note",
         Err("Choose another spot for the note on the canvas or other lines in the Code tab."),
     ),
     ("import", Err(IMPORTED)),
     ("keep_raw", Err(IMPORTED)),
-    (
-        "add_link",
-        Err("You can't undo adding a link. Move it to Trash instead."),
-    ),
+    ("add_link", Ok(())),
     ("add_label", Ok(())),
     ("add_team_like", Ok(())),
     ("check", Ok(())),
@@ -148,10 +145,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("judge", Ok(())),
     ("save_automation", Ok(())),
     ("automation_run", Ok(())),
-    (
-        "skip_automation",
-        Err("You can’t undo skipping a scheduled issue. Check the next date in Automations."),
-    ),
+    ("skip_automation", Ok(())),
     (
         "undo_automation",
         Err("Review the affected issues before repeating this change."),
@@ -169,19 +163,38 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "end_vote",
         Err("The estimates were shown when this vote ended. Start another vote instead."),
     ),
+    ("review", Ok(())),
+    (
+        "ask_about_idea",
+        Err("Agents may have received the request. End the round instead."),
+    ),
+    (
+        "request_opinions",
+        Err("Agents may have received the request. End the round instead."),
+    ),
+    (
+        "opinion",
+        Err("You can change your answer until the round ends."),
+    ),
+    (
+        "end_opinions",
+        Err("The round has ended. Ask again instead."),
+    ),
+    (
+        "choose_summary_writer",
+        Err("Choose another agent before the summary arrives."),
+    ),
     ("settle_vote", Ok(())),
     ("cycle_dates", Ok(())),
     ("save_template", Ok(())),
     ("save_house_rule", Ok(())),
     ("save_milestone", Ok(())),
     ("discard_update", Ok(())),
-    (
-        "draft_update",
-        Err("You can’t undo a draft update. Edit the draft instead."),
-    ),
+    ("draft_update", Ok(())),
+    ("edit_update", Ok(())),
     (
         "publish_update",
-        Err("Someone may have read this update. Publish a new update to correct it."),
+        Err("Someone may have read this update. Edit it on the project’s Updates tab."),
     ),
     ("set_triage_rule", Ok(())),
     ("merge_rules", Ok(())),
@@ -207,6 +220,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     // Only by the owner who has just filed it, see `why_not_in_history`.
     ("create_issue", Ok(())),
     ("create_many", Ok(())),
+    ("build_opinion", Ok(())),
     ("take_offer", Ok(())),
     ("leave_offer", Ok(())),
     ("edit", Ok(())),
@@ -306,26 +320,21 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ),
     ("add_label_to_team", Err(NEW)),
     ("add_account", Err(ACCOUNT)),
-    ("add_project", Err(NEW)),
-    (
-        "add_status",
-        Err("You can't undo adding a status. Hide it instead."),
-    ),
-    ("add_team", Err(NEW)),
+    ("add_project", Ok(())),
+    ("add_status", Ok(())),
+    ("add_team", Ok(())),
     ("add_font", Err(NEW)),
     ("save_look", Err(NEW)),
-    ("attach", Err(NEW)),
+    ("attach", Ok(())),
     (
         "attach_text",
         Err("Open an earlier version of the file and choose Restore as new version."),
     ),
-    (
-        "attach_to_page",
-        Err("Take the file out of the text of the page instead."),
-    ),
+    ("attach_printed", Ok(())),
+    ("attach_to_page", Ok(())),
     ("react", Err("Select the same reaction again to remove it.")),
     ("set_field", Ok(())),
-    ("comment", Err(NEW)),
+    ("comment", Ok(())),
     (
         "say",
         Err("Someone may have read this message. Send a correction in the room."),
@@ -349,8 +358,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "finish_docs_text",
         Err("Open Changes by Nonlinear in the folder to restore a version."),
     ),
-    ("new_page", Err(NEW)),
-    ("duplicate_page", Err(NEW)),
+    ("new_page", Ok(())),
+    ("duplicate_page", Ok(())),
     (
         "write_page",
         Err("Open Versions to restore an earlier version of this page."),
@@ -400,6 +409,8 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
              the answer if it shouldn't come.",
         ),
     ),
+    ("chat_branch", Err(NEW)),
+    ("chat_chapter", Err(OF_A_CHAT)),
     ("chat_rename", Err(OF_A_CHAT)),
     ("chat_set_model", Err(OF_A_CHAT)),
     ("chat_tune", Err(OF_A_CHAT)),
@@ -499,6 +510,13 @@ const CAME_ALONG: &str = "This was part of another change. Undo that change to u
 /// What `events` have for a row that was emptied from the trash.
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
+/// For a query that reads an event long after it was written, such as a notice that nobody has heard
+/// yet: its row may have been emptied since, with the number of what it was about. Without this, one
+/// such row fails the whole query, and with it everything else that somebody was to hear.
+pub(crate) fn still_says(event: &str) -> String {
+    format!("{event}.after <> '{GONE}'")
+}
+
 /// The way back from an event of this kind, if the call that made it can be taken back.
 pub(crate) fn way(kind: &str) -> Way {
     if kind != "issue.own"
@@ -537,12 +555,11 @@ pub(crate) fn way(kind: &str) -> Way {
         "template.trash" => Way::PutBack,
         "template.put_back" => Way::Trash,
         "milestone.save" => Way::Milestone,
-        // What was put into a draft right before that was discarded comes back with it.
-        "update.draft" => Way::None,
-        "update.discard" => Way::DiscardUpdate,
+        "update.draft" | "update.discard" | "update.edit" => Way::Update,
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
         "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
@@ -565,7 +582,9 @@ pub(crate) fn way(kind: &str) -> Way {
         "docs_folder.trash" | "page.trash" | "message.trash" | "view.trash" | "own_field.trash"
         | "font.trash" | "look.trash" | "canvas.trash" | "note.trash" | "link.trash"
         | "attachment.trash" | "brain.trash" | "chat.trash" | "comment.trash" | "crew.retire"
-        | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => Way::PutBack,
+        | "status.trash" | "issue.trash" | "label.trash" | "project.trash" | "team.trash" => {
+            Way::PutBack
+        }
         "font.put_back"
         | "look.put_back"
         | "canvas.put_back"
@@ -582,6 +601,7 @@ pub(crate) fn way(kind: &str) -> Way {
         | "comment.put_back"
         | "crew.bring_back"
         | "issue.put_back"
+        | "status.put_back"
         | "label.put_back"
         | "project.put_back"
         | "team.put_back" => Way::Trash,
@@ -605,7 +625,7 @@ pub(crate) fn is_of_the_trash(ways: &[(i64, Way)]) -> bool {
 
 /// Whether anything that this call does can go back.
 pub(crate) fn goes_back(op: &str) -> bool {
-    CALLS.iter().any(|(name, way)| *name == op && way.is_ok())
+    op == "say" || CALLS.iter().any(|(name, way)| *name == op && way.is_ok())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -667,7 +687,8 @@ impl Verdict {
                      ifnull((SELECT crew_id IS NULL FROM asks WHERE id = events.after ->> 'ask'),
                             0), 0),
                  iif(json_valid(before), before ->> 'account', NULL),
-                 iif(kind = 'check.pass' AND json_valid(after), after ->> 'waits' IS 1, 0)
+                 iif(kind = 'check.pass' AND json_valid(after), after ->> 'waits' IS 1, 0),
+                 iif(kind='attachment.add' AND json_valid(after), after ->> 'version' IS 1, 0)
              FROM events WHERE id >= ?1 ORDER BY id",
         )?;
         let mut rows = statement.query((step, GONE))?;
@@ -677,6 +698,9 @@ impl Verdict {
         let mut list = false;
         let mut put_back = false;
         let mut automated_trash = false;
+        let mut team_trash = false;
+        // An opinion plan edits an existing issue and files new ones in the same step.
+        let mut plan_parts = HashSet::new();
         // Where the status of an issue changed, and which issues went into the trash or came
         // back by themselves.
         let (mut moved, mut binned) = (Vec::new(), HashSet::new());
@@ -706,6 +730,14 @@ impl Verdict {
             {
                 continue;
             }
+            if source == Some("build_opinion")
+                && matches!(
+                    kind.as_str(),
+                    "issue.create" | "issue.trash" | "issue.put_back"
+                )
+            {
+                plan_parts.extend(issue);
+            }
             worn.push(wears(&kind));
             joined |= is_of_a_join(&kind);
             let call = CALLS.iter().find(|(name, _)| op.as_deref() == Some(*name));
@@ -713,6 +745,10 @@ impl Verdict {
             let along = row.get::<_, bool>(5)?;
             // A deciding verdict moved the issue on and still stands.
             let way = match (op.as_deref(), kind.as_str()) {
+                // Undo restores unsaved words along with the discarded draft.
+                (Some("discard_update"), "update.draft") => Way::None,
+                // The sub-issue goes to Trash with its initial status.
+                (Some("build_opinion"), "issue.status") => Way::None,
                 (Some("undo" | "undo_since"), "check.wait") => Way::Verdict,
                 // A batch can mix a check with edits to other issues.
                 (_, "comment.trash" | "comment.put_back") if source == Some("check") => {
@@ -732,11 +768,28 @@ impl Verdict {
                 }
                 // Restoring a team can turn off access to Mac folders. Keep its notice.
                 (Some("put_back" | "undo" | "undo_since"), "ask.new") => Way::None,
+                (Some("settle_note" | "undo" | "undo_since"), "note.state") => Way::NoteState,
+                (
+                    Some("skip_automation" | "undo" | "undo_since"),
+                    "automation.skip" | "automation.unskip",
+                ) => Way::Automation,
                 (Some("check"), "comment.add") => Way::None,
                 (Some("check"), "check.pass") if row.get(10)? => Way::Verdict,
                 _ if along => Way::None,
-                // A plain add, including one from an older program, stays as it was.
-                (Some("add_team_like"), "team.add") => Way::Trash,
+                (Some("comment" | "say" | "attach_printed"), "comment.add")
+                | (Some("add_team" | "add_team_like"), "team.add")
+                | (Some("add_project"), "project.add")
+                | (Some("add_link"), "link.add")
+                | (Some("add_status"), "status.add")
+                | (Some("new_page"), "page.new") => Way::Trash,
+                // Only the root of a copy goes to Trash. Its children follow it.
+                (Some("duplicate_page"), "page.new") if id == step => Way::Trash,
+                (Some("duplicate_page"), "page.new" | "page.move") => Way::None,
+                (Some("attach" | "attach_to_page" | "attach_printed"), "attachment.add")
+                    if row.get(11)? =>
+                {
+                    Way::Trash
+                }
                 // The first picture goes to Trash with the canvas. Redo brings both back.
                 (Some("canvas_picture"), "canvas.new") => Way::Trash,
                 (Some("canvas_picture"), "canvas.change")
@@ -762,13 +815,23 @@ impl Verdict {
                     Some(("take_offer", _)) if kind == "claim.end" => {
                         Some(Refusal::Other(END_CLAIM))
                     }
+                    Some(("settle_note", _)) if kind == "note.settle" => Some(Refusal::Other(
+                        "The note’s previous status wasn’t recorded. Open the note to resolve or reopen it.",
+                    )),
+                    Some(("say", _)) if kind == "comment.add" => None,
+                    Some(("attach_printed", _)) if kind == "attachment.add" && way != Way::Trash => {
+                        Some(Refusal::Other("This added a comment and a new version of a file. Move the comment to Trash, and open Versions to restore an earlier file."))
+                    }
+                    Some(("attach" | "attach_to_page", _)) if kind == "attachment.add" && way != Way::Trash => {
+                        Some(Refusal::Other("This added a new version of a file. Open Versions to restore an earlier one."))
+                    }
                     Some((_, Err(why))) => Some(Refusal::Other(why)),
                     Some(("check", _)) if way == Way::Never => Some(Refusal::Other(CHECKED)),
                     Some(_) if way == Way::Never => Some(Refusal::Other(UNKNOWN)),
                     Some(_) => None,
                 }
             });
-            if way == Way::Verdict
+            if matches!(way, Way::Verdict | Way::Review)
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
             {
@@ -777,7 +840,10 @@ impl Verdict {
             issues.extend(issue);
             if kind == "issue.create" {
                 // A list answers only with IDs. Its one Undo lives in the history.
-                list = matches!(op.as_deref(), Some("create_many" | "take_offer"));
+                list = matches!(
+                    op.as_deref(),
+                    Some("create_many" | "take_offer" | "build_opinion")
+                );
                 filed = !list;
                 // What somebody else filed isn't the owner's to take back like this.
                 if !row.get::<_, bool>(7)? {
@@ -785,6 +851,7 @@ impl Verdict {
                 }
             }
             match kind.as_str() {
+                "team.trash" | "team.put_back" => team_trash = true,
                 "issue.status" => moved.push((id, issue)),
                 // An unchanged warning is written last. If it came first, it stands alone.
                 "issue.outside" if along && id == step => {
@@ -814,7 +881,12 @@ impl Verdict {
                         "Undo can't change what a model may open. Change the model's settings instead."
                     }));
                 }
-                "issue.trash" | "issue.put_back" if !along => {
+                "issue.trash" | "issue.put_back" if along => {
+                    // A project takes its issues with it. The moves made when
+                    // their claims ended still belong to the same undo.
+                    binned.insert(issue);
+                }
+                "issue.trash" | "issue.put_back" => {
                     automated_trash |= source == Some("automation_run");
                     put_back |= kind == "issue.put_back" && op.as_deref() == Some("undo");
                     binned.insert(issue);
@@ -826,8 +898,21 @@ impl Verdict {
         // An issue that lost its claim to the trash gets its status back.
         // An automation can put an issue in the trash after an unrelated edit.
         // That edit still has to go back after the issue comes out.
-        if is_of_the_trash(&ways) && !automated_trash {
-            moved.retain(|(_, issue)| binned.contains(issue));
+        // Taking back an agent’s work can mix creations with independent
+        // edits. Keep those edits when that batch is itself taken back.
+        if is_of_the_trash(&ways)
+            && !automated_trash
+            && plan_parts.is_empty()
+            && !conn
+                .prepare_cached(
+                    "WITH RECURSIVE prior(step) AS (
+                SELECT ?1 UNION SELECT e.undoes FROM events e JOIN prior ON prior.step=e.id
+                WHERE e.undoes IS NOT NULL)
+             SELECT 1 FROM prior JOIN events e ON e.id=prior.step WHERE e.op='undo_since'",
+                )?
+                .exists([step])?
+        {
+            moved.retain(|(_, issue)| team_trash || binned.contains(issue));
             for ((id, way), worn) in ways.iter_mut().zip(worn) {
                 // Where two labels were joined, the one that went into the trash had nothing
                 // on it any more. What had it goes back by itself.
@@ -854,7 +939,7 @@ impl Verdict {
             && undone_by.is_none()
             && let Some(first) = original_step(conn, step)?
             && conn.query_row(
-                "SELECT op IN ('create_issue', 'create_many') OR (op='take_offer' AND kind='issue.create')
+                "SELECT op IN ('create_issue', 'create_many', 'build_opinion') OR (op='take_offer' AND kind='issue.create')
                  FROM events WHERE id = ?1",
                 [first],
                 |r| r.get::<_, bool>(0),
@@ -868,7 +953,15 @@ impl Verdict {
         } else if refused.is_none()
             && undone_by.is_none()
             && let Some(first) = filing
-            && crate::trash::changed_since_filing(conn, &issues, Some(first))?
+            && crate::trash::changed_since_filing(
+                conn,
+                if plan_parts.is_empty() {
+                    &issues
+                } else {
+                    &plan_parts
+                },
+                Some(first),
+            )?
         {
             Some(if issues.len() == 1 {
                 remove_one
@@ -983,6 +1076,18 @@ fn undone_by(conn: &Connection, step: i64) -> Result<(i64, Option<String>), Core
     Ok((at, by))
 }
 
+/// The last event that belongs to this change: its own, or that of the redo that made it hold
+/// again. What others did to the same thing is later than that.
+pub(crate) fn last_of(conn: &Connection, event: i64) -> Result<i64, CoreError> {
+    let Some(step) = step_of(conn, event)?.flatten() else {
+        return Ok(event);
+    };
+    let latest = undone_by(conn, step)?.0;
+    let sql = "SELECT max(id) FROM events WHERE step = ?1";
+    let last: Option<i64> = conn.query_row(sql, [latest], |r| r.get(0))?;
+    Ok(last.unwrap_or(event).max(event))
+}
+
 pub(crate) fn run_taken_back(conn: &Connection, event: i64) -> Result<bool, CoreError> {
     Ok(conn
         .prepare_cached(
@@ -1002,11 +1107,11 @@ fn original_action(conn: &Connection, event: i64) -> Result<Option<(i64, String)
                    ON e.issue_id=back.issue AND e.step=back.step WHERE e.undoes IS NOT NULL)
          SELECT e.id, e.op FROM back JOIN events e ON e.issue_id=back.issue AND e.step=back.step
          JOIN events it ON it.id=?1
-         WHERE (e.op='automation_run' OR (e.op IN ('check','judge') AND e.kind='comment.add'))
+         WHERE (e.op IN ('automation_run', 'build_opinion') OR (e.op IN ('check','judge') AND e.kind='comment.add'))
            AND CASE
              WHEN it.kind IN ('comment.trash','comment.put_back') THEN e.kind='comment.add'
                AND e.after->>'comment'=coalesce(it.before->>'comment',it.after->>'comment')
-             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash'
+             WHEN it.kind IN ('issue.trash','issue.put_back') THEN e.kind='issue.trash' OR (e.op='build_opinion' AND e.kind='issue.create')
              WHEN it.kind IN ('issue.snooze','issue.snooze_time') THEN e.kind=it.kind AND e.after=it.after
              WHEN it.kind='issue.status' THEN e.kind=it.kind AND e.after->>'column'=it.after->>'column'
              WHEN it.kind='issue.team' THEN e.kind=it.kind AND e.after->>'team'=it.after->>'team'

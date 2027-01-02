@@ -74,15 +74,13 @@ pub(crate) fn valid(value: &Value) -> bool {
 
 fn choice(conn: &Connection, chat: i64, project: Option<i64>) -> Result<Choice, CoreError> {
     let row = kept(conn, chat)?.row;
-    Ok(
-        if let Some(scopes) = chat_context::scopes(conn, &row, project)? {
-            chat_context::nearest(conn, &scopes, "long", "at")?
-                .and_then(|v| serde_json::from_value(v).ok())
-                .unwrap_or(Choice::Remind(At::Percent(80)))
-        } else {
-            Choice::Remind(At::Off)
-        },
-    )
+    let levels = chat_context::Levels::read(conn, &row, project, &["chat-context.long.at."])?;
+    Ok(if levels.unavailable.is_none() {
+        let (_, value) = levels.resolve("long", "at", 0);
+        serde_json::from_value(value).unwrap_or(Choice::Remind(At::Percent(80)))
+    } else {
+        Choice::Remind(At::Off)
+    })
 }
 
 pub(crate) fn due_preview(
@@ -291,6 +289,10 @@ pub(crate) fn finish(tx: &Tx, said: i64, report: &Report, whole: bool) -> Result
         .map(|s| hex(&Sha256::digest(s.as_bytes())));
     let old = session(tx.conn, chat)?.filter(|s| s.id == id);
     let mut usage = report.usage.clone();
+    if let Some(changed) = &mut usage.changed {
+        let later = crate::turn_changes::split_files(changed);
+        crate::turn_changes::keep_rest(tx.conn, said, &later)?;
+    }
     if let Some(total) = report.thread_total {
         usage.tokens = match &old {
             Some(s) => s.thread_total.and_then(|before| since(total, before)),

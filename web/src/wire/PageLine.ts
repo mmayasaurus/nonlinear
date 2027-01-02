@@ -5,4 +5,9 @@ export type PageLine = { id: number, project: number | null, parent: number | nu
 /**
  * Agents can suggest changes, and only the owner writes.
  */
-suggests?: boolean, };
+suggests?: boolean, 
+/**
+ * Only the agents that the owner chose see it, each with rights of its own: because of this page or
+ * of one that it lies in. The other fields say the most that one of them can do. Only the owner is told.
+ */
+only_some?: boolean, };

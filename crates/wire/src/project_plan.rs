@@ -146,6 +146,10 @@ pub struct ProjectUpdate {
     pub drafted_by: String,
     pub published_by: String,
     pub at: Ms,
+    // Event that wrote the words shown now.
+    pub revision: i64,
+    // Earlier versions, newest first.
+    pub previous: Vec<UpdateWords>,
 }
 
 /// Some of those that are out, the newest first.
@@ -169,6 +173,8 @@ pub struct UpdateDraft {
     pub at: Ms,
     /// The issues that were done since it was written.
     pub done_since: Vec<String>,
+    // The same across edits and agent renames.
+    pub number: i64,
 }
 
 /// A project with all that is counted of it.
@@ -203,6 +209,8 @@ pub struct ProjectPlan {
     pub draft: Option<UpdateDraft>,
     /// What was counted since the last one.
     pub since: UpdateFacts,
+    // The owner can review each author's draft separately.
+    pub other_drafts: Vec<UpdateDraft>,
 }
 
 /// How a project stood at the end of a day.
@@ -231,6 +239,8 @@ pub struct ProjectCourse {
     pub begun_known_from: Option<String>,
     /// So many issues were emptied from the trash, and are in no point.
     pub emptied: u32,
+    // Whole active weeks since the first issue, including weeks before the chart.
+    pub whole_weeks: u32,
 }
 
 /// Which of the issues on a day.

@@ -713,7 +713,7 @@ test.describe('about this page, what can be changed', () => {
     await share.getByRole('radio', { name: /^Can’t see it/ }).press('Space')
     await expect(share).toContainText('This also hides its 2 subpages.')
     await button(page, 'Set to “Can’t see it”').press('Enter')
-    await expect(share.getByRole('alert')).toContainText('Access wasn’t changed.')
+    await expect(share.getByRole('alert')).toContainText('Check who has access before trying again.')
     await meanwhile(page, 'works')
     await button(page, 'Set to “Can’t see it”').press('Enter')
     await expect(share.getByRole('radio', { name: /^Can’t see it/ })).toBeFocused()

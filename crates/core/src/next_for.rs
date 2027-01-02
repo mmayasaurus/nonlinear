@@ -121,6 +121,8 @@ pub(crate) fn take_back(tx: &Tx, event: &Event) -> Result<String, CoreError> {
         .issue
         .ok_or_else(|| CoreError::Invalid("Open the issue and try again.".into()))?;
     let name = issue_name(tx.conn, issue)?;
+    // Nothing of an issue changes while it or its team is in Trash.
+    crate::issues::find_issue(tx.conn, &name)?;
     let now = of(tx.conn, issue)?.map(|(crew, _)| crew);
     if now != event.after["crew"].as_i64() || holder(tx.conn, issue)?.is_some() {
         return Err(CoreError::Invalid(format!(

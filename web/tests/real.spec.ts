@@ -117,6 +117,45 @@ test.describe('the list and the board', () => {
     await expect.poll(async () => Math.round((await sizeHeading(other).boundingBox())?.width ?? 0)).toBe(180)
   })
 
+  test('a filter in a saved view is still there after a look at an issue, until it is reverted', async ({ nonlinear, openWindow }) => {
+    const urgent = await file(nonlinear.call, 'Dye the wool', { priority: 1 })
+    const low = await file(nonlinear.call, 'Card the fleece', { priority: 4 })
+    const [view] = await nonlinear.call({ owner: { save_view: {
+      id: 0, revision: 0, team: null, project: null, name: 'Weekly', icon: 'list', view: { v: 2, filter: [], layout: 'list' }, table: {},
+    } } })
+    const page = await openWindow({ path: `/view/${String(view)}` })
+    await expect(row(page, low)).toBeVisible()
+    await seen(page)
+    await page.getByRole('button', { name: 'Filter', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Priority' }).click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('menuitemcheckbox', { name: /Urgent/ }).click()
+    await page.keyboard.press('Escape')
+    // While the first one is still closing, it also gets the next Escape.
+    await expect(page.getByRole('menuitemcheckbox')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog', { name: 'Filter' })).toHaveCount(0)
+    await expect(row(page, low)).toHaveCount(0)
+    await expect(button(page, 'Unsaved changes')).toBeVisible()
+    await seen(page)
+    await row(page, urgent).getByText('Dye the wool').click()
+    await expect(page).toHaveURL(new RegExp(`/issue/${urgent}$`))
+    await seen(page)
+    await page.keyboard.press('Meta+[')
+    await expect(page).toHaveURL(/\/view\/\d+$/)
+    await expect(row(page, urgent)).toBeVisible()
+    await expect(row(page, low)).toHaveCount(0)
+    await expect(button(page, 'Unsaved changes')).toBeVisible()
+    // Another window shows the view as it was saved.
+    const other = await openWindow({ path: `/view/${String(view)}` })
+    await expect(row(other, low)).toBeVisible()
+    await button(page, 'Unsaved changes').click()
+    await seen(page)
+    await button(page, 'Revert to saved view').click()
+    await expect(row(page, low)).toBeVisible()
+    await expect(button(page, 'Unsaved changes')).toHaveCount(0)
+  })
+
   test('a saved view also compares a resumed name draft with the name on reopening', async ({ nonlinear, openWindow }) => {
     const [id] = await nonlinear.call({ owner: { save_view: {
       id: 0, revision: 0, team: null, project: null, name: 'Weekly', icon: 'list', view: { v: 2, filter: [], layout: 'list' }, table: {},
@@ -949,7 +988,7 @@ test.describe('the page of an issue', () => {
   })
 
   test('a web link opens outside the issue and can be removed and restored', async ({ nonlinear, openWindow }) => {
-    const { id, page } = await opened({ nonlinear, openWindow })
+    const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
     const url = 'https://example.com/notes'
     await button(page, 'Add web link').click()
     await field(page, 'Web address').fill(url)
@@ -966,6 +1005,15 @@ test.describe('the page of an issue', () => {
     expect(await nonlinear.call({ links: { id } })).toEqual([])
     await undo(page)
     await expect(link).toBeVisible()
+    await button(page, 'Remove web link, Notes').press('Enter')
+    await expect(link).toHaveCount(0)
+    await button(page, 'Add web link').click()
+    await field(page, 'Web address').fill(url)
+    await button(page, /^Add link$/).press('Enter')
+    await button(page, 'Restore link').click()
+    await expect(link).toBeVisible()
+    await undo(page)
+    await expect(link).toHaveCount(0)
   })
 
   test('it is tied to another issue and to one above it, goes to another team, and its old address leads on', async ({ nonlinear, openWindow }) => {

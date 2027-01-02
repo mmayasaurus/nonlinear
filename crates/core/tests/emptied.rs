@@ -548,6 +548,21 @@ fn removing_a_comment_takes_its_edits_but_leaves_the_new_comment() {
     }
 }
 
+#[test]
+fn an_unused_status_gives_up_its_name_only_when_emptied() {
+    let b = Bench::quick();
+    let add = || {
+        b.store
+            .add_status(&owner_ctx(), "TST", "Second review", "review")
+    };
+    let status = add().unwrap();
+    trash(&b, TrashKind::Status, status);
+    assert!(add().is_err());
+    empty(&b, &[(TrashKind::Status, &status)]);
+    assert_eq!(left_of(&b, "Second review"), Vec::<String>::new());
+    assert_ne!(status, add().unwrap());
+}
+
 /// The words of a milestone are kept among the drafts of its project, which stays.
 #[test]
 fn removing_a_milestone_takes_its_edits_but_leaves_those_of_its_project() {
@@ -791,7 +806,7 @@ fn emptying_reads_all_the_drafts_in_one_query() {
     let queries = heard.lock().unwrap();
     let reads: Vec<_> = queries
         .iter()
-        .filter(|s| s.starts_with("SELECT") && s.contains("FROM prefs"))
+        .filter(|s| s.starts_with("SELECT") && s.contains("FROM prefs") && s.contains("draft."))
         .collect();
     assert_eq!(reads.len(), 1, "{reads:?}");
 }

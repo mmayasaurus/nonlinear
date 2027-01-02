@@ -198,6 +198,7 @@ pub struct App {
     pub(crate) settled_going_back: AtomicBool,
     /// Last answer still coming at startup, if marking it had to wait for a warning.
     pub(crate) interrupted_through: AtomicI64,
+    pub(crate) review_through: i64,
     /// The runs of which nobody can say which process they are. The log has a line about each.
     pub(crate) unnamed: Mutex<BTreeSet<String>>,
     /// When the last full look at the running programs was saved, or -1 before the first.
@@ -274,6 +275,7 @@ impl App {
         let keys = KeyRing::open(&store, &settings.log, settings.window.as_ref())?;
         let live = Arc::new(Live::new()?);
         let mut interrupted_through = 0;
+        let mut review_through = 0;
         if !matches!(
             settings.window.as_ref().map(|w| w.copy),
             Some(
@@ -305,18 +307,16 @@ impl App {
                 store.chats_were_cut_off()?;
                 crate::chat_folders::clear_folders(&store, folder, &settings.log, |_| true);
             } else {
-                interrupted_through = store.read(|conn| {
-                    // A refresh can be waiting for review after the last answer ended.
-                    // Save its number now, leaving later work alone when the warning clears.
-                    let sql = "SELECT coalesce(max(id), 0) FROM (
-                        SELECT max(id) AS id FROM chat_said WHERE state = 'coming'
-                        UNION ALL
-                        SELECT json_extract(refresh, '$.note') FROM chats WHERE refresh IS NOT NULL
-                    )";
-                    Ok(conn.query_row(sql, [], |row| row.get(0))?)
+                (interrupted_through,review_through) = store.read(|conn| {
+                    // The newest number: no answer and no refresh of a context is later than it.
+                    // A review can be between assignment and queueing. Its
+                    // revision, unlike a message ID, exists by then.
+                    let sql = "SELECT coalesce(max(id), -1), (SELECT coalesce(max(id),0) FROM events) FROM chat_said";
+                    Ok(conn.query_row(sql, [], |row| Ok((row.get(0)?,row.get(1)?)))?)
                 })?;
             }
             crate::talk::run::end_leftovers(store.dir(), &settings.log);
+            crate::code::runs::end_leftovers(store.dir(), &settings.log);
         }
         let safe = crate::safe_for(&store, &settings.log);
         let mut engines = settings.engines.clone();
@@ -362,6 +362,7 @@ impl App {
             couldnt_forget: AtomicBool::default(),
             settled_going_back: AtomicBool::default(),
             interrupted_through: AtomicI64::new(interrupted_through),
+            review_through,
             unnamed: Mutex::default(),
             last_look: AtomicI64::new(-1),
             here,
@@ -545,7 +546,16 @@ impl App {
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let call = call?;
                 seen.is_read = call.reads_refusal();
-                let answer = call::answer(self, caller, call, link, &mut seen.spot).await?;
+                let request = call.needs_event();
+                let mut answer = call::answer(self, caller, call, link, &mut seen.spot).await?;
+                if caller == Caller::Window
+                    && let Some(request) = request
+                {
+                    let store = Arc::clone(&self.store);
+                    answer.3 = blocking(move || store.owner_event(request))
+                        .await??
+                        .map(Beside::Undo);
+                }
                 seen.is_read = answer.1;
                 Ok(Good::Answer(answer))
             }
@@ -737,13 +747,15 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 Some(_) => newest_of(app).await,
                 None => None,
             };
-            let (held, filed, nearly) = match beside {
-                Some(Beside::Next(held, nearly)) => (held, None, nearly),
-                Some(Beside::Filed(filed)) => (None, Some(filed), false),
-                None => (None, None, false),
+            let (held, filed, nearly, undo_event) = match beside {
+                Some(Beside::Next(held, nearly)) => (held, None, nearly, None),
+                Some(Beside::Filed(filed)) => (None, Some(filed), false, None),
+                Some(Beside::Undo(event)) => (None, None, false, Some(event)),
+                None => (None, None, false, None),
             };
             let reply = Reply {
                 nearly,
+                undo_event,
                 ok,
                 held,
                 filed,

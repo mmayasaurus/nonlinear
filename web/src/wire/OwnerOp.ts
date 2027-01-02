@@ -5,6 +5,7 @@ import type { Automation } from "./Automation.ts";
 import type { Bell } from "./Bell.ts";
 import type { BellTarget } from "./BellTarget.ts";
 import type { ChangePart } from "./ChangePart.ts";
+import type { DefaultFor } from "./DefaultFor.ts";
 import type { EmptyTrash } from "./EmptyTrash.ts";
 import type { Had } from "./Had.ts";
 import type { HouseRule } from "./HouseRule.ts";
@@ -18,6 +19,9 @@ import type { NewIssue } from "./NewIssue.ts";
 import type { NewLabel } from "./NewLabel.ts";
 import type { NewProject } from "./NewProject.ts";
 import type { NoteAt } from "./NoteAt.ts";
+import type { OpinionIdea } from "./OpinionIdea.ts";
+import type { OpinionOptions } from "./OpinionOptions.ts";
+import type { OpinionPlan } from "./OpinionPlan.ts";
 import type { OwnField } from "./OwnField.ts";
 import type { PageAction } from "./PageAction.ts";
 import type { PauseWhat } from "./PauseWhat.ts";
@@ -26,6 +30,7 @@ import type { PullKind } from "./PullKind.ts";
 import type { ReadLines } from "./ReadLines.ts";
 import type { SavedView } from "./SavedView.ts";
 import type { SetFavorites } from "./SetFavorites.ts";
+import type { ShownInTrash } from "./ShownInTrash.ts";
 import type { Snooze } from "./Snooze.ts";
 import type { ToTrash } from "./ToTrash.ts";
 import type { TrashId } from "./TrashId.ts";
@@ -36,11 +41,15 @@ import type { WorkRepo } from "./WorkRepo.ts";
 /**
  * What only the owner may ask for.
  */
-export type OwnerOp = { "follow": { what: BellTarget, level: Bell, } } | { "view_bell": { view: number, begins?: boolean, finished?: boolean, } } | { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "place_note": { note: number, at: NoteAt, } } | { "change_part": ChangePart } | { "screen_back": { canvas: number, thing: number, version: number, } } | { "ask_screens": AskScreens } | { "ask_opinions": AskOpinions } | { "note_to_issue": { note: number, issue: NewIssue, anyway: boolean, } } | { "pick_to_issue": { canvas: number, thing: number, issue: NewIssue, anyway: boolean, } } | { "save_initiative": { from: Initiative | null, to: Initiative, } } | { "cycle_dates": { cycle: number, starts_on: string, ends_on: string, from: [string, string], } } | { "ask_for_vote": { ids: Array<string>, who: Array<string>, until: number | null, } } | { "end_vote": { vote: number, } } | { "settle_vote": { vote: number, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { from: IssueTemplate | null, to: IssueTemplate, } } | { "save_house_rule": { from: HouseRule | null, to: HouseRule, not_a_key: boolean, } } | { "save_milestone": { from: MilestoneForm | null, to: MilestoneForm, before: number | null, } } | { "discard_update": { project: number, draft: number, unsaved?: UpdateWords, } } | { "publish_update": { project: number, draft: number | null, health: ProjectHealth, text: string, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
+export type OwnerOp = { "follow": { what: BellTarget, level: Bell, } } | { "view_bell": { view: number, begins?: boolean, finished?: boolean, } } | { "save_view": SavedView } | { "set_favorites": SetFavorites } | { "snooze": Snooze } | { "save_field": OwnField } | { "settle_note": { note: number, settled: boolean, } } | { "place_note": { note: number, at: NoteAt, } } | { "change_part": ChangePart } | { "screen_back": { canvas: number, thing: number, version: number, seen?: number, } } | { "canvas_back": { canvas: number, to: number, seen: number, } } | { "ask_screens": AskScreens } | { "ask_opinions": AskOpinions } | { "note_to_issue": { note: number, issue: NewIssue, anyway: boolean, } } | { "pick_to_issue": { canvas: number, thing: number, issue: NewIssue, anyway: boolean, } } | { "save_initiative": { from: Initiative | null, to: Initiative, } } | { "cycle_dates": { cycle: number, starts_on: string, ends_on: string, from: [string, string], } } | { "ask_for_vote": { ids: Array<string>, who: Array<string>, until: number | null, } } | { "end_vote": { vote: number, } } | { "settle_vote": { vote: number, } } | { "save_automation": { from: Automation | null, to: Automation, before: number | null, } } | { "skip_automation": { rule: number, at: number, } } | { "undo_automation": { anyway: string | null, rule: number, events: Array<number>, } } | { "save_template": { 
+/**
+ * The defaults the owner agreed to replace, as they saw them.
+ */
+replace?: Array<[number, string, DefaultFor]>, from: IssueTemplate | null, to: IssueTemplate, } } | { "save_house_rule": { from: HouseRule | null, to: HouseRule, not_a_key: boolean, } } | { "save_milestone": { from: MilestoneForm | null, to: MilestoneForm, before: number | null, } } | { "discard_update": { project: number, draft: number, unsaved?: UpdateWords, } } | { "publish_update": { project: number, draft: number | null, health: ProjectHealth, text: string, } } | { "triage_rule": { team: string, from: TriageRule, to: TriageRule, } } | { "add_team": { prefix: string, name: string, } } | { "add_project": NewProject } | { "add_status": { 
 /**
  * The team's prefix.
  */
-team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, had: Had | null, } } | { "move_to_team": { ids: Array<string>, team: string, had: { [key in string]: Had }, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "mark_read": ReadLines } | { "end_claim": { id: string, move_to: number | null, had: Had | null, } } | { "mark_done": { id: string, text: string, had: Had | null, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "empty_trash": EmptyTrash } | { "join_labels": { from: number, into: number, seen: string | null, } } | { "file_issue": { template?: number, issue: NewIssue, anyway: boolean, 
+team: string, name: string, kind: string, } } | { "add_label_to_team": NewLabel } | { "place": { id: string, from: number, status: number, after: string | null, had: Had | null, } } | { "move_to_team": { ids: Array<string>, team: string, had: { [key in string]: Had }, } } | { "add_crew": NewCrew } | { "rename_crew": { id: number, name: string, } } | { "answer": { ask: number, answer: string, } } | { "reject_report": { ask: number, } } | { "mark_read": ReadLines } | { "end_claim": { id: string, move_to: number | null, had: Had | null, } } | { "mark_done": { id: string, text: string, had: Had | null, } } | { "undo": { event: number, anyway?: string | null, } } | { "trash": Array<ToTrash> } | { "put_back": Array<TrashId> } | { "restore_shown": Array<ShownInTrash> } | { "empty_trash": EmptyTrash } | { "join_labels": { from: number, into: number, seen: string | null, } } | { "file_issue": { template?: number, issue: NewIssue, anyway: boolean, 
 /**
  * As in `Op::Create`.
  */
@@ -48,4 +57,4 @@ blocked_by?: Array<string>, } } | { "add_team_like": { prefix: string, name: str
 /**
  * Grant from a matching pull request. None revokes by account ID alone.
  */
-pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } };
+pull: number | null, } } | { "goes_first": { first: string, then: string, pull: number | null, } } | { "build_opinion": OpinionPlan } | { "ask_about_idea": OpinionIdea } | { "request_opinions": { id: string, who: Array<string>, until: number | null, options: OpinionOptions, } } | { "end_opinions": { round: number, } } | { "choose_summary_writer": { round: number, name: string, } };

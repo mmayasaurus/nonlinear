@@ -1,4 +1,4 @@
-//! Nobody sees a number before a vote is over.
+//! Private estimates and opinions stay sealed until the round ends.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use common::{Agent, Server, Team};
+use nonlinear_core::testing::owner_ctx;
 use nonlinear_core::{Home, Store, SystemClock};
 use nonlinear_server::{StandIn, Window};
 use nonlinear_wire::CopyKind;
@@ -52,6 +53,26 @@ fn stream(server: &Server, key: &str) -> Arc<Mutex<String>> {
     heard
 }
 
+fn wait_for_stream(server: &Server, streamed: &Mutex<String>) {
+    let newest = server.store.newest().unwrap().event;
+    let since = Instant::now();
+    // Several changes at once are told as one, by the number of the last. So one that came
+    // after this moment can be the first that is named.
+    while !streamed
+        .lock()
+        .unwrap()
+        .split("\"ok\":{\"at\":")
+        .skip(1)
+        .any(|told| {
+            let number = told.split(',').next().unwrap_or_default();
+            number.parse().is_ok_and(|at: i64| at >= newest)
+        })
+    {
+        assert!(since.elapsed() < Duration::from_secs(20), "{streamed:?}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// Every word and every number in a database, but for the one table that is to have them.
 fn all_tables(store: &Store) -> Vec<(String, String)> {
     let all = store.read(|conn| {
@@ -87,6 +108,7 @@ fn every_way_out(server: &Server, team: &Team, window: &str, id: &str) -> Vec<(S
     for (who, agent) in everybody {
         for words in [
             &["votes", id][..],
+            &["opinions", id],
             &["view", id],
             &["brief", id],
             &["comments", id],
@@ -110,6 +132,7 @@ fn every_way_out(server: &Server, team: &Team, window: &str, id: &str) -> Vec<(S
     let real = team.real(id);
     for op in [
         json!({ "view": { "id": real } }),
+        json!({ "opinions": { "id": real } }),
         json!({ "brief": { "id": real, "part": null } }),
         json!({ "window": "basics" }),
         json!({ "window": { "rows": { "these": [real] } } }),
@@ -138,21 +161,28 @@ fn known<'a>(team: &'a Team, name: &str) -> Agent<'a> {
     agent
 }
 
-/// A vote is worth something only if nobody can follow another. So this writes a number and a
-/// word that stand nowhere else, and looks for them in every answer, in every table but one, in
-/// the notices and in a backup that is opened to look inside. At the end it has to find them, or
-/// it would have looked in the wrong places.
-#[test]
-fn no_number_gets_out_before_the_vote_is_over() {
+// One additional reader was never invited to either kind of round.
+fn private_round() -> (Team, String) {
     let window = Window::new(Arc::new(StandIn::default()), CopyKind::Test).unwrap();
     let key = window.key.clone();
     let server = Arc::new(Server::with(
         tempfile::TempDir::new().unwrap(),
         Some(window),
     ));
-    let team = Team::on(Arc::clone(&server));
-    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let team = Team::on(server);
     team.agent("agent-c");
+    (team, key)
+}
+
+/// A vote is worth something only if nobody can follow another. So this writes a number and a
+/// word that stand nowhere else, and looks for them in every answer, in every table but one, in
+/// the notices and in a backup that is opened to look inside. At the end it has to find them, or
+/// it would have looked in the wrong places.
+#[test]
+fn no_number_gets_out_before_the_vote_is_over() {
+    let (team, key) = private_round();
+    let server = Arc::clone(&team.server);
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
     let id = team.issue("How big is this?");
     let scale = |scale: &str| json!({ "scale": scale });
     team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
@@ -197,16 +227,7 @@ fn no_number_gets_out_before_the_vote_is_over() {
         all.map(|(place, _)| place.clone()).collect()
     };
     // The stream has told of this change, so it has told of the votes before it.
-    let newest = server.store.newest().unwrap().event;
-    let since = Instant::now();
-    while !streamed
-        .lock()
-        .unwrap()
-        .contains(&format!("\"at\":{newest}"))
-    {
-        assert!(since.elapsed() < Duration::from_secs(20), "{streamed:?}");
-        thread::sleep(Duration::from_millis(50));
-    }
+    wait_for_stream(&server, &streamed);
     let mut all = every_way_out(&server, &team, &key, &id);
     all.push(("the live stream".into(), streamed.lock().unwrap().clone()));
     drop(streamed);
@@ -280,4 +301,98 @@ fn no_number_gets_out_before_the_vote_is_over() {
         rest.starts_with(&format!("{}:", many[20])) && !rest.contains("See more"),
         "{rest}"
     );
+}
+
+#[test]
+fn nobody_sees_an_opinion_before_it_is_over() {
+    let (team, key) = private_round();
+    let server = Arc::clone(&team.server);
+    let (a, b) = (team.agent("agent-a"), team.agent("agent-b"));
+    let id = team.issue("What do you think?");
+    let round = team.owner(json!({"owner": {"request_opinions": {
+        "id": id, "who": ["agent-a", "agent-b"], "until": null,
+        "options": {"code": true, "docs": true, "brain": true, "second": false}
+    }}}));
+    let streamed = stream(&server, &key);
+    let payload = json!({
+        "advice": "do_it", "why": SAID[1], "steps": ["Compare versions"],
+        "risk": "A lost edit", "size": 271828.25, "read": []
+    });
+    let command = [
+        "opinion",
+        &id,
+        &round.to_string(),
+        "--answer",
+        &payload.to_string(),
+    ];
+    let first = a.does(&command);
+    wait_for_stream(&server, &streamed);
+    let mut all = every_way_out(&server, &team, &key, &id);
+    all.push(("reply".into(), first));
+    all.push(("stream".into(), streamed.lock().unwrap().clone()));
+    drop(streamed);
+    let real = team.real(&id);
+    let kind = nonlinear_core::TrashKind::Issue;
+    server.store.trash(&owner_ctx(), kind, &real).unwrap();
+    all.push((
+        "Trash".into(),
+        json!(server.store.trashed().unwrap()).to_string(),
+    ));
+    server.store.put_back(&owner_ctx(), kind, &real).unwrap();
+    for (place, text) in all {
+        assert!(SAID.iter().all(|s| !text.contains(s)), "{place}");
+    }
+    assert!(b.does(&["opinions", &id]).contains("1 of 2 answered"));
+    b.does(&command);
+    let over = a.does(&["opinions", &id]);
+    assert!(SAID.iter().all(|s| over.contains(s)), "{over}");
+    team.owner(json!({"owner": {"request_opinions": {
+        "id": id, "who": ["agent-a"], "until": null,
+        "options": {"code": true, "docs": true, "brain": true, "second": false}
+    }}}));
+    let newest = a.does(&["opinions", &id, "--limit", "1"]);
+    assert!(newest.contains("1 of 2 requests") && newest.contains("--live-offset 1"));
+    assert!(!newest.contains(SAID[1]));
+    let earlier = a.does(&["opinions", &id, "--limit", "1", "--live-offset", "1"]);
+    assert!(earlier.contains(SAID[1]) && !earlier.contains("--live-offset"));
+}
+
+#[test]
+fn an_opinion_points_to_the_page_only_while_the_agent_can_read_it() {
+    let (team, _) = private_round();
+    let agent = team.agent("agent-a");
+    let page = team.owner(json!({"new_page": {"name":"Notes","text":"Read this paragraph."}}));
+    let id = team.issue("Review the notes");
+    team.owner(json!({"owner": {"request_opinions": {
+        "id": id, "who": ["agent-a"], "until": null,
+        "options": {"code":false,"docs":true,"brain":false,"second":false,
+            "source":{"page":{"id":page,"project":null}}}
+    }}}));
+    let read = || agent.does(&["opinions", &id]);
+    let command = format!("non page {page}");
+    assert!(read().contains(&command));
+    assert!(
+        agent
+            .does(&["page", &page.to_string()])
+            .contains("Read this paragraph.")
+    );
+    team.server
+        .store
+        .change_page(
+            &owner_ctx(),
+            page.as_i64().unwrap(),
+            &nonlinear_wire::PageAction::Access {
+                private: true,
+                only_owner_writes: true,
+                suggests: false,
+                from: None,
+            },
+        )
+        .unwrap();
+    let denied = read();
+    assert!(
+        denied.contains("You can’t read the original page") && !denied.contains(&command),
+        "{denied}"
+    );
+    agent.fails(1, &["page", &page.to_string()]);
 }

@@ -1,0 +1,89 @@
+@layer screens {
+  .queue-filters,
+  .queue-main,
+  .queue-make,
+  .queue-others [data-key] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    overflow-wrap: anywhere;
+  }
+  .queue-filters {
+    padding: 0 18px 12px;
+
+    > span {
+      color: var(--mut);
+      margin-inline-start: auto;
+      font-size: 13px;
+    }
+  }
+  .queue-filters .button[aria-pressed=true],
+  .issues-bar > [data-pulls][aria-pressed=true],
+  .queue-screen .issues-bar > .button[aria-pressed=true] {
+    background: var(--soft);
+    --ko: var(--soft);
+    border-color: var(--acc);
+  }
+  .queue-screen {
+    container: issue / inline-size;
+    min-width: 0;
+  }
+  .queue-list .long-controls {
+    padding: 4px 18px;
+  }
+  .queue-row {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+
+    &:has(.queue-main[data-hovered]) {
+      background: var(--well);
+      --ko: var(--well);
+    }
+  }
+  .queue-main {
+    min-height: 32px;
+    flex: 1 1 450px;
+    min-width: 0;
+    font-size: 14px;
+
+    &[data-focus-visible] {
+      outline: 2px solid var(--acc);
+      outline-offset: 2px;
+    }
+    .issue-row-facts {
+      gap: 3px 10px;
+      font-size: 13px;
+      min-width: 0;
+
+      > span {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+      }
+    }
+  }
+  @container issue (width < 740px) {
+    .queue-main .issue-row-facts {
+      flex-basis: 100%;
+      justify-content: start;
+    }
+    .queue-main .issue-row-title {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .queue-filters {
+      gap: 4px;
+      padding-inline: 10px;
+    }
+  }
+  .queue-make {
+    font-size: 13px;
+  }
+  .queue-others {
+    flex-basis: 100%;
+    min-width: 0;
+    font-size: 14px;
+  }
+}

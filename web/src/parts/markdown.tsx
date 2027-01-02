@@ -12,6 +12,7 @@ import { Diagram } from './page/diagram.tsx'
 import { BlocksAround, DIAGRAM, ISSUES } from './page/blocks.ts'
 import { fileIn, FilesAround, PagePicture } from './page/files.tsx'
 import { markChanges, type ChangedPlace } from './changed.ts'
+import { ChangedPassages } from './changed-passages.tsx'
 import { costOf, endOfPart } from './in-parts.ts'
 import { useLinks, useOpenLink, webAddress, type LinksAround } from './link.tsx'
 import { breakLongWords, hiddenHyphen, slowIn, Words, type Slow } from './long-words.tsx'
@@ -108,7 +109,13 @@ export function Markdown({ text: written, comment, outside = false, isCopiedArou
   ) : (
     <>
       {slots.map(({ key, show }) => <Fragment key={key}>{show}</Fragment>)}
-      {places.length > 0 && !isWaiting && <p className="markdown-more">This text is too long to format or highlight changes.</p>}
+      {places.length > 0 && !isWaiting && (places.some(({ shows }) => shows)
+        // Of two texts side by side, each would say the same again.
+        ? <p className="markdown-more">This text is too long to format or highlight changes.</p>
+        : <>
+          <p className="markdown-more">This text is too long to format. These are the changes in it.</p>
+          <ChangedPassages places={places} />
+        </>)}
       <AsWritten key={text} text={text} line={isWaiting ? undefined : slots.find(({ key }) => key === 'search')?.line} />
     </>
   )
@@ -604,7 +611,7 @@ export function localLink(to: string, picture: boolean) {
   if (to.match(/\d+/g)?.some((digits) => !Number.isSafeInteger(Number(digits)))) return false
   if (/^\/(?:canvas|view|project)\/[1-9]\d*$/.test(to)) return true
   if (/^\/(?:docs|project\/[1-9]\d*\/pages)\?doc=[1-9]\d*$/.test(to)) return true
-  if (/^\/chats\?chat=[1-9]\d*$/.test(to)) return true
+  if (/^\/chats\?chat=[1-9]\d*(?:&said=[1-9]\d*)?$/.test(to)) return true
   const file = /^\/(?:issue\/([^/]+)\/)?file\/[1-9]\d*\?version=[1-9]\d*$/.exec(to)
   if (file) return file[1] === undefined || anId.test(file[1])
   const room = /^\/rooms\?room=([^&]+)(?:&post=([cm])[1-9]\d*)?$/.exec(to)

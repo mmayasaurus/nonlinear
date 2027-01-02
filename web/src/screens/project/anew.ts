@@ -37,6 +37,12 @@ export function afterDraft(prev: AnewState, draft: UpdateDraft | null): AnewStat
   }
 }
 
+/** The owner looks at another author's draft. Nobody changed anything, but a press in this moment was still
+    meant for the draft before it. */
+export function otherDraft(prev: AnewState, draft: UpdateDraft | null): AnewState {
+  return { ...beginAnew(draft), changes: prev.changes + 1 }
+}
+
 /** Notes what is being sent from here, so its answer isn't taken for somebody else's change. */
 export function expectingSent(prev: AnewState, says: Says | null): AnewState {
   return { ...prev, sent: isSame(prev.draft, says) ? null : { says, isGoing: true } }
@@ -48,9 +54,14 @@ export function sentDone(prev: AnewState, ok: boolean): AnewState {
   return { ...prev, sent: ok ? { ...prev.sent, isGoing: false } : null }
 }
 
-export function useAnew(draft: UpdateDraft | null) {
+/** `which`: whose draft it is. */
+export function useAnew(draft: UpdateDraft | null, which = '') {
   const [now, setNow] = useState<AnewState>(() => beginAnew(draft))
-  if (!isSame(draft, now.draft)) setNow((prev) => afterDraft(prev, draft))
+  const [shown, setShown] = useState(which)
+  if (shown !== which) {
+    setShown(which)
+    setNow((prev) => otherDraft(prev, draft))
+  } else if (!isSame(draft, now.draft)) setNow((prev) => afterDraft(prev, draft))
   const changed = useRef(-Infinity)
   useLayoutEffect(() => {
     // The page opens with 0. Nothing changed then.

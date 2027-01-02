@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { UpdateDraft } from '../planning/made-of.ts'
-import { afterDraft, beginAnew, expectingSent, sentDone } from './anew.ts'
+import { afterDraft, beginAnew, expectingSent, otherDraft, sentDone } from './anew.ts'
 
 const draft = (text: string, health: UpdateDraft['health'] = 'on_track', drafted_by = 'agent-a'): UpdateDraft => ({
   id: 1, health, text, drafted_by, at: 1, done_since: [],
@@ -74,4 +74,9 @@ test('an external draft that arrives after a save settled drops the stale expect
   expect(state.changes).toBe(1)
   state = afterDraft(state, draft('Mine'))
   expect(state.changes).toBe(2)
+})
+
+test('looking at another author’s draft isn’t told as a change, but a press right then was meant for the one before', () => {
+  const state = otherDraft(beginAnew(draft('First')), draft('Mine', 'at_risk', 'owner'))
+  expect(state).toMatchObject({ before: null, sent: null, changes: 1 })
 })

@@ -371,7 +371,7 @@ fn only_a_change_of_the_outside_warning_takes_a_line_of_history() {
 }
 
 #[test]
-fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_comment() {
+fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_note_reply() {
     let b = Bench::quick();
     common::seed(
         &b,
@@ -380,7 +380,7 @@ fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_comment() {
         SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 100000)
         INSERT INTO events(id, at, actor, kind, before, after, op, step)
         SELECT i+100, i, CASE i % 2000 WHEN 1 THEN 'owner' WHEN 2 THEN 'crew:1' ELSE 'system' END,
-               'comment.add', 'null', 'null', 'comment', i+100 FROM n",
+               'note.answer', 'null', 'null', 'answer_note', i+100 FROM n",
     );
     let asked = common::listen_to_reading(&b);
     for by in [HistoryBy::Owner, HistoryBy::Agents] {
@@ -405,7 +405,7 @@ fn a_filtered_page_skips_other_authors_and_looks_for_no_undo_of_a_comment() {
         assert!(!plan.iter().any(|s| s.contains("TEMP B-TREE")), "{plan:?}");
     }
     assert!(!queries.iter().any(|q| q.contains("WHERE undoes =")));
-    // All fifty comments from the crew have the same author.
+    // All fifty replies from the crew have the same author.
     let names = queries
         .iter()
         .filter(|q| q.contains("SELECT name FROM crew WHERE id"))

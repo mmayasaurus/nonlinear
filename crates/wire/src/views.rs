@@ -424,6 +424,9 @@ pub struct Notice {
     /// Screen versions the owner changed by hand, for their designer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub screens: Vec<i64>,
+    /// What the owner picked on a canvas, by the event, for whoever made one of the ideas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<i64>,
     /// Claim and the change that brought a shared path to its attention.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overlaps: Vec<(i64, i64)>,
@@ -436,7 +439,10 @@ pub struct Notice {
     /// Triage comments to acknowledge after the reply arrives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub triage: Vec<i64>,
-    /// The votes that it asks the agent for.
+    /// Issue and revision of each review waiting for this agent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<(i64, i64)>,
+    /// Positive numbers acknowledge invitations, negative numbers summary requests.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub votes: Vec<i64>,
     /// The owner's rules that it tells, each with its version. Zero if the rule doesn't

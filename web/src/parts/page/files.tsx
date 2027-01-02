@@ -35,6 +35,8 @@ export interface FilesHere {
   /** With these, files can be put in. They begin to go to the server at once, and get a key each.
       `data`: from a paste or a drop. Nothing, if there is none in it. */
   attach?: (from: DataTransfer | readonly File[], isPasted?: boolean) => readonly string[] | undefined
+  /** Says why none can be put in now, before somebody has chosen one. Without it one can. */
+  refuse?: () => void
   /** The keys of those that aren't there yet, and what shows for one. */
   going?: readonly string[]
   show?: (key: string) => ReactNode

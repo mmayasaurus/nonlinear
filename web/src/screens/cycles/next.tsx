@@ -19,12 +19,18 @@ import { CycleFrame, cycleTabs, nameOf, OneCycle, Usual, whenItEnds, type CycleC
 /** The first and the last day of a cycle. */
 export type CycleDays = Pick<Cycle, 'starts_on' | 'ends_on'>
 
+// Keep at least one day in the preceding cycle. Only “Start now” can close it today.
+export function firstAllowed(previous: CycleDays | undefined, today: string) {
+  return previous ? later(previous.starts_on > today ? previous.starts_on : today, { days: 1 }) : today
+}
+
 export interface CycleNextProps extends CycleHrefs {
   chooser?: CycleChooser
   plannedCycles?: readonly PickerChoice<number>[]
   onSelect?: (id: number) => void
   /** The planned cycle being shown. */
   cycle: Cycle
+  previous?: CycleDays | undefined
   planned?: number
   /** The one that runs, and how many of its issues are still open. */
   running: { cycle: Cycle; open: number } | null
@@ -55,7 +61,7 @@ export function CycleNext(props: CycleNextProps) {
 
 const same = (a: CycleDays, b: CycleDays) => a.starts_on === b.starts_on && a.ends_on === b.ends_on
 
-function Inside({ next, plannedCycles, onSelect, carry, cycle, planned: count, running, usual, issues, today, onShow, onDays, onBegin, off }: CycleNextProps & { next: boolean }) {
+function Inside({ previous, next, plannedCycles, onSelect, carry, cycle, planned: count, running, usual, issues, today, onShow, onDays, onBegin, off }: CycleNextProps & { next: boolean }) {
   const heading = plannedCycles && plannedCycles.length > 1 && onSelect
     ? <Picker label="Planned cycle" none="" look="plain" caret choices={plannedCycles} value={cycle.id} onChange={onSelect} />
     : <Words>{nameOf(cycle)}</Words>
@@ -64,16 +70,15 @@ function Inside({ next, plannedCycles, onSelect, carry, cycle, planned: count, r
   const days = useGoesOn<CycleDays>({ starts_on: cycle.starts_on, ends_on: cycle.ends_on }, same)
   const { starts_on, ends_on } = days.now
   const [short, watch] = useNarrow(SMALL)
-  const pick = <CycleDateButtons value={days.now} fixedStart={!running} short={short} today={today} off={off}
-    least={running ? later(running.cycle.ends_on, { days: 1 }) : cycle.starts_on}
+  const neighbor = previous ?? running?.cycle
+  const pick = <CycleDateButtons value={days.now} fixedStart={!neighbor} short={short} today={today} off={off}
+    least={firstAllowed(neighbor, today)}
     onPick={(now) => {
       if (same(now, days.now)) return
       const over = days.sent(now)
       onDays(now, days.now).then(over, over)
     }} />
-  const why = !running ? undefined
-    : running.cycle.starts_on >= today ? 'The current cycle needs at least one day.'
-    : ends_on > later(today, { days: 55 }) ? 'Choose an earlier end date to keep this cycle within eight weeks.' : undefined
+  const why = running && running.cycle.starts_on >= today ? 'The current cycle must last at least one day.' : undefined
   const begin = <Button isDisabled={!running} off={off ?? why} onPress={onBegin}>Start now…</Button>
   return (
     <OneCycle>
@@ -92,7 +97,7 @@ function Inside({ next, plannedCycles, onSelect, carry, cycle, planned: count, r
                   </div>
                   <p><strong>{strong}.</strong> {before} {running && running.open > 0 && <span className="plan-quiet">{number(running.open)} open in cycle {running.cycle.number}.</span>}</p>
                 </section>
-                {next && <section aria-label="Cycle dates" className="cycle-days">{pick}{begin}</section>}
+                <section aria-label="Cycle dates" className="cycle-days">{pick}{next && begin}</section>
               </> : <>
                 <section aria-label="Planned work">
                   <p className="plan-quiet">{range(starts_on, ends_on, today)}</p>
@@ -109,10 +114,10 @@ function Inside({ next, plannedCycles, onSelect, carry, cycle, planned: count, r
                     </p>
                   )}
                 </section>
-                {next && <section aria-label="Cycle dates" className="cycle-part">
+                <section aria-label="Cycle dates" className="cycle-part">
                   <h3>Cycle dates</h3>
                   {pick}
-                </section>}
+                </section>
                 {next && <section aria-label="Start now" className="cycle-part">
                   {begin}
                   {running && <p className="cycle-note plan-quiet">Cycle {running.cycle.number} will end today. {carry === false ? 'Open issues will stay in that cycle.' : 'Open issues will move here, except those in Backlog or Triage.'}</p>}

@@ -666,7 +666,7 @@ fn work_to_check(conn: &Connection, issue: i64) -> Result<Vec<i64>, CoreError> {
              (SELECT op IS NOT 'check' FROM events WHERE issue_id = issues.id AND {moved}
                   AND (kind = 'issue.team' OR before ->> 'kind' IS NOT after ->> 'kind')
               ORDER BY id DESC LIMIT 1))",
-        moved = crate::pull_moves::MOVED
+        moved = crate::teams::status_moved()
     );
     Ok(conn
         .prepare_cached(&sql)?
@@ -717,6 +717,7 @@ fn same_place(
     let sql = format!(
         "WITH ours(run, wrapper, folder, here) AS ({ours})
          SELECT max(CASE WHEN work.run = ours.run OR (ours.wrapper IS NULL AND work.wrapper = ours.run)
+                         OR (work.wrapper IS NULL AND work.run = ours.wrapper)
                          THEN crew.name END),
                 coalesce(max(work.folder IN (ours.folder, ours.here)), 0)
          FROM ours JOIN work_places work ON work.issue_id = ?1
@@ -809,6 +810,21 @@ fn how_it_worked(conn: &Connection, issue: i64, crew: i64) -> Result<String, Cor
         ));
     }
     Ok(format!("You worked on {id}"))
+}
+
+/// A review leaves the claim with the writer. Even a second name in the
+/// same run cannot give that writer an independent review.
+pub(crate) fn may_review(conn: &Connection, issue: &Found, crew: i64) -> Result<(), CoreError> {
+    let checker = Checker::OnShift(crew);
+    if own_part(conn, issue, crew, &work_to_check(conn, issue.id)?, checker)?.is_some()
+        || same_place(conn, issue.id, checker)?.0.is_some()
+    {
+        return Err(own_work(format!(
+            "You worked on {}, so another reviewer must check it.",
+            issue.name
+        )));
+    }
+    Ok(())
 }
 
 /// Refuses a claim to check an issue to whoever may not check it. It only

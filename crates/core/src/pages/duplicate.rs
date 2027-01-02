@@ -86,7 +86,8 @@ fn copy(tx: &Tx, page: i64, parent: Option<i64>) -> Result<i64, CoreError> {
     // Agents can do the same with it: suggest, and decide on suggestions.
     c.execute(
         "INSERT INTO settings(key,value) SELECT its.name||?2,s.value
-         FROM (SELECT 'page.suggest.' AS name UNION ALL SELECT 'page.decide.') its JOIN settings s ON s.key=its.name||?1",
+         FROM (SELECT 'page.suggest.' AS name UNION ALL SELECT 'page.decide.'
+             UNION ALL SELECT 'page.only.') its JOIN settings s ON s.key=its.name||?1",
         params![page, id],
     )?;
     // A link leads where the original's leads, also if that page has another name by now.

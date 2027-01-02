@@ -142,20 +142,27 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
-        "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
-        | "issue.type" => (&[Part::Inbox], Others::None),
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        // Its canvases go with it, and their screens wear the styles of the project.
+        "issue.project" => (&[Part::Inbox, Part::Canvases], Others::None),
         "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
             (&[Part::Teams, Part::Inbox], Others::None)
         }
-        "automation.skip" | "automation.save" | "template.save" => (&[Part::Teams], Others::None),
+        "automation.skip" | "automation.unskip" | "automation.save" | "template.save" => {
+            (&[Part::Teams], Others::None)
+        }
         "automation.trash" | "automation.put_back" => {
             (&[Part::Teams, Part::Trash, Part::Inbox], Others::None)
         }
         "template.trash" | "template.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
         // Each row of the team has its estimate only while the team shows them.
-        "team.estimates" => (&[Part::Teams], Others::OfTeam),
-        "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
+        "team.reviewers" | "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "opinion.ask" | "opinion.say" | "opinion.writer" => (&[], Others::None),
+        "opinion.end" | "opinion.summary" => (&[Part::Inbox], Others::None),
+        "issue.review" | "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
         "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
             (&[Part::Teams], Others::None)
@@ -163,7 +170,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "house_rule.save" => (&[Part::Rules], Others::None),
         "house_rule.trash" | "house_rule.put_back" => (&[Part::Rules, Part::Trash], Others::None),
         "issue.milestone" => (&[], Others::None),
-        "milestone.save" | "project.waits_for" | "update.publish" => {
+        "milestone.save" | "project.waits_for" | "update.publish" | "update.edit" => {
             (&[Part::Projects], Others::None)
         }
         "update.draft" | "update.discard" => (&[Part::Projects, Part::Inbox], Others::None),
@@ -192,6 +199,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             // A cycle can lose its last issue by it, or get one again.
             &[
                 Part::Asks,
+                Part::Canvases,
                 Part::Inbox,
                 Part::Teams,
                 Part::Trash,
@@ -199,7 +207,9 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             ],
             Others::Naming,
         ),
+        "status.trash" | "status.put_back" => (&[Part::Teams, Part::Trash], Others::None),
         "status.add"
+        | "status.type"
         | "status.hidden"
         | "status.position"
         | "status.rename"
@@ -297,8 +307,10 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "docs_folder.trash" | "docs_folder.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
-        | "requests.forget" | "session.watch" => (&[], Others::None),
+        "house_rule.told" | "triage.told" | "review.told" | "opinion.told" | "vote.told"
+        | "claim.ask_handoff" | "claim.told" | "requests.forget" | "session.watch" => {
+            (&[], Others::None)
+        }
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.
@@ -347,11 +359,15 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         // ---- Chats with AI models. The words of an answer come another way as they are
         // written: only its end is an event. ----
         "company_key.change" | "company_key.limit" | "company_key.pick" | "chat.again"
-        | "chat.refresh" | "chat.refreshed" | "chat.brought" | "chat.keep" | "chat.answer"
-        | "chat.model" | "chat.name" | "chat.new" | "chat.say" | "chat.tune"
-        | "chat.offer_choice" | "chat.took_offer" | "mac_engine.change" | "mac_model.add"
-        | "mac_model.away" | "mac_model.back" | "mac_model.change" | "mac_model.open"
-        | "tuning.usual" => (&[Part::Chats], Others::None),
+        | "chat.refresh" | "chat.refreshed" | "chat.keep" | "chat.answer" | "chat.model"
+        | "chat.name" | "chat.new" | "chat.say" | "chat.tune" | "chat.offer_choice"
+        | "chat.took_offer" | "mac_engine.change" | "mac_model.add" | "mac_model.away"
+        | "mac_model.back" | "mac_model.change" | "mac_model.open" | "tuning.usual" => {
+            (&[Part::Chats], Others::None)
+        }
+        "chat.branch" | "chat.brought" | "chat.chapter" => {
+            (&[Part::Chats, Part::Prefs], Others::None)
+        }
         "issue.reaction" => (&[Part::Inbox], Others::None),
         "own_field.save" | "own_field.trash" | "own_field.put_back" => {
             (&[Part::Fields, Part::Trash], Others::OfField)
@@ -376,7 +392,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         }
         // A reply can be to a suggestion, which shows with its page.
         "note.add" | "note.answer" => (&[Part::Notes, Part::Inbox, Part::Pages], Others::None),
-        "note.issue" | "note.pin" | "note.place" | "note.settle" | "note.seen" => {
+        "note.issue" | "note.pin" | "note.place" | "note.state" | "note.settle" | "note.seen" => {
             (&[Part::Notes], Others::None)
         }
         "note.trash" | "note.put_back" => (
@@ -431,6 +447,7 @@ const SINCE: &str = "
             WHEN 'issue.parent' THEN after ->> 'parent'
             WHEN 'team.who_checks' THEN after ->> 'team'
             WHEN 'team.proof_rules' THEN after ->> 'team'
+            WHEN 'team.reviewers' THEN after ->> 'team'
             WHEN 'team.estimates' THEN after ->> 'team'
             WHEN 'team.trash' THEN after ->> 'team'
             WHEN 'team.put_back' THEN after ->> 'team'
@@ -624,9 +641,18 @@ fn said_before(
              WHERE issue_id = (SELECT issue_id FROM attachments WHERE id = ?1)
                  AND attachment_id = ?1"
         }
+        // What was told counts towards the agent's limit for an hour, so whatever
+        // else other agents said to it may have to wait longer now.
         "room.told" => {
-            "SELECT comment_id, message_id FROM room_names
-             WHERE id IN (SELECT value FROM json_each(?1))"
+            "WITH told AS (SELECT id, crew_id FROM room_names
+                 WHERE id IN (SELECT value FROM json_each(?1)))
+             SELECT comment_id, message_id FROM room_names WHERE id IN (SELECT id FROM told)
+             UNION
+             SELECT comment_id, message_id FROM room_names
+             WHERE told_at IS NULL AND read_at IS NULL AND by_crew IS NOT NULL
+                 AND (crew_id IN (SELECT crew_id FROM told)
+                     OR (crew_id IS NULL AND issue_id IN (SELECT issue_id FROM claims
+                         WHERE crew_id IN (SELECT crew_id FROM told) AND ended_at IS NULL)))"
         }
         // A file says that it comes from outside if its issue does.
         "issue.outside" => {

@@ -520,6 +520,14 @@ fn number_field(name: &str) -> nonlinear_wire::OwnField {
 }
 
 fn owner_ops() -> Vec<OwnerOp> {
+    let opinions = || nonlinear_wire::OpinionOptions {
+        code: true,
+        docs: true,
+        brain: true,
+        second: false,
+        question: None,
+        source: None,
+    };
     let crew = NewCrew {
         name: "agent-x".into(),
         family: "x".into(),
@@ -594,10 +602,16 @@ fn owner_ops() -> Vec<OwnerOp> {
             )
             .unwrap(),
         ),
+        OwnerOp::CanvasBack {
+            canvas: 1,
+            to: 1,
+            seen: 2,
+        },
         OwnerOp::ScreenBack {
             canvas: 1,
             thing: 2,
             version: 1,
+            seen: None,
         },
         OwnerOp::AskScreens(
             serde_json::from_value(
@@ -742,6 +756,9 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),
+        OwnerOp::RestoreShown(vec![ShownInTrash {
+            kind: TrashKind::Issue, id: issue().id, event: 1, shared_projects: vec![],
+        }]),
         OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(vec![ShownInTrash {
             kind: TrashKind::Fact,
             id: "1".into(),
@@ -763,6 +780,31 @@ fn owner_ops() -> Vec<OwnerOp> {
             to: common::window_ops::automation("Welcome"),
             before: None,
         },
+        OwnerOp::RequestOpinions {
+            id: id(),
+            who: vec![],
+            until: None,
+            options: opinions(),
+        },
+        OwnerOp::BuildOpinion(nonlinear_wire::OpinionPlan {
+            id: id(),
+            round: 1,
+            from: String::new(),
+            description: "Plan".into(),
+            existing: vec![],
+            done_means: vec![],
+            parts: vec![],
+        }),
+        OwnerOp::AskAboutIdea(nonlinear_wire::OpinionIdea {
+            team: "TST".into(),
+            project: 1,
+            idea: String::new(),
+            who: vec![],
+            until: None,
+            options: opinions(),
+        }),
+        OwnerOp::EndOpinions { round: 0 },
+        OwnerOp::ChooseSummaryWriter { round: 0, name: "agent-a".into() },
         OwnerOp::AskForVote {
             ids: vec!["TST-1".into()],
             who: vec!["agent-a".into()],
@@ -787,6 +829,7 @@ fn owner_ops() -> Vec<OwnerOp> {
             not_a_key: true,
         },
         OwnerOp::SaveTemplate {
+            replace: None,
             from: None,
             to: nonlinear_wire::IssueTemplate {
                 name: "Bug".into(),
@@ -904,7 +947,9 @@ fn agent_ops() -> Vec<(Op, bool)> {
     let notice = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -970,7 +1015,35 @@ fn agent_ops() -> Vec<(Op, bool)> {
             },
             true,
         ),
+        (
+            Op::Opinions {
+                id: id(),
+                limit: None,
+                offset: None,
+            },
+            true,
+        ),
+        (
+            Op::Opinion {
+                id: id(),
+                round: 0,
+                reply: nonlinear_wire::OpinionReply::Summary(nonlinear_wire::OpinionSummary {
+                    agree: vec![],
+                    differ: vec![],
+                    questions: vec![],
+                }),
+            },
+            false,
+        ),
         (Op::Roadmap, true),
+        (Op::Reviews { id: id() }, true),
+        (
+            Op::Review {
+                id: id(),
+                change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+            },
+            false,
+        ),
         (
             Op::Votes {
                 id: None,
@@ -1132,6 +1205,7 @@ fn agent_ops() -> Vec<(Op, bool)> {
                 version: None,
                 part: None,
                 to_save: None,
+                beside: None,
             },
             true,
         ),
@@ -1332,9 +1406,19 @@ fn agent_ops() -> Vec<(Op, bool)> {
         (Op::Projects, true),
         (
             Op::ProjectPlan {
+                before: None,
                 project: "1".into(),
             },
             true,
+        ),
+        (
+            Op::EditUpdate {
+                project: "1".into(),
+                revision: 1,
+                health: nonlinear_wire::ProjectHealth::AtRisk,
+                text: "A correction.".into(),
+            },
+            false,
         ),
         (
             Op::DraftUpdate {
@@ -1566,7 +1650,7 @@ async fn the_read_only_key_can_read_but_not_change() {
         let answer = s.call(&reader, serde_json::to_value(&op).unwrap()).await;
         match (&op, looks) {
             // It isn't on shift, so there is nothing to offer it.
-            (Op::Rooms, _) => assert_eq!(answer.status, 403),
+            (Op::Rooms | Op::Reviews { .. }, _) => assert_eq!(answer.status, 403),
             (Op::Repo { .. }, _) => assert_eq!(answer.status, 404),
             (Op::Next { .. } | Op::Folder { .. }, _) => assert_eq!(answer.status, 400, "{op:?}"),
             // The read-only call to create it was refused.
@@ -1681,8 +1765,9 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             Op::Started { .. } => 400,
             // Nothing to offer before the agent is on shift.
             Op::Next { .. } | Op::Judge { .. } => 400,
-            // No vote runs.
-            Op::Vote { .. } => 400,
+            // No vote and no review runs.
+            Op::Opinion { .. } => 404,
+            Op::Vote { .. } | Op::Review { .. } => 400,
             // The question has its answer by then.
             Op::AskNotNeeded { .. } => 400,
             // There is no such folder.
@@ -1694,6 +1779,8 @@ async fn every_call_does_its_work_for_an_agent_and_none_of_it_as_nonlinear() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No update has been published yet.
+            Op::EditUpdate { .. } => 400,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             Op::Check { .. } => 409,
@@ -1734,10 +1821,12 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::Unclaim { .. }
             | Op::Ask(_)
             | Op::AskAnswered { .. } => 403,
+            Op::Opinion { .. } => 403,
             Op::ReadNew
             | Op::Next { .. }
             | Op::Check { .. }
             | Op::Judge { .. }
+            | Op::Review { .. }
             | Op::Vote { .. }
             | Op::Folder { .. }
             | Op::EditFolder { .. } => 400,
@@ -1746,6 +1835,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             | Op::AttachText { .. }
             | Op::CanvasPicture(_)
             | Op::AnswerSuggestions(_) => 404,
+            // No update has been published yet.
+            Op::EditUpdate { .. } => 400,
             // No window is open that could draw it.
             Op::CanvasShot(_) | Op::CanvasCheck(_) => 503,
             _ => 200,
@@ -1777,11 +1868,17 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::CycleDates { .. }
             | OwnerOp::AskForVote { .. }
             | OwnerOp::DiscardUpdate { .. } => 400,
+            OwnerOp::BuildOpinion(_)
+            | OwnerOp::AskAboutIdea(_)
+            | OwnerOp::RequestOpinions { .. } => 400,
+            OwnerOp::EndOpinions { .. } | OwnerOp::ChooseSummaryWriter { .. } => 404,
             OwnerOp::EndVote { .. } | OwnerOp::SettleVote { .. } => 404,
             // This rule has no schedule or runs yet.
             OwnerOp::SkipAutomation { .. } | OwnerOp::UndoAutomation { .. } => 400,
             // Nobody has worked on the issue in a folder.
             OwnerOp::PlaceNote { .. } => 400,
+            // The canvas isn't at the change that this preview showed.
+            OwnerOp::CanvasBack { .. } => 400,
             // No font was sent.
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
@@ -4006,11 +4103,20 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
             | WindowOp::KeyModels { .. }
             | WindowOp::PickKeyModel { .. }
             | WindowOp::CodeLook { .. }
+            | WindowOp::PullReview { .. }
+            | WindowOp::ReviewFile { .. }
+            | WindowOp::SendReview(_)
+            | WindowOp::IssueForPull { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. }
             | WindowOp::CodeSave { .. }
             | WindowOp::CodeTree { .. }
+            // Nothing has run here.
+            | WindowOp::CodeRunText { .. }
+            | WindowOp::CodeRunStop { .. }
+            | WindowOp::CodeRunLast { .. }
+            | WindowOp::CodeRunSend { .. }
             | WindowOp::OpenTool { .. }
             | WindowOp::ShowKeptCopies
             | WindowOp::NonLink
@@ -4053,10 +4159,14 @@ async fn the_window_key_opens_everything_the_owner_may_do() {
                 | ChatOp::MacDiscover { .. }
                 | ChatOp::BringIn { .. }
                 | ChatOp::BringFind { .. }
-                | ChatOp::KeepConversations { .. },
+                | ChatOp::KeepConversations { .. }
+                // The only message there hasn't been sent yet.
+                | ChatOp::Branch { .. },
             ) => 400,
+            // No reply changed a file.
+            WindowOp::Chats(ChatOp::TurnFile { .. } | ChatOp::TurnFiles { .. }) => 404,
             // A window key alone cannot give a test server a native permission pane.
-            WindowOp::Chats(ChatOp::WorkPane { .. }) => 403,
+            WindowOp::Chats(ChatOp::WorkPane { .. }) | WindowOp::CodeRunPane { .. } => 403,
             // A window still needs this project’s current orchestrator.
             WindowOp::Chats(ChatOp::Lead { .. }) => 403,
             WindowOp::Chats(ChatOp::TakeOffer { .. } | ChatOp::LeaveOffer { .. }) => 400,
@@ -4081,6 +4191,7 @@ fn sets_something(op: &WindowOp) -> bool {
             ChatOp::Models
             | ChatOp::List(_)
             | ChatOp::Open { .. }
+            | ChatOp::Permissions
             | ChatOp::WhoWorks
             | ChatOp::MacEngines
             | ChatOp::MacModels
@@ -4089,11 +4200,17 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::Kept { .. }
             | ChatOp::Plan { .. }
             | ChatOp::Offers { .. }
+            | ChatOp::TurnFile { .. }
+            | ChatOp::TurnFiles { .. }
+            | ChatOp::SaidAt { .. }
             | ChatOp::MacKey { .. } => false,
             ChatOp::Refresh { .. }
             | ChatOp::Lead { .. }
             | ChatOp::TakeOffer { .. }
-            | ChatOp::LeaveOffer { .. } => true,
+            | ChatOp::LeaveOffer { .. }
+            | ChatOp::Branch { .. }
+            | ChatOp::Suggestion { .. }
+            | ChatOp::Chapter { .. } => true,
             ChatOp::New { .. }
             | ChatOp::Say { .. }
             | ChatOp::GoOn { .. }
@@ -4120,7 +4237,12 @@ fn sets_something(op: &WindowOp) -> bool {
             | ChatOp::WorkPane { .. } => true,
         },
         WindowOp::CodeDraft { .. }
+        | WindowOp::CodeRunPane { .. }
+        | WindowOp::CodeRunStop { .. }
+        | WindowOp::CodeRunSend { .. }
         | WindowOp::CodeSave { .. }
+        | WindowOp::SendReview(_)
+        | WindowOp::IssueForPull { .. }
         | WindowOp::StopRunning { .. }
         | WindowOp::FinishShapes { .. }
         | WindowOp::CutOut { .. }
@@ -4172,6 +4294,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::DecideFrom { .. }
         | WindowOp::ListRoom { .. }
         | WindowOp::SeenRoom { .. }
+        | WindowOp::SawPage { .. }
         | WindowOp::SetCrewTalk { .. }
         | WindowOp::PreviewUndo { .. }
         | WindowOp::ChangeFinding(_)
@@ -4206,6 +4329,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::PagesMap { .. }
         | WindowOp::IssuesLines { .. }
         | WindowOp::FarPicture { .. }
+        | WindowOp::PageSince { .. }
         | WindowOp::PageNamedIn { .. }
         | WindowOp::IssuePageLinks { .. }
         | WindowOp::TextPageLinks { .. }
@@ -4264,6 +4388,7 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::BeforeJoin { .. }
         | WindowOp::GitHub
         | WindowOp::ReposToChoose
+        | WindowOp::ReviewQueue { .. }
         | WindowOp::GitWork { .. }
         | WindowOp::WhereItWouldStart { .. }
         | WindowOp::SharedWork { .. }
@@ -4272,11 +4397,16 @@ fn sets_something(op: &WindowOp) -> bool {
         | WindowOp::Fit { .. }
         | WindowOp::CodeFolders { .. }
         | WindowOp::CodeLook { .. }
+        | WindowOp::PullReview { .. }
+        | WindowOp::ReviewFile { .. }
         | WindowOp::CodeFile { .. }
         | WindowOp::CodeFind { .. }
         | WindowOp::CodeOpen { .. }
         | WindowOp::CodeDrafts { .. }
         | WindowOp::CodeTree { .. }
+        | WindowOp::CodeRuns { .. }
+        | WindowOp::CodeRunText { .. }
+        | WindowOp::CodeRunLast { .. }
         | WindowOp::OpenTool { .. }
         | WindowOp::Drafts
         | WindowOp::DraftsNamed { .. }
@@ -4522,11 +4652,15 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::LinearKey
             // The folders of today have nothing to do with a copy from another day.
             | WindowOp::CodeLook { .. }
+            | WindowOp::PullReview { .. }
+            | WindowOp::ReviewFile { .. } | WindowOp::SendReview(_) | WindowOp::IssueForPull { .. }
             | WindowOp::CodeFile { .. }
             | WindowOp::CodeFind { .. }
             | WindowOp::CodeOpen { .. } | WindowOp::CodeDrafts { .. } | WindowOp::CodeDraft { .. } | WindowOp::CodeSave { .. } | WindowOp::CodeTree { .. }
             | WindowOp::OpenTool { .. } => 403,
             WindowOp::NonLink
+            | WindowOp::CodeRunText { .. }
+            | WindowOp::CodeRunLast { .. }
             | WindowOp::ShowFolder { .. }
             | WindowOp::SaveMade { .. }
             | WindowOp::KeyModels { .. }
@@ -4541,7 +4675,7 @@ async fn a_copy_that_can_only_be_looked_at_changes_nothing() {
             | WindowOp::BeforeJoin { .. }
             | WindowOp::HistoryTexts { .. }
             | WindowOp::Chats(
-                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. },
+                ChatOp::Open { .. } | ChatOp::MacBefore { .. } | ChatOp::MacKey { .. } | ChatOp::Offers { .. } | ChatOp::TurnFile { .. } | ChatOp::TurnFiles { .. },
             ) => 404,
             _ => 200,
         };

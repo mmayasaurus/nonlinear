@@ -295,7 +295,7 @@ fn decide(tx: &Tx, issue: &Found, answer: &TriageAnswer) -> Result<(), CoreError
     let to = match answer {
         TriageAnswer::Take { to } => {
             let mut choices = tx.conn.prepare(
-                "SELECT id, name FROM statuses WHERE team_id=?1
+                "SELECT id, name FROM statuses WHERE trashed_at IS NULL AND team_id=?1
                  AND kind IN ('todo','backlog') AND NOT hidden",
             )?;
             let mut chosen = None;

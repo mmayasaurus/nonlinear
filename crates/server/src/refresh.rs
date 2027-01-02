@@ -24,11 +24,13 @@ pub(super) fn act(
             action,
             RefreshAction::Now | RefreshAction::Accept(_) | RefreshAction::GoBack { .. }
         )
-        && app.store.work_stopped()
+        && !can_start(app)
     {
-        return Err(Refusal::invalid(
-            "Everything is stopped. Choose Resume work in Crew before refreshing the context.",
-        ));
+        return Err(Refusal::invalid(if app.store.work_stopped() {
+            "Everything is stopped. Choose Resume work in Crew before refreshing the context."
+        } else {
+            "Context couldn’t refresh. Wait a moment and try again."
+        }));
     }
     if !repeat && *action != RefreshAction::Skip && !idle(app, chat)? {
         return Err(Refusal::invalid(
@@ -107,7 +109,7 @@ pub(super) fn tick(app: &Arc<App>) {
     let due = {
         let mut book = app.talks.book();
         // A waiting refresh stays and goes on once the owner resumes work.
-        if book.paused || app.store.work_stopped() {
+        if book.paused || !can_start(app) {
             return;
         }
         let now = Instant::now();
@@ -175,17 +177,26 @@ fn account_program(
         })
         .ok_or(TalkError::SignIn)?;
     let stop = &app.asked.stop;
+    if !can_start(app) {
+        return Err(TalkError::Failed);
+    }
     if !matches!(provider.sign_in(&found, stop), Some(SignedIn::Plan)) {
         return Err(TalkError::SignIn);
     }
-    if let Some(work) = work {
+    if let Some(work) = &work {
         work.check(app)?;
         work.verify_rules(app, stop)?;
+    }
+    if !can_start(app) || app.talks.book().paused {
+        return Err(TalkError::Failed);
+    }
+    if let Some(work) = work {
         // Create the receiving thread in the right folder without any
         // tools. Only a verified resume can use the original work grant.
         if run.their_id.is_none() {
             return provider.start(chat, work.path(), run, Some(&found), stop);
         }
+        work.starting(app);
         provider.start_work(&found, run, stop, work)
     } else {
         provider.start(
@@ -211,10 +222,7 @@ fn idle(app: &App, chat: i64) -> Result<bool, CoreError> {
     let book = app.talks.book();
     Ok(!book.paused
         && runner::idle(&book, chat)
-        && book
-            .work
-            .get(&chat)
-            .is_none_or(|w| !w.view(&book.rights).asking))
+        && book.work.get(&chat).is_none_or(|w| !w.asking()))
 }
 
 fn retire(app: &Arc<App>, chat: i64) {
@@ -265,13 +273,10 @@ struct Attempt<'a> {
 fn handoff_run(mut run: ChatToRun, approved: Option<nonlinear_core::ChatContext>) -> ChatToRun {
     run.their_id = None;
     run.instructions.clear();
-    if let Some(context) = approved {
-        run.context = nonlinear_core::ChatContext {
-            memory: false,
-            read_only: false,
-            ..context
-        };
-    }
+    run.context = nonlinear_core::ChatContext {
+        rules: approved.unwrap_or(run.context).rules,
+        ..Default::default()
+    };
     run
 }
 
@@ -280,8 +285,7 @@ impl Attempt<'_> {
         let app = self.app;
         let now = app.store.elapsed();
         if (now.1 - self.began.1) - (now.0 - self.began.0) > 1000
-            || app.asked.is_over()
-            || app.store.work_stopped()
+            || !can_start(app)
             || app.store.is_going_back()
             || !runner::current(&app.talks.book(), self.chat, self.work.as_deref())
             || !app
@@ -539,8 +543,10 @@ fn perform(app: &Arc<App>, chat: i64, mut job: Refresh) -> Result<(), ()> {
                 Running {
                     context: run.context,
                     chat,
+                    root: Running::root(&*opened),
                     program: opened,
                     spoke: true,
+                    knows: false,
                     retire: false,
                     account: Some(nonlinear_wire::WhichAccount {
                         program,
@@ -609,11 +615,11 @@ fn switch_program(
             work.crossed(note);
             work.remember(run.context, id);
         }
-        if book.paused {
+        if book.paused || !can_start(app) {
             drop(book);
             run.end(app);
         } else {
-            book.running.insert(chat, run);
+            book.activate(app, run);
         }
     }
 }
@@ -638,12 +644,24 @@ fn a_slow_stop_cannot_hide_the_replacement_from_shutdown() {
     let (app, fake, chat) = prepared_chat(b.store);
     let (started, stopping) = mpsc::channel();
     let (finish, allow) = mpsc::channel();
-    let next = app.talks.book().running.remove(&chat).unwrap();
+    let mut next = app.talks.book().running.remove(&chat).unwrap();
+    let root = |pid| nonlinear_wire::Process {
+        pid,
+        began: "now".into(),
+    };
+    next.root = Some(root(102));
     let old = Running {
         program: Box::new(Slow(started, allow)),
+        root: Some(root(101)),
         ..next
     };
-    app.talks.book().running.insert(chat, old);
+    let tasks = || {
+        crate::running::of(&app, RunningFor::Chat(chat))
+            .unwrap()
+            .tells
+    };
+    app.talks.book().activate(&app, old);
+    assert_ne!(tasks(), nonlinear_wire::Tells::Nothing);
     let copy = app.clone();
     let switch = thread::spawn(move || {
         let gate = copy.talks.gate(chat);
@@ -652,9 +670,12 @@ fn a_slow_stop_cannot_hide_the_replacement_from_shutdown() {
     });
     stopping.recv_timeout(WAIT).unwrap();
     assert!(!app.talks.book().running.contains_key(&chat));
+    assert_eq!(tasks(), nonlinear_wire::Tells::Nothing);
     finish.send(()).unwrap();
     switch.join().unwrap();
+    assert_ne!(tasks(), nonlinear_wire::Tells::Nothing);
     app.stop_chats().unwrap();
+    assert_eq!(tasks(), nonlinear_wire::Tells::Nothing);
     assert!(!app.talks.book().running.contains_key(&chat));
     assert!(fake.ended().contains(&chat));
 }
@@ -677,7 +698,9 @@ fn handoff_turns_keep_only_approved_rules_and_no_chat_instructions() {
             .context
             .rules
     );
-    assert!(handoff_run(run, None).instructions.is_empty());
+    let helper = handoff_run(run, None);
+    assert!(helper.instructions.is_empty());
+    assert!(!helper.context.memory && !helper.context.read_only);
     app.stop_chats().unwrap();
 }
 

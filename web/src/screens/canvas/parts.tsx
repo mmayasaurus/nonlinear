@@ -58,7 +58,7 @@ export function PartMenu({ part, does, isOpen, onOpenChange, returnTo, off, read
         <MenuItem icon="comment" off={readOnly} right={<Keys press={['N']} />} onAction={does.onNote}>Add a note</MenuItem>
         <MenuItem icon="write" off={readOnly} onAction={does.onDraw}>Draw on this part</MenuItem>
         <MenuItem icon="crew" off={no} onAction={does.onChange}>Change this…</MenuItem>
-        <MenuItem icon="mock" off={no} onAction={does.onVersions}>Ask for versions of this part…</MenuItem>
+        <MenuItem icon="mock" off={no} onAction={does.onVersions}>Ask for alternatives to this part…</MenuItem>
         <MenuRule />
         <SubMenu label="Go to screen" icon="play" off={why} search={does.destinations.length > 12 ? 'Find a screen' : undefined}>
           <MenuItem id="none" {...(!does.destination && { icon: 'check' })} onAction={() => { does.onTo({ go: null }) }}>No destination</MenuItem>

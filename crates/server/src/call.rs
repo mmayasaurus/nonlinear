@@ -88,6 +88,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::CanvasBack { .. }) => ("canvas back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
         Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
@@ -116,6 +117,15 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Reviews { .. } => ("reviews", Looks),
+        Op::Review { .. } => ("review", Works),
+        Op::Opinions { .. } => ("opinions", Looks),
+        Op::Opinion { .. } => ("opinion", Works),
+        Op::Owner(OwnerOp::BuildOpinion(_)) => ("build opinion", Owner),
+        Op::Owner(OwnerOp::AskAboutIdea(_)) => ("ask about idea", Owner),
+        Op::Owner(OwnerOp::RequestOpinions { .. }) => ("request opinions", Owner),
+        Op::Owner(OwnerOp::EndOpinions { .. }) => ("end opinions", Owner),
+        Op::Owner(OwnerOp::ChooseSummaryWriter { .. }) => ("choose summary writer", Owner),
         Op::Votes { .. } => ("votes", Looks),
         Op::Vote { .. } => ("vote", Works),
         Op::Owner(OwnerOp::AskForVote { .. }) => ("ask for vote", Owner),
@@ -144,6 +154,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Projects => ("projects", Looks),
         Op::ProjectPlan { .. } => ("project plan", Looks),
         Op::DraftUpdate { .. } => ("draft update", Works),
+        Op::EditUpdate { .. } => ("edit update", Works),
         Op::Owner(OwnerOp::SaveMilestone { .. }) => ("save milestone", Owner),
         Op::Owner(OwnerOp::DiscardUpdate { .. }) => ("discard update", Owner),
         Op::Owner(OwnerOp::PublishUpdate { .. }) => ("publish update", Owner),
@@ -251,6 +262,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::PreviewUndo { .. }) => ("preview undo", Sets),
         Op::Owner(OwnerOp::Undo { .. }) => ("undo", Owner),
         Op::Owner(OwnerOp::Trash(_)) => ("trash", Owner),
+        Op::Owner(OwnerOp::RestoreShown(_)) => ("restore shown", Owner),
         Op::Owner(OwnerOp::PutBack(_)) => ("put back", Owner),
         Op::Owner(OwnerOp::EmptyTrash(_)) => ("empty trash", Owner),
         Op::Owner(OwnerOp::JoinLabels { .. }) => ("join labels", Owner),
@@ -269,6 +281,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::Models => ("chat models", Shows),
             ChatOp::Open { .. } => ("open chat", Shows),
             ChatOp::List(_) => ("list chats", Shows),
+            ChatOp::Permissions => ("chat permissions", Shows),
             ChatOp::WhoWorks => ("chat programs", Shows),
             ChatOp::MacEngines => ("own engines", Shows),
             ChatOp::MacModels | ChatOp::MacRefresh => ("own models", Shows),
@@ -298,6 +311,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
             ChatOp::AskAgain { .. } => ("ask again", Sets),
             ChatOp::Stop { .. } => ("stop chat", Sets),
             ChatOp::Rename { .. } => ("rename chat", Sets),
+            ChatOp::Branch { .. } => ("new chat from a message", Sets),
+            ChatOp::TurnFile { .. } => ("file changed by a reply", Shows),
+            ChatOp::TurnFiles { .. } => ("files changed by a reply", Shows),
+            ChatOp::Suggestion { .. } => ("change a chat suggestion", Sets),
+            ChatOp::SaidAt { .. } => ("where a message is", Shows),
+            ChatOp::Chapter { .. } => ("chapter of a chat", Sets),
             ChatOp::Model { .. } => ("choose model", Sets),
             ChatOp::Tune { .. } => ("tune chat", Sets),
             ChatOp::Usual { .. } => ("usual tuning", Sets),
@@ -376,6 +395,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::PageCompare { .. }) => ("page compare", Shows),
         Op::Window(WindowOp::TextPageLinks { .. }) => ("text page links", Shows),
         Op::Window(WindowOp::IssuePageLinks { .. }) => ("issue page links", Shows),
+        Op::Window(WindowOp::PageSince { .. }) => ("page since", Shows),
+        Op::Window(WindowOp::SawPage { .. }) => ("saw page", Stores),
         Op::Window(WindowOp::PageNamedIn { .. }) => ("page named in", Shows),
         Op::Window(WindowOp::IssuesLines { .. }) => ("issues lines", Shows),
         Op::Window(WindowOp::PagesMap { .. }) => ("pages map", Shows),
@@ -468,6 +489,11 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Owner(OwnerOp::MayMerge { .. }) => ("may merge", Owner),
         Op::Owner(OwnerOp::LinkPull { .. }) => ("link pull", Owner),
         Op::Owner(OwnerOp::TrustAuthor { .. }) => ("trust author", Owner),
+        Op::Window(WindowOp::ReviewQueue { .. }) => ("review queue", Shows),
+        Op::Window(WindowOp::IssueForPull { .. }) => ("issue for pull", Sets),
+        Op::Window(WindowOp::SendReview(_)) => ("send review", Sets),
+        Op::Window(WindowOp::PullReview { .. }) => ("pull review", Shows),
+        Op::Window(WindowOp::ReviewFile { .. }) => ("review file", Shows),
         Op::Window(WindowOp::GitWork { .. }) => ("git work", Shows),
         Op::Window(WindowOp::WhereItWouldStart { .. }) => ("where it would start", Shows),
         Op::Window(WindowOp::ShowFolder { .. }) => ("show folder", Shows),
@@ -478,6 +504,12 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Window(WindowOp::CodeDrafts { .. }) => ("code drafts", Shows),
         Op::Window(WindowOp::CodeDraft { .. }) => ("code draft", Sets),
         Op::Window(WindowOp::CodeFind { .. }) => ("code find", Shows),
+        Op::Window(WindowOp::CodeRuns { .. }) => ("code runs", Shows),
+        Op::Window(WindowOp::CodeRunText { .. }) => ("code run text", Shows),
+        Op::Window(WindowOp::CodeRunPane { .. }) => ("code run pane", Sets),
+        Op::Window(WindowOp::CodeRunStop { .. }) => ("code run stop", Sets),
+        Op::Window(WindowOp::CodeRunLast { .. }) => ("code run last", Shows),
+        Op::Window(WindowOp::CodeRunSend { .. }) => ("code run send", Stores),
         Op::Window(WindowOp::Tools) => ("tools", Shows),
         Op::Window(WindowOp::SetChatContext { .. }) => ("set chat context", Stores),
         Op::Window(WindowOp::SameTool { .. }) => ("same tool", Stores),
@@ -547,6 +579,31 @@ pub(crate) struct Arrived {
 }
 
 impl Arrived {
+    pub(crate) fn needs_event(&self) -> Option<Uuid> {
+        matches!(
+            &self.op,
+            Ok(Op::Comment { .. }
+                | Op::Say(nonlinear_wire::Say {
+                    room: nonlinear_wire::RoomId::Issue(_),
+                    ..
+                })
+                | Op::Attach { .. }
+                | Op::AttachToPage { .. }
+                | Op::NewPage(_)
+                | Op::Window(WindowOp::AddLink { .. } | WindowOp::CodeRunSend { .. })
+                | Op::Owner(
+                    OwnerOp::AddTeam { .. }
+                        | OwnerOp::AddTeamLike { .. }
+                        | OwnerOp::AddStatus { .. }
+                        | OwnerOp::AddProject(_)
+                        | OwnerOp::DuplicatePage { .. }
+                        | OwnerOp::SettleNote { .. }
+                        | OwnerOp::SkipAutomation { .. }
+                ))
+        )
+        .then_some(self.request_id)
+    }
+
     /// Reads a call in two steps, so that one this server doesn't know still says
     /// where it comes from, and counts as a sign of life.
     pub(crate) fn read(bytes: &[u8]) -> Result<Arrived, Refusal> {
@@ -603,6 +660,7 @@ pub(crate) type Answered = (Value, bool, Option<Newest>, Option<Beside>);
 pub(crate) enum Beside {
     Next(Option<HeldForOwner>, bool),
     Filed(Vec<Filed>),
+    Undo(i64),
 }
 
 /// Answers a call.
@@ -664,6 +722,7 @@ pub(crate) async fn answer(
                     | Op::Owner(
                         OwnerOp::ChangePart(_)
                             | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::CanvasBack { .. }
                             | OwnerOp::AskScreens(_)
                             | OwnerOp::AskOpinions(_)
                     )
@@ -791,6 +850,31 @@ pub(crate) async fn answer(
             news.await;
         }
     }
+    // Wait for the owner before taking a place among calls using the store.
+    let confirmed = if let Ok(Op::Owner(OwnerOp::Undo { event, .. })) = &call.op {
+        allowed(caller, call.needs)?;
+        window::takes_its_time(link);
+        let ctx = Ctx {
+            actor: caller.actor(),
+            session: None,
+            request_id: Some(call.request_id),
+        };
+        let event = *event;
+        let app = Arc::clone(app);
+        blocking(move || {
+            app.in_place()?;
+            if !app.store.has_answered(&ctx)?
+                && let Some(question) = app.store.permission_undo_question(event)?
+            {
+                crate::chats::runner::confirm_permissions(&app, question, false)?;
+                return Ok::<_, Refusal>(true);
+            }
+            Ok(false)
+        })
+        .await??
+    } else {
+        false
+    };
     // Neither must one that waits for a window.
     let seen = match &call.op {
         Ok(op) if allowed(caller, call.needs).is_ok() => {
@@ -847,8 +931,21 @@ pub(crate) async fn answer(
     };
     let place = Arc::clone(&app.at_once).acquire_owned().await.ok();
     let app = Arc::clone(app);
+    let link = link.cloned();
     blocking(move || {
+        if confirmed {
+            window::still_waiting(&app, link.as_ref())?;
+        }
+        let review = match &call.op {
+            Ok(Op::Review { id, .. }) => Some(id.clone()),
+            _ => None,
+        };
         let answer = work_on(&app, caller, call, visitor, seen);
+        if let Some(id) = review
+            && answer.is_ok()
+        {
+            crate::chats::review(&app, &id);
+        }
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -1343,8 +1440,12 @@ impl Asked<'_> {
                 version,
                 part,
                 to_save,
+                beside,
             } => value(if to_save == Some(true) {
+                // First: nothing else that is asked for skips this check.
                 store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else if let Some(other) = beside {
+                store.screen_beside(ctx.actor, canvas, &thing, version, other)
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),
@@ -1456,6 +1557,24 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Reviews { id } => value(store.reviews(ctx, &id)),
+            Op::Review { id, change } => {
+                value(
+                    store.review_with(ctx, &id, &change, |source, target, patch, delta| {
+                        crate::worktrees::verify_review(
+                            &self.app.settings.watching,
+                            source,
+                            target,
+                            patch,
+                            delta,
+                        )
+                    }),
+                )
+            }
+            Op::Opinions { id, limit, offset } => {
+                value(store.opinions(ctx.actor, &id, limit, offset))
+            }
+            Op::Opinion { id, round, reply } => value(store.opinion(ctx, &id, round, &reply)),
             Op::Votes { id, rounds, after } => {
                 value(store.votes(ctx.actor, id.as_deref(), rounds, after))
             }
@@ -1485,7 +1604,15 @@ impl Asked<'_> {
             Op::List(filter) => value(store.list_issues(ctx, filter)),
             Op::Areas { team } => value(store.areas(team.as_deref())),
             Op::Projects => value(store.projects(ctx)),
-            Op::ProjectPlan { project } => value(store.project_plan(ctx, &project)),
+            Op::ProjectPlan { project, before } => {
+                value(store.project_plan_before(ctx, &project, before))
+            }
+            Op::EditUpdate {
+                project,
+                revision,
+                health,
+                text,
+            } => value(store.edit_update(ctx, &project, revision, health, &text)),
             Op::DraftUpdate {
                 project,
                 over,
@@ -1931,6 +2058,18 @@ impl Asked<'_> {
             OwnerOp::SaveInitiative { from, to } => {
                 value(store.save_initiative(ctx, from.as_ref(), &to))
             }
+            OwnerOp::BuildOpinion(plan) => value(store.build_opinion(ctx, &plan)),
+            OwnerOp::AskAboutIdea(ask) => value(store.ask_about_idea(ctx, &ask)),
+            OwnerOp::RequestOpinions {
+                id,
+                who,
+                until,
+                options,
+            } => value(store.request_opinions(ctx, &id, &who, until, &options)),
+            OwnerOp::EndOpinions { round } => value(store.end_opinions(ctx, round)),
+            OwnerOp::ChooseSummaryWriter { round, name } => {
+                value(store.choose_summary_writer(ctx, round, &name))
+            }
             OwnerOp::AskForVote { ids, who, until } => {
                 value(store.ask_for_vote(ctx, &ids, &who, until))
             }
@@ -1956,9 +2095,12 @@ impl Asked<'_> {
                 to,
                 not_a_key,
             } => value(store.save_house_rule(ctx, from.as_ref(), &to, not_a_key)),
-            OwnerOp::SaveTemplate { from, to } => {
-                value(store.save_template(ctx, from.as_ref(), &to))
-            }
+            OwnerOp::SaveTemplate { from, to, replace } => value(store.save_template_replacing(
+                ctx,
+                from.as_ref(),
+                &to,
+                replace.as_deref().unwrap_or_default(),
+            )),
             OwnerOp::SaveMilestone { from, to, before } => {
                 value(store.save_milestone(ctx, from.as_ref(), &to, before))
             }
@@ -1995,7 +2137,11 @@ impl Asked<'_> {
                 canvas,
                 thing,
                 version,
-            } => value(store.screen_back(ctx, canvas, thing, version)),
+                seen,
+            } => value(store.screen_back(ctx, canvas, thing, version, seen)),
+            OwnerOp::CanvasBack { canvas, to, seen } => {
+                value(store.canvas_back(ctx, canvas, to, seen))
+            }
             OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
             OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),
@@ -2081,6 +2227,7 @@ impl Asked<'_> {
                 }
                 value(Ok(events))
             }
+            OwnerOp::RestoreShown(these) => value(store.restore_shown(ctx, &these)),
             OwnerOp::PutBack(these) => value(keys.put_back(store, ctx, &these)),
             OwnerOp::EmptyTrash(asked) => {
                 let check = store.before_pause();

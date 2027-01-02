@@ -2436,3 +2436,42 @@ fn an_issue_without_a_team_goes_to_the_only_one_there_is() {
     let gone = invalid(without_a_team(&b, &in_one).unwrap_err());
     assert!(gone.contains("in Trash"), "{gone}");
 }
+
+#[test]
+fn replacing_a_default_moves_only_the_chosen_audience_in_one_undo() {
+    use nonlinear_wire::{DefaultFor, IssueTemplate};
+    let b = Bench::quick();
+    let make = |name: &str, who| {
+        let mut form = IssueTemplate {
+            name: name.into(),
+            ..Default::default()
+        };
+        form.shape.default_for = who;
+        form.id = b.store.save_template(&owner_ctx(), None, &form).unwrap().id;
+        form
+    };
+    let old = make("First", DefaultFor::Both);
+    let next = make("Second", DefaultFor::Nobody);
+    let mut changed = next.clone();
+    changed.shape.default_for = DefaultFor::Agents;
+    let replace = |who| {
+        b.store.save_template_replacing(
+            &owner_ctx(),
+            Some(&next),
+            &changed,
+            &[(old.id, old.name.clone(), who)],
+        )
+    };
+    assert!(replace(DefaultFor::Agents).is_err());
+    assert!(
+        b.store
+            .save_template(&owner_ctx(), Some(&next), &changed)
+            .is_err()
+    );
+    let saved = replace(DefaultFor::Both).unwrap();
+    let all = || b.store.templates(Actor::Owner, None).unwrap();
+    assert_eq!(all()[0].shape.default_for, DefaultFor::Owner);
+    assert_eq!(all()[1], changed);
+    b.store.undo(&owner_ctx(), saved.events[0], None).unwrap();
+    assert_eq!(all(), [old, next]);
+}

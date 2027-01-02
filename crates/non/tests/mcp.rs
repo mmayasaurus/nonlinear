@@ -34,7 +34,7 @@ fn who_has(team: &Team, id: &str) -> Value {
 
 /// Exactly these. A new command shows up here by itself, and somebody has to decide
 /// whether agents need it as a tool.
-const TOOLS: [&str; 64] = [
+const TOOLS: [&str; 67] = [
     "areas",
     "ask",
     "ask_answered",
@@ -74,6 +74,8 @@ const TOOLS: [&str; 64] = [
     "note",
     "note_new",
     "notes",
+    "opinion",
+    "opinions",
     "page",
     "pages",
     "projects",
@@ -81,6 +83,7 @@ const TOOLS: [&str; 64] = [
     "react",
     "read",
     "resolve",
+    "review",
     "roadmap",
     "rooms",
     "rules",
@@ -140,6 +143,7 @@ fn it_offers_exactly_these_tools() {
         "next",
         "cycles",
         "roadmap",
+        "opinions",
         "votes",
         "automations",
         "templates",
@@ -177,11 +181,14 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     let listed = mcp.ask("tools/list", json!({}))["result"]["tools"].clone();
     // Keep the existing budget. Tools that few agents use are counted beside it.
     let (mut size, mut rooms, mut extra, mut seeing, mut decides) = (0, 0, 0, 0, 0);
+    let (mut review, mut opinions) = (0, 0);
     for tool in listed.as_array().unwrap() {
         let read = json!([tool["name"], tool["description"], tool["inputSchema"]]);
         let length = read.to_string().chars().count();
         match tool["name"].as_str() {
+            Some("opinion" | "opinions") => opinions += length,
             Some("rooms" | "say" | "read") => rooms += length,
+            Some("review") => review += length,
             Some("canvas_shot" | "canvas_check") => seeing += length,
             // Only for the agents that the owner lets decide, and for whoever can only suggest.
             Some("decide_suggestion") => decides += length,
@@ -192,8 +199,10 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
             _ => size += length,
         }
     }
-    assert!(size <= 13_750, "{size}");
+    assert!(size <= 13_800, "{size}");
+    assert!(opinions <= 650, "{opinions}");
     assert!(rooms <= 900, "{rooms}");
+    assert!(review <= 250, "{review}");
     assert!(seeing <= 450, "{seeing}");
     assert!(extra <= 1_930, "{extra}");
     assert!(decides <= 400, "{decides}");
@@ -496,6 +505,16 @@ fn an_agent_changes_its_issue_as_with_the_command() {
     let mut mcp = Mcp::start(&a);
     let folder = here(&a);
     mcp.does("claim", json!({ "ids": [id], "folder": folder }));
+    let number = project.to_string();
+    let draft = a.ok(&["update", &number, "--health", "on-track", "First"]);
+    team.owner(json!({"owner":{"publish_update":{"project":project,"draft":draft,"health":"on_track","text":"First"}}}));
+    let plan = a.ok(&["projects", &number]);
+    let version = &plan["updates"]["updates"][0]["revision"];
+    mcp.does("update",json!({"project":number,"correct":version,"health":"at-risk","text":"Corrected","folder":folder}));
+    let plan = a.ok(&["projects", &number]);
+    let update = &plan["updates"]["updates"][0];
+    assert_eq!(update["text"], "Corrected");
+    assert_eq!(update["previous"][0]["text"], "First");
     let listed = mcp.does("projects", json!({}));
     assert!(
         listed.starts_with(&format!("Project {project} · TST · ")),

@@ -33,6 +33,7 @@ import { LabelJoin } from './join.tsx'
 import { canJoin } from './label-groups.ts'
 import { Labels, type LabelLines } from './labels.tsx'
 import { TeamNew } from './new.tsx'
+import { ReviewSettings } from './reviewers.tsx'
 import { Proof } from './proof.tsx'
 import { Statuses } from './statuses.tsx'
 import '../panes/panes.css'
@@ -122,7 +123,7 @@ function ProofPage({ team }: { team: TeamView }) {
     const shared = new Set(listed.filter((line) => line.team === team.prefix).map((line) => line.id))
     return projects.filter((project) => project.team === team.prefix || shared.has(project.id))
   }, [listed, projects, team.prefix])
-  return <Proof triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
+  return <Proof reviewers={(pulls) => <ReviewSettings pulls={pulls} {...{ team, ofTeam, off, edit }} />} triage={<TriageSettings team={team} counts={useCounts(team.prefix)} proof />} team={team} projects={projects} ofTeam={ofTeam} types={types} off={off} edit={edit} />
 }
 
 function useCounts(team: string) {
@@ -178,7 +179,22 @@ function StatusesPage({ team }: { team: TeamView }) {
   const counts = useCounts(team.prefix).answer
   const store = useStore()
   const go = useGo()
-  return <Statuses onIssues={({ id }) => { openTeamTable(go, team, { by: 'status', is: true, any: [id] }, store.whichData()) }} {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
+  const [asking, ask] = useState<number | null>(null)
+  const status = team.statuses.find(({ id }) => id === asking)
+  // Else the question would come back by itself when the status does.
+  if (asking !== null && !status) ask(null)
+  const near = useNeighbor()
+  const list = '[data-place="team-statuses"]'
+  const onTrash = (id: number) => {
+    // Its line can be gone before the question has closed.
+    near.note(activeScreen().querySelector(`${list} [data-key="${String(id)}"]`))
+    ask(id)
+  }
+  return <>
+    <Statuses unused={counts?.unused_statuses} onTrash={onTrash} onIssues={({ id }) => { openTeamTable(go, team, { by: 'status', is: true, any: [id] }, store.whichData()) }} {...{ team, off, useSend, useUnsaved, useDrafts, edit }} useField={useNotedField} counts={counts?.statuses} />
+    {status && <PuttingInTrash what={{ kind: 'status', id: String(status.id) }} name={status.name} onClose={() => { ask(null) }}
+      returnTo={() => near.returnTo() ?? activeScreen().querySelector<HTMLElement>(`${list} .team-list-more button`)} />}
+  </>
 }
 
 function LabelsPage({ team }: { team: TeamView }) {
@@ -368,7 +384,6 @@ function useNotedSend() {
 
 /** Over whatever screen was there. Once it is made, the window goes to the new team. */
 export function NewTeam({ close }: ScreenProps) {
-  const store = useStore()
   const { teams } = useBasics()
   const off = useNotNow()
   const go = useGo()
@@ -381,28 +396,15 @@ export function NewTeam({ close }: ScreenProps) {
     if (!isHere) return
     go.to(isBuilt('/team/:team/issues') ? addressOf('/team/:team/issues', { team: made }) : addressOf('/team/:team/settings/:page?', { team: made }), { instead: true })
   }, [isHere, made, go, isBuilt])
-  const onMade = (prefix: string, name: string, like: MadeLike | undefined, visit: boolean) => {
+  const onMade = (prefix: string, name: string, like: MadeLike | undefined, visit: boolean, event?: number) => {
     if (visit) setMade(prefix)
     if (!like) return
     const text = `${name} added.`
     const note = like.took.length > 0
       ? `${listed(like.took.map((one, i) => (i === 0 ? one : one.toLowerCase())))} came along.`
       : undefined
-    const expected = `${name} (${prefix})`
-    const found = store.call({ window: { can_go_back: { limit: 50 } } }).then(
-      ({ lines }) => {
-        // Match this team's own `team.add` event by its unique name + prefix so a concurrent team
-        // added in another window is never targeted by Undo.
-        const added = lines.find(({ what, after, can_undo, undone }) => what === 'team.add' && after === expected && can_undo && !undone)
-        const event = added?.step ?? added?.event
-        if (event !== undefined) undoing.changed(text, [event], [], note)
-        else toast({ text, ...(note !== undefined && { note }) })
-      },
-      () => {
-        toast({ text, ...(note !== undefined && { note }) })
-      },
-    )
-    undoing.sent(found)
+    if (event !== undefined) undoing.changed(text, [event], [], note)
+    else toast({ text, ...(note !== undefined && { note }) })
   }
   return <TeamNew {...{ off, useUnsaved, useDrafts }} useSend={useNotedSend} teams={teams} isMade={made !== undefined} onMade={onMade} onClose={close} />
 }

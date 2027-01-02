@@ -451,7 +451,7 @@ fn live_claims(conn: &Connection, quiet_before: Ms) -> Result<HashMap<i64, Claim
 
 fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
     let mut statement =
-        conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses ORDER BY position, id")?;
+        conn.prepare("SELECT team_id, id, name, kind, hidden FROM statuses WHERE trashed_at IS NULL ORDER BY position, id")?;
     let mut rows = statement.query([])?;
     let mut statuses: Hangs<StatusView> = Hangs::new();
     while let Some(r) = rows.next()? {
@@ -463,7 +463,7 @@ fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
         });
     }
     let mut statement = conn.prepare(
-        "SELECT id, prefix, name, proof_rules, repos, related_by_name, cycles, estimates FROM teams
+        "SELECT id, prefix, name, proof_rules, repos, related_by_name, cycles, estimates, reviewers FROM teams
          WHERE trashed_at IS NULL ORDER BY prefix",
     )?;
     let mut who_checks = who_checks_lines(conn)?;
@@ -481,6 +481,11 @@ fn teams(conn: &Connection, now: Ms) -> Result<Vec<TeamView>, CoreError> {
             repos: serde_json::from_str(&r.get::<_, String>(4)?)?,
             related_by_name: r.get(5)?,
             estimates: Some(serde_json::from_str(&r.get::<_, String>(7)?)?),
+            reviewers: r
+                .get::<_, Option<String>>(8)?
+                .as_deref()
+                .map(serde_json::from_str)
+                .transpose()?,
             cycle_choices: if r.get::<_, Option<String>>(6)?.is_some() {
                 let last = crate::cycles::last_planned(conn, id)?;
                 Some(

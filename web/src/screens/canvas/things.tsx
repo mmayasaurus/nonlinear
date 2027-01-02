@@ -35,12 +35,16 @@ export interface ThingsProps {
   notes: readonly CanvasNote[]
   people: People
   picked: CanvasPick | null
+  /** What was picked looks otherwise now. */
+  hasChanged: boolean
   selected: ReadonlySet<string>
   onShow: (id: string) => void
   /** The keyboard is on this one now, or on none. */
   onPoint: (id: string | null) => void
   /** Asks why, first. `null`: none is picked anymore. */
   onPick: (thing: CanvasThing | null) => void
+  /** Why this one can’t be picked yet. */
+  noPick: (thing: CanvasThing) => string | undefined
   onOpenNote: (id: number) => void
   onNote: (thing: CanvasThing, within?: Area) => void
   /** The screens that are HTML, by the ID of their thing: their parts stand below them. */
@@ -65,7 +69,7 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, hasChanged, selected, onShow, onPoint, onPick, noPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' | 'area' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
@@ -201,7 +205,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
     const maker = thing.screen?.by ?? thing.screen?.waits_for ?? thing.by
     const isPicked = picked?.thing === thing.n
     const text = [
-      says, isNamed && kindOf(thing), thing.screen?.waits_for ? `waiting for ${thing.screen.waits_for}` : `by ${maker === 'owner' ? 'you' : maker}`, isPicked && 'picked',
+      says, isNamed && kindOf(thing), thing.screen?.waits_for ? `waiting for ${thing.screen.waits_for}` : `by ${maker === 'owner' ? 'you' : maker}`, isPicked && (hasChanged ? 'changed since you picked it' : 'picked'),
       count > 0 && counted(count, 'part'), its.length > 0 && counted(its.length, 'open note'),
     ].filter(Boolean).join(', ')
     return (
@@ -223,11 +227,11 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
             : <span className="canvas-folds" />}
           <Icon name={icons[typeOf(thing)] ?? 'shape'} size={16} color="mut" />
           <span className="canvas-thing-name"><strong><Words>{says}</Words></strong> {isNamed && kindOf(thing)}</span>
-          {isPicked && <Icon name="check" size={16} color="done" />}
+          {isPicked && <Icon name="check" size={16} color={hasChanged ? 'mut' : 'done'} />}
           {signs(its)}
           <Face who={maker} people={people} size={20} />
         </TreeItemContent>
-        <Collection items={parts} dependencies={[notes, things, people, picked, moving, selected]}>{drawThing}</Collection>
+        <Collection items={parts} dependencies={[notes, things, people, picked, hasChanged, moving, selected]}>{drawThing}</Collection>
         <Collection items={inHtml.map((part) => ({ id: partKey({ id: thing.id, path: part.path }), part }))} dependencies={[notes, screens, selected]}>{({ id, part }) => drawPart(id, thing, part)}</Collection>
       </TreeItem>
     )
@@ -300,7 +304,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
         render={(tree) => <div {...tree} aria-multiselectable="true" />}
         className="canvas-things-list"
         items={top}
-        dependencies={[notes, things, people, picked, typed, moving, screens, selected]}
+        dependencies={[notes, things, people, picked, hasChanged, typed, moving, screens, selected]}
         expandedKeys={unfolded}
         onExpandedChange={(open) => { if (typed === '') setFolded(new Set(top.flatMap(({ id }) => (open.has(id) ? [] : [id])))) }}
         onAction={(id) => { show(String(id)) }}
@@ -338,7 +342,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
           {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="send" off={offline} onAction={() => { onTake('send', now.id) }}>Send to…</MenuItem>}
           {picked?.thing === now.n
             ? <MenuItem icon="undo" off={offline} onAction={() => { onPick(null) }}>Clear design choice</MenuItem>
-            : <MenuItem icon="check" off={offline} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}
+            : <MenuItem icon="check" off={offline ?? noPick(now)} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}
           <MenuRule />
           <MenuItem icon="trash" off={off} right={<Keys press={['⌫']} />} onAction={() => { remove(now.id) }}>Delete</MenuItem>
         </Menu>

@@ -2,11 +2,14 @@ import type { Locator, Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
+import { dayInWords } from '../src/parts/ago.tsx'
+import { dayAt, later } from '../src/parts/days.ts'
 import { tone } from '../src/gallery/samples.ts'
 import { worktreeSamples } from '../src/gallery/crew-samples.ts'
 import type { PullView } from '../src/wire/PullView.ts'
+import type { TrashKind } from '../src/wire/TrashKind.ts'
 import type { NewIssue } from '../src/wire/NewIssue.ts'
-import { attach, column, hold } from './real-parts.ts'
+import { attach, column, hold, inThePast, moveTo } from './real-parts.ts'
 import { expect, expectBigEnough, expectNoBarriers, expectNothingCutOff, expectRefusalIsSaid, expectWellMade, looks, test, type Asks, type Nonlinear } from './nonlinear.ts'
 import { selectAll, toEndOfLine } from './keys.ts'
 
@@ -58,17 +61,24 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   await expect(cycles).toBeVisible()
   // The link is there before the answer is.
   await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } })).length).toBeGreaterThan(0)
-  const [current, next, later] = await nonlinear.call({ cycles: { team: 'TST' } })
+  const [current, next, planned] = await nonlinear.call({ cycles: { team: 'TST' } })
   if (!current) throw new Error('No current cycle.')
   const id = await file(nonlinear.call, 'Check the dates', { cycle: current.id })
-  if (!next || !later) throw new Error('Expected two planned cycles.')
-  await file(nonlinear.call, 'Later work', { cycle: later.id })
+  if (!next || !planned) throw new Error('Expected two planned cycles.')
+  await file(nonlinear.call, 'Later work', { cycle: planned.id })
   await cycles.click()
   await page.getByRole('link', { name: /Cycle \d+, next/ }).press('Enter')
   await page.getByRole('button', { name: /Planned cycle/ }).press('Enter')
-  await page.getByRole('option', { name: new RegExp(`Cycle ${String(later.number)}\\b`) }).press('Enter')
+  await page.getByRole('option', { name: new RegExp(`Cycle ${String(planned.number)}\\b`) }).press('Enter')
   await expect(page.getByRole('main')).toContainText('Later work')
   await expect(page.getByRole('button', { name: 'Start now…' })).toHaveCount(0)
+  const firstDay = later(planned.starts_on, { days: -1 })
+  const dates = page.getByRole('region', { name: 'Cycle dates' })
+  await dates.getByRole('button', { name: /^First day/ }).press('Enter')
+  await page.keyboard.type(firstDay)
+  await page.keyboard.press('Enter')
+  await page.getByRole('dialog', { name: /Change dates for cycle/ }).getByRole('button', { name: 'Change dates', exact: true }).click()
+  await expect.poll(async () => (await nonlinear.call({ cycles: { team: 'TST' } }))[1]?.ends_on).toBe(later(firstDay, { days: -1 }))
   await page.getByRole('radio', { name: 'Board' }).press('Space')
   await page.getByRole('button', { name: 'New issue with status In progress' }).press('Enter')
   await page.getByRole('dialog', { name: 'New issue' }).getByRole('textbox', { name: 'Title' }).fill('Check the outline')
@@ -546,7 +556,7 @@ test.describe('projects', () => {
     await expect.poll(async () => (await projectNow(nonlinear, id))?.state).toBe('paused')
   })
 
-  test('the trash says what goes along, waits for whoever works there, and one press brings all back', async ({ nonlinear, openWindow }) => {
+  test('the trash shows the claims it ends and Undo brings the project back without restarting them', async ({ nonlinear, openWindow }) => {
     const id = await project(nonlinear, 'Look and feel')
     const agent = await nonlinear.asAgent('agent-a')
     const issue = await file(nonlinear.call, 'Dye the wool', { project: id })
@@ -555,22 +565,19 @@ test.describe('projects', () => {
     // What goes along is asked once more in the moment when it is gone already.
     const page = await openWindow({ path: `/project/${String(id)}/settings`, mayComplain: true })
     await button(page, 'Move project to Trash…').click()
-    const held = page.getByRole('dialog', { name: 'Can’t move Look and feel to Trash yet' })
-    await expect(held).toContainText('agent-a')
-    await expect(held).toContainText(issue)
-    // The agent lets go while the owner reads that: now it can be asked.
-    await agent.call({ unclaim: { id: issue, reason: 'It has to dry first.' } })
     const ask = page.getByRole('dialog', { name: 'Move Look and feel to Trash?' })
+    await expect(ask).toContainText('agent-a')
+    await expect(ask).toContainText(issue)
     await expect(ask).toContainText('1 issue: open')
     await expect(ask).toContainText('1 decision, rule or thing that an agent learned')
     await away(page)
-    await ask.getByRole('button', { name: 'Move to Trash' }).click()
+    await ask.getByRole('button', { name: 'End claims and move to Trash' }).click()
     await expect(ask).toHaveCount(0)
     await expect(page.getByRole('link', { name: 'Look and feel' })).toHaveCount(0)
     expect((await basics(nonlinear)).projects).toHaveLength(0)
     await message(page, 'Moved Look and feel to Trash.').getByRole('button', { name: 'Undo' }).click()
     await expect(page.getByRole('link', { name: 'Look and feel' })).toBeVisible()
-    expect((await nonlinear.call({ view: { id: issue } })).project).toBe(id)
+    expect(await nonlinear.call({ view: { id: issue } })).toMatchObject({ project: id, claim: null })
   })
 
   test('its page has only its own issues, leads to its shared brain and back, and its trash leaves the page', async ({ nonlinear, openWindow }) => {
@@ -821,7 +828,7 @@ test.describe('the shared brain', () => {
   })
 })
 
-test.describe('⌘Z after something that can’t be taken back', () => {
+test.describe('⌘Z after adding something or answering', () => {
   const said = (page: Page) => message(page, 'Couldn’t undo this change.')
   const line = (page: Page, issue: string) => page.locator(`[data-issue="${issue}"]`)
   const priorityOf = async (nonlinear: Nonlinear, issue: string) => (await nonlinear.call({ view: { id: issue } })).priority
@@ -844,8 +851,8 @@ test.describe('⌘Z after something that can’t be taken back', () => {
     await inMenu(page, 'Team settings').click()
     await page.getByRole('link', { name, exact: true }).click()
   }
-  const things: [string, string, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
-    ['a comment', 'A comment on TST-1 was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear, issue) => {
+  const things: [string, string | { kind: TrashKind }, (page: Page, nonlinear: Nonlinear, issue: string) => Promise<void>][] = [
+    ['a comment', { kind: 'comment' }, async (page, nonlinear, issue) => {
       await line(page, issue).focus()
       await page.keyboard.press('Enter')
       await field(page, 'Comment').fill('The vat is warm.')
@@ -853,7 +860,13 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await nonlinear.call({ view: { id: issue } })).comments.length).toBe(1)
       await toList(page)
     }],
-    ['two files', 'A file for TST-1 was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear, issue) => {
+    ['a page', { kind: 'page' }, async (page) => {
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Docs', exact: true }).click()
+      await page.getByRole('main').getByRole('button', { name: 'New page', exact: true }).click()
+      await field(page, 'Page name').press('Escape')
+      await toList(page)
+    }],
+    ['two files', { kind: 'file' }, async (page, nonlinear, issue) => {
       await line(page, issue).focus()
       await page.keyboard.press('Enter')
       const both = ['warp.txt', 'weft.txt'].map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) }))
@@ -869,7 +882,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).labels.map(({ name }) => name)).toContain('Wool')
       await toList(page)
     }],
-    ['a status', 'A new status was added last. You can’t undo creating it. Hide it instead.', async (page, nonlinear) => {
+    ['a status', { kind: 'status' }, async (page, nonlinear) => {
       await inSettings(page, 'Statuses')
       await button(page, 'Add a status').click()
       await field(page, 'Name').fill('Drying')
@@ -878,7 +891,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).teams[0]?.statuses.map(({ name }) => name)).toContain('Drying')
       await toList(page)
     }],
-    ['a team', 'A new team was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
+    ['a team', { kind: 'team' }, async (page, nonlinear) => {
       await button(page, 'Test, go to another team').click()
       await away(page)
       await inMenu(page, 'Add a team').click()
@@ -887,7 +900,7 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(async () => (await basics(nonlinear)).teams.length).toBe(2)
       await expect(page).toHaveURL(/\/team\/(?!TST)[A-Z]+\/issues/)
     }],
-    ['a project', 'A new project was added last. You can’t undo creating it. Move it to Trash instead.', async (page, nonlinear) => {
+    ['a project', { kind: 'project' }, async (page, nonlinear) => {
       await page.getByRole('link', { name: 'Add a project' }).click()
       await field(page, 'Name').fill('Garden')
       await page.keyboard.press('Enter')
@@ -912,8 +925,8 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await toList(page)
     }],
   ]
-  for (const [what, words, make] of things) {
-    test(`${what}: it says so once, and the change before it stays`, async ({ nonlinear, openWindow }) => {
+  for (const [what, result, make] of things) {
+    test(`${what}: the change before it stays until the next undo`, async ({ nonlinear, openWindow }) => {
       const issue = await file(nonlinear.call, 'Dye the wool')
       const page = await openWindow({ path: '/team/TST/issues', mayComplain: true })
       await expect(line(page, issue)).toBeVisible()
@@ -925,7 +938,15 @@ test.describe('⌘Z after something that can’t be taken back', () => {
       await expect.poll(() => priorityOf(nonlinear, issue)).toBe(2)
       await make(page, nonlinear, issue)
       await undo(page)
-      await expect(said(page)).toContainText(words)
+      if (typeof result === 'string') await expect(said(page)).toContainText(result)
+      else {
+        const moved = async () => (await nonlinear.call({ window: 'trash' })).items.filter(({ kind }) => kind === result.kind)
+        await expect.poll(moved).toHaveLength(1)
+        if (result.kind === 'file') {
+          await undo(page)
+          await expect.poll(moved).toHaveLength(2)
+        }
+      }
       expect(await priorityOf(nonlinear, issue)).toBe(2)
       // Said once. The next one goes on to the change before.
       await undo(page)
@@ -1418,6 +1439,18 @@ test.describe('teams', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(line(page, 'Trying it out')).toContainText('Its pull request is open')
     expect((await team(nonlinear))?.statuses.find(({ name }) => name === 'Trying it out')?.kind).toBe('review')
+    await button(page, 'More about Trying it out').click()
+    await inMenu(page, 'Change type').click()
+    await away(page)
+    await page.getByRole('menuitemradio', { name: 'To do', exact: true }).click()
+    await expect(line(page, 'Trying it out')).toContainText('Available to claim')
+    await button(page, 'More about Trying it out').click()
+    await inMenu(page, 'Move to Trash…').click()
+    const ask = page.getByRole('dialog', { name: 'Move Trying it out to Trash?' })
+    await ask.getByRole('button', { name: 'Move to Trash' }).click()
+    await expect(line(page, 'Trying it out')).toHaveCount(0)
+    await message(page, 'Moved Trying it out to Trash.').getByRole('button', { name: 'Undo' }).click()
+    await expect(line(page, 'Trying it out')).toContainText('Available to claim')
   })
 
   test('a new status that is refused stays with its words, and the no goes with the next letter', async ({ openWindow }) => {
@@ -1583,6 +1616,18 @@ test.describe('teams', () => {
     await whoChecks(page).getByRole('radio', { name: 'Only me' }).click()
     await expect.poll(async () => (await team(nonlinear))?.who_checks[0]?.issues).toBe('owner')
     await expect(whoChecks(other).getByRole('radio', { name: 'Only me' })).toBeChecked()
+    const reviews = (of: Page) => of.getByRole('switch', { name: 'Review before pull requests' })
+    await expect(reviews(page)).not.toBeChecked()
+    await reviews(page).press('Space')
+    await expect(reviews(other)).toBeChecked()
+    await page.getByRole('button', { name: 'Add reviewer…' }).click()
+    const picker = page.getByRole('dialog')
+    await picker.getByRole('button', { name: /Find a reviewer/ }).click()
+    await page.getByRole('option', { name: /agent-b/ }).click()
+    await picker.getByRole('button', { name: 'Add reviewer', exact: true }).click()
+    await expect(other.getByRole('grid', { name: 'Reviewers' })).toContainText('agent-b')
+    await page.getByRole('radiogroup', { name: 'Number of reviews' }).getByRole('radio', { name: '2', exact: true }).click()
+    await expect.poll(async () => (await team(nonlinear))?.reviewers?.rules[0]?.count).toBe(2)
     await expectRefusalIsSaid(page, () => line(page, 'Chores').getByRole('radio', { name: 'You' }).click())
     await expect(line(page, 'Chores').getByRole('radio', { name: 'Checks' })).toBeChecked()
     await away(page)
@@ -1700,6 +1745,98 @@ async function expectOverWellMade(page: Page) {
   await expectBigEnough(page, '.dialog')
 }
 
+test.describe('cycles', () => {
+  const DAY = 24 * 60 * 60_000
+  const form = (page: Page) => page.getByRole('dialog', { name: 'New issue' })
+  const issueRow = (page: Page, id: string) => page.locator(`[data-issue="${id}"]`)
+  /** What has just opened or closed rests the keys for a moment. */
+  const settled = (page: Page) => page.waitForTimeout(500)
+  const begin = (nonlinear: Nonlinear) =>
+    nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [{ field: 'cycles', from: null, to: { weeks: 2, weekday: 1, ahead: 2, carry: true } }] }] })
+
+  test('on the board of a cycle the key, the sidebar and the command menu do what the button there does', async ({ nonlinear, openWindow }) => {
+    await begin(nonlinear)
+    const page = await openWindow({ path: '/team/TST/cycles?view=board' })
+    await expect(page.getByText('Nothing here yet')).toBeVisible()
+    const viaButton = page.getByRole('main').getByRole('button', { name: 'New issue', exact: true }).last()
+    const inCycle = form(page).getByRole('button', { name: /Cycle 1/ }).first()
+    await settled(page)
+    await viaButton.click()
+    await expect(inCycle).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(form(page)).toHaveCount(0)
+    await settled(page)
+    await page.keyboard.press('c')
+    await expect(form(page).getByRole('textbox', { name: 'Title' })).toBeVisible()
+    await expect(inCycle).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(form(page)).toHaveCount(0)
+    await settled(page)
+    await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'New issue', exact: true }).press('Enter')
+    await expect(inCycle).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(form(page)).toHaveCount(0)
+    await settled(page)
+    await page.keyboard.press('Meta+k')
+    await page.keyboard.type('Dye the wool')
+    await page.getByRole('dialog', { name: 'Command menu' }).getByRole('menuitem', { name: /New issue called/ }).click()
+    await expect(form(page).getByRole('textbox', { name: 'Title' })).toHaveValue('Dye the wool')
+    await expect(inCycle).toBeVisible()
+  })
+
+  test('a finished cycle goes on saying on which day an issue was reopened', async ({ nonlinear, openWindow }) => {
+    const today = dayAt(Date.now())
+    const reopened = later(today, { days: -3 })
+    await begin(nonlinear)
+    const [first, second] = await nonlinear.call({ cycles: { team: 'TST' } })
+    if (!first || !second) throw new Error('Expected two cycles.')
+    const id = await file(nonlinear.call, 'Dye the wool', { cycle: first.id })
+    await moveTo(nonlinear, id, 'done')
+    await inThePast(nonlinear, (database) => { database.prepare('UPDATE cycles SET starts_on = ? WHERE id = ?').run(later(today, { days: -5 }), first.id) })
+    await nonlinear.call({ owner: { cycle_dates: { cycle: second.id, from: [second.starts_on, second.ends_on], starts_on: today, ends_on: second.ends_on } } })
+    await moveTo(nonlinear, id, 'todo')
+    // Three days go by after that. Nothing can change the history, so its guard goes for a moment.
+    await inThePast(nonlinear, (database) => {
+      const guard = database.prepare("SELECT sql FROM sqlite_master WHERE name = 'events_no_update'").get()?.['sql'] as string
+      database.exec('DROP TRIGGER events_no_update')
+      database.prepare("UPDATE events SET at = at - ? WHERE id = (SELECT MAX(id) FROM events WHERE kind = 'issue.status')").run(3 * DAY)
+      database.exec(guard)
+      database.prepare('UPDATE issues SET status_since = status_since - ?').run(3 * DAY)
+    })
+    const page = await openWindow({ path: `/team/TST/cycles?cycle=${String(first.id)}`, mayComplain: true })
+    const says = page.getByText(`${id} was reopened on ${dayInWords(reopened, today, 'plain')}.`)
+    await expect(says).toBeVisible()
+    // Somebody begins it again. It was reopened on the same day as before.
+    await moveTo(nonlinear, id, 'progress')
+    await expect.poll(async () => (await nonlinear.call({ view: { id } })).status_kind).toBe('progress')
+    await settled(page)
+    await expect(says).toBeVisible()
+  })
+
+  test('“Reset” in Display brings back what the page of a cycle began with', async ({ nonlinear, openWindow }) => {
+    const today = dayAt(Date.now())
+    await begin(nonlinear)
+    const [first] = await nonlinear.call({ cycles: { team: 'TST' } })
+    if (!first) throw new Error('Expected a cycle.')
+    const id = await file(nonlinear.call, 'Dye the wool', { cycle: first.id })
+    await moveTo(nonlinear, id, 'done')
+    // A cycle of four weeks, and the issue was finished in its first one.
+    await inThePast(nonlinear, (database) => {
+      database.prepare('UPDATE cycles SET starts_on = ? WHERE id = ?').run(later(today, { days: -17 }), first.id)
+      database.prepare('UPDATE issues SET finished_at = finished_at - ?').run(15 * DAY)
+    })
+    const page = await openWindow({ path: '/team/TST/cycles?view=list', mayComplain: true })
+    await expect(issueRow(page, id)).toBeVisible()
+    await settled(page)
+    await page.getByRole('button', { name: 'Display', exact: true }).click()
+    await page.mouse.move(3, 3)
+    await page.getByRole('dialog', { name: 'Display' }).getByRole('button', { name: /^Reset/ }).click()
+    await page.keyboard.press('Escape')
+    await settled(page)
+    await expect(issueRow(page, id)).toBeVisible()
+  })
+})
+
 test.describe('how they look', () => {
   for (const { name, ...look } of looks) {
     test(`My issues: ${name}`, async ({ nonlinear, openWindow }) => {
@@ -1742,6 +1879,53 @@ test.describe('how they look', () => {
   }
 })
 
+function linkedRepo(database: DatabaseSync, repo: string) {
+  const { lastInsertRowid } = database.prepare("INSERT INTO repos(name,github_id,private,default_branch) VALUES(?,7,0,'main')").run(repo)
+  database.prepare("INSERT INTO repo_teams(team_id,repo_id,linked_at) SELECT id,?,1 FROM teams WHERE prefix='TST'").run(lastInsertRowid)
+  return lastInsertRowid
+}
+
+test('the issue shows the findings and the owner can go ahead for just that commit', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Review the change')
+  const writer = await nonlinear.asAgent('agent-a')
+  const reader = await nonlinear.asAgent('agent-b')
+  for (const agent of [writer, reader]) await agent.call({ sign_on: { hooked: false, wrapped: false, take_over: false } })
+  const reviewer = (await basics(nonlinear)).crew.find((one) => one.name === 'agent-b')
+  if (!reviewer) throw new Error('Missing reviewer')
+  const repo = 'a/b'
+  await nonlinear.call({ edit: [{ what: { team: 'TST' }, changes: [
+    { field: 'repos', from: [], to: [repo] },
+    { field: 'reviewers', from: null, to: { rules: [{ project: null, on: true, count: 1, take_next: true, order: [{ agent: reviewer.id }] }] } },
+  ] }] })
+  const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
+  try {
+    linkedRepo(database, repo)
+  } finally {
+    database.close()
+  }
+  await writer.call({ claim: { id, anyway: false, with: [] } })
+  const page = await openWindow({ path: `/issue/${id}`, size: 'least' })
+  const card = page.getByRole('region', { name: 'Review before pull requests' })
+  const patch = 'diff --git a/file b/file\n--- a/file\n+++ b/file\n@@ -1 +1 @@\n-old\n+new'
+  const target = { repo, branch: id, commit: 'a'.repeat(40) }
+  await writer.call({ review: { id, change: { request: { target, patch } } } })
+  await expect(card).toContainText('agent-b')
+  const { revision } = await reader.call({ reviews: { id } })
+  await reader.call({ review: { id, change: { hand_in: { revision, findings: [
+    { what: 'Drops a line', place: 'file:1', why: 'The last line goes missing', confidence: 'high', weight: 'must', example: null },
+  ] } } } })
+  await expect(card).toContainText('Drops a line')
+  await expect(card).toContainText('file:1')
+  await card.getByRole('button', { name: 'Skip remaining reviews…' }).click()
+  const ask = page.getByRole('dialog', { name: 'Skip the remaining reviews for this commit?' })
+  await expect(ask).toContainText(target.commit.slice(0, 10))
+  await ask.getByRole('button', { name: 'Skip remaining reviews' }).click()
+  await expect(card).toContainText('You skipped the remaining reviews')
+  await writer.call({ review: { id, change: { request: { target: { ...target, commit: 'b'.repeat(40) }, patch } } } })
+  await expect(card).toContainText('Reading the change')
+  await expect(card).toContainText('Drops a line')
+})
+
 test('a team asks for approval, an issue links a pull request, and the yes belongs to one commit', async ({ nonlinear, openWindow }) => {
   const id = await file(nonlinear.call, 'Review the branch')
   const other = await file(nonlinear.call, 'Another change to the same file')
@@ -1754,8 +1938,7 @@ test('a team asks for approval, an issue links a pull request, and the yes belon
   // The server for tests never contacts GitHub. Put its first answer in the test copy.
   const database = new DatabaseSync(join(nonlinear.folder, 'nonlinear.db'), { timeout: 5_000 })
   try {
-    const { lastInsertRowid } = database.prepare("INSERT INTO repos(name,github_id,private,default_branch) VALUES(?,7,0,'main')").run(repo)
-    database.prepare("INSERT INTO repo_teams(team_id,repo_id,linked_at) SELECT id,?,1 FROM teams WHERE prefix='TST'").run(lastInsertRowid)
+    const lastInsertRowid = linkedRepo(database, repo)
     database.prepare(`INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id)
       VALUES(?,7,'The change to review','tst-1','open',1,?,1,1,1,'7')`).run(lastInsertRowid, first)
     database.prepare("INSERT INTO pull_requests(repo_id,number,title,branch,state,into_default,commit_id,updated_at,counts_here,viewer,author_id) VALUES(?,8,'Another change','tst-2','draft',1,?,1,1,1,'7')").run(lastInsertRowid, first)

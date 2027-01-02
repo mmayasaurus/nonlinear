@@ -88,6 +88,10 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
     };
     b.store.add_account(&owner(), &work, "work").unwrap();
     let backlog = status(&b, "TST", "backlog");
+    let extra = b
+        .store
+        .add_status(&owner(), "TST", "Later", "review")
+        .unwrap();
     let rules = json!({ "docs": "checks", "chore": "checks", "*": "agent" });
     let (project, team) = (|| What::Project(led), || What::Team("TST".into()));
     let (red, big) = (|| What::Label(red), || What::Label(big));
@@ -168,6 +172,12 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             json!({"weeks":1,"weekday":1,"ahead":1,"carry":false}),
         ),
         (team(), Field::RelatedByName, json!(false), json!(true)),
+        (
+            team(),
+            Field::Reviewers,
+            json!(null),
+            json!({"rules":[{"project":null,"count":1,"on":true,"take_next":true,"order":[]}]}),
+        ),
         (team(), Field::Estimates, scale("off"), scale("shirts")),
         (team(), Field::ProofRules, rules, json!({ "*": "owner" })),
         (team(), Field::WhoChecks, who("other_kind"), who("owner")),
@@ -176,6 +186,12 @@ fn one_of_each() -> (Bench, Agent, Vec<Case>) {
             Field::Repos,
             json!([]),
             json!(["somebody/something"]),
+        ),
+        (
+            What::Status(extra),
+            Field::Type,
+            json!("review"),
+            json!("progress"),
         ),
         (one(), Field::Name, json!("Backlog"), json!("Someday")),
         (one(), Field::Hidden, json!(false), json!(true)),
@@ -310,6 +326,7 @@ fn scale(scale: &str) -> Value {
 /// Another value that the field could have.
 fn other_than(field: Field, value: &Value) -> Value {
     match (field, value) {
+        (Field::Type, _) => json!("todo"),
         (Field::Lead, _) => json!(null),
         (Field::Look, _) => look("#456"),
         (Field::Picked, _) => pick("Quick."),
@@ -318,6 +335,7 @@ fn other_than(field: Field, value: &Value) -> Value {
         (Field::State, _) => json!("paused"),
         (Field::Priority | Field::Position, _) => json!(2),
         (Field::Cycles, _) => json!(null),
+        (Field::Reviewers, _) => json!({"rules":[]}),
         (Field::Estimates, _) => scale("any"),
         (Field::ProofRules, _) => json!({ "*": "checks" }),
         (Field::WhoChecks, _) => who("any_other"),
@@ -660,6 +678,27 @@ fn statuses_are_added_and_put_in_order() {
     b.store.set_status(&owner_ctx(), &id, "todo").unwrap();
     b.store.set_status(&owner_ctx(), &id, "review").unwrap();
     assert_eq!(b.store.view_issue(&id).unwrap().status, "Second look");
+    let change_type = || {
+        change_it(
+            &b,
+            What::Status(second),
+            Field::Type,
+            json!("review"),
+            json!("todo"),
+        )
+    };
+    assert!(change_type().is_err());
+    b.store.set_status(&owner_ctx(), &id, "done").unwrap();
+    change_type().unwrap();
+    assert!(
+        b.store
+            .trash(
+                &owner_ctx(),
+                nonlinear_core::TrashKind::Status,
+                &second.to_string()
+            )
+            .is_err()
+    );
 
     assert_eq!(
         invalid(new("in REVIEW", "todo")),

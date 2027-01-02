@@ -21,7 +21,6 @@ use crate::issues::{Found, find_issue, is_there, issue_name, optional, shown_id}
 use crate::moved_issues::old_ids;
 use crate::overlaps::overlaps;
 use crate::proof::{may_take_check, pass_waits};
-use crate::pull_moves::MOVED;
 use crate::sizes::{LONG, OTHERS, SHORTER, at_most_if_any};
 use crate::store::SYSTEM;
 use crate::teams::{Status, Way, finishes, move_issue, move_to};
@@ -678,7 +677,7 @@ pub(crate) fn end_quiet_after(tx: &Tx, after: i64) -> Result<(), CoreError> {
 }
 
 /// When the housekeeping last ran.
-fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
+pub(crate) fn last_tick(conn: &Connection) -> Result<Option<Ms>, CoreError> {
     kept_time(conn, LAST_TICK)
 }
 
@@ -1059,6 +1058,7 @@ pub(crate) fn holding(
         | TrashKind::HouseRule
         | TrashKind::Template
         | TrashKind::Milestone
+        | TrashKind::Status
         | TrashKind::Label
         | TrashKind::Fact
         | TrashKind::View
@@ -1358,8 +1358,9 @@ fn merged_with(conn: &Connection, issue: i64, claim: i64) -> Result<Option<i64>,
 /// Whether something has moved the issue since the merge that ended this claim. What the merge
 /// did itself comes right after the end.
 fn moved_since(conn: &Connection, issue: i64, claim: i64) -> Result<bool, CoreError> {
+    let moved = crate::teams::status_moved();
     let sql = format!(
-        "SELECT count(*) > 1 FROM events WHERE issue_id = ?1 AND {MOVED}
+        "SELECT count(*) > 1 FROM events WHERE issue_id = ?1 AND {moved}
              AND id > (SELECT ended_event FROM claims WHERE claims.id = ?2)"
     );
     Ok(conn.query_row(&sql, [issue, claim], |r| r.get(0))?)

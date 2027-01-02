@@ -181,13 +181,11 @@ pub(crate) fn listed<T>(
     Ok(rows)
 }
 
-/// The one team that whoever asks can work in. With several nobody can tell
-/// which is meant, so this never guesses.
-pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
-    let crew = match actor {
-        Actor::Crew(id) => Some(id),
-        _ => None,
-    };
+/// All active teams open to the agent, including an agent with no team restriction.
+pub(crate) fn available(
+    conn: &Connection,
+    crew: Option<i64>,
+) -> Result<Vec<(i64, String)>, CoreError> {
     let mut statement = conn.prepare(
         "SELECT id, prefix FROM teams
          WHERE trashed_at IS NULL
@@ -198,6 +196,17 @@ pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreErro
     let teams: Vec<(i64, String)> = statement
         .query_map([crew], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    Ok(teams)
+}
+
+/// The one team that whoever asks can work in. With several nobody can tell
+/// which is meant, so this never guesses.
+pub(crate) fn only_team(conn: &Connection, actor: Actor) -> Result<i64, CoreError> {
+    let crew = match actor {
+        Actor::Crew(id) => Some(id),
+        _ => None,
+    };
+    let teams = available(conn, crew)?;
     let why = match teams.as_slice() {
         [(only, _)] => return Ok(*only),
         [] => {
@@ -253,6 +262,17 @@ pub(crate) fn first_status(conn: &Connection, team: i64, kind: &str) -> Result<S
     .ok_or_else(|| CoreError::Invalid(format!("This team has no status of the kind \"{kind}\".")))
 }
 
+/// A plan stays out of the working queue whenever the team has a place for it.
+pub(crate) fn for_plan(conn: &Connection, team: i64) -> Result<Status, CoreError> {
+    status_where(
+        conn,
+        "team_id=?1 AND NOT hidden AND kind IN ('backlog','triage','todo')
+         ORDER BY CASE kind WHEN 'backlog' THEN 1 WHEN 'triage' THEN 2 ELSE 3 END, position, id LIMIT 1",
+        [team],
+    )?
+    .ok_or_else(|| CoreError::Invalid("Couldn’t create the sub-issues. Go to Team settings > Statuses and show Backlog, Triage or To do.".into()))
+}
+
 pub(crate) fn known_kind(kind: &str) -> Result<(), CoreError> {
     if STATUSES.iter().any(|(_, known, _)| *known == kind) {
         return Ok(());
@@ -270,7 +290,7 @@ fn status_where(
 ) -> Result<Option<Status>, CoreError> {
     Ok(conn
         .query_row(
-            &format!("SELECT id, name, kind, hidden, EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id) FROM statuses WHERE {condition}"),
+            &format!("SELECT id, name, kind, hidden, EXISTS(SELECT 1 FROM imported_ids WHERE kind='status' AND ours=statuses.id) FROM statuses WHERE trashed_at IS NULL AND {condition}"),
             values,
             |r| {
                 Ok(Status {
@@ -543,4 +563,51 @@ fn insert_team(tx: &Tx, prefix: &str, name: &str) -> Result<i64, CoreError> {
         json!({ "team": id, "prefix": prefix, "name": name }),
     )?;
     Ok(id)
+}
+
+/// A team move records the status number. Its type at the time is the one
+/// before its first later change, or today's type if there hasn't been one.
+pub(crate) fn kind_at(event: &str, side: &str) -> String {
+    format!(
+        "(SELECT coalesce((
+        SELECT change.before ->> '$.fields.type' FROM events change
+        WHERE change.kind GLOB 'status.*' AND change.kind='status.type'
+          AND change.after ->> 'status'=statuses.id AND change.id>{event}.id
+        ORDER BY change.id LIMIT 1), statuses.kind)
+        FROM statuses WHERE statuses.id={event}.{side} ->> 'status')"
+    )
+}
+
+/// A move between teams need not change the kind of an issue's status.
+pub(crate) fn status_moved() -> String {
+    format!(
+        "(events.kind='issue.status' OR events.kind='issue.team' AND {} IS NOT {})",
+        kind_at("events", "before"),
+        kind_at("events", "after")
+    )
+}
+
+pub(crate) fn kind_before_move(conn: &Connection, event: i64) -> Result<String, CoreError> {
+    let sql = format!(
+        "SELECT {} FROM events WHERE id=?1",
+        kind_at("events", "before")
+    );
+    Ok(conn
+        .prepare_cached(&sql)?
+        .query_row([event], |r| r.get(0))?)
+}
+
+pub(crate) fn same_type(
+    conn: &Connection,
+    status: i64,
+    expected: &str,
+) -> Result<Status, CoreError> {
+    let status = status_numbered(conn, status)?;
+    if status.kind != expected {
+        return Err(CoreError::Invalid(
+            "The status type has changed. Check the team’s statuses before moving the issue back."
+                .into(),
+        ));
+    }
+    Ok(status)
 }

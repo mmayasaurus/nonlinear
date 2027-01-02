@@ -148,16 +148,27 @@ const deeds: Record<string, string> = {
   'cycle.end': 'ended a cycle',
   'cycle.dates': 'changed cycle dates',
   'team.cycles': 'changed cycle settings',
+  'team.reviewers': 'changed reviewers before pull requests',
   'team.estimates': 'changed the estimate settings',
+  'issue.review': 'updated the review before a pull request',
+  'review.told': 'told an agent about a review',
+  'opinion.ask': 'asked for opinions',
+  'opinion.say': 'gave an opinion',
+  'opinion.end': 'ended the opinion round',
+  'opinion.told': 'told an agent about the request for opinions',
+  'opinion.writer': 'asked an agent to summarize the opinions',
+  'opinion.summary': 'summarized the opinions',
   'vote.ask': 'asked agents to vote on the estimate',
   'vote.say': 'responded to the vote on the estimate',
   'vote.end': 'ended the vote on the estimate',
   'vote.settle': 'decided what comes of the vote',
   'vote.told': 'told an agent about a vote',
+  'automation.unskip': 'restored a scheduled issue',
   'automation.skip': 'skipped a scheduled issue',
   'automation.save': 'saved an automation',
   'milestone.save': 'saved a milestone',
   'update.discard': 'discarded a project update draft',
+  'update.edit': 'edited a project update',
   'update.draft': 'drafted a project update',
   'update.publish': 'published a project update',
   'automation.run': 'ran an automation',
@@ -216,6 +227,7 @@ const deeds: Record<string, string> = {
   'page.suggest_why': 'gave a reason for a suggestion',
   'page.suggest_answer': 'answered or edited a suggestion',
   'project.add': 'made a project',
+  'status.type': 'changed the type of a status',
   'status.add': 'made a status',
   'label.create': 'made a label',
   'label.join': 'merged two labels',
@@ -291,6 +303,7 @@ const deeds: Record<string, string> = {
   'canvas.change': 'edited a canvas',
   'note.add': 'added a note',
   'note.answer': 'replied to a note',
+  'note.state': 'changed the status of a note',
   'note.settle': 'changed the status of a note',
   'note.pin': 'moved a note on the canvas',
   'note.place': 'confirmed where a note belongs',
@@ -312,6 +325,8 @@ const deeds: Record<string, string> = {
   'chat.again': 'asked for another answer in a chat',
   'chat.model': 'switched models in a chat',
   'chat.tune': 'changed how a chat is answered',
+  'chat.branch': 'began a chat from a message',
+  'chat.chapter': 'changed a chapter in a chat',
   'tuning.usual': 'changed how new chats are answered',
   'mac_model.add': 'added a model of your own',
   'mac_model.change': 'changed a model of your own',
@@ -416,7 +431,7 @@ export function isLong({ what, after, imported }: PastLine): boolean {
 }
 
 const wentOn = 'You can’t undo claims, answers, final checks, or proof because an agent has continued the work.'
-const isNew = 'You can’t undo creation. Move the new item to Trash instead.'
+const isNew = 'If there’s no Undo for a new item, you can move it to Trash.'
 const settings = 'You can’t undo settings changes here. Change them back in Preferences.'
 const gone = 'Emptying Trash is permanent. You can’t undo it.'
 const fromImport = 'An import can’t be undone. Check the original and make another copy.'
@@ -445,7 +460,7 @@ export function whyNotUndone(lines: readonly PastLine[]): string[] {
       if (imported) return fromImport
       if (undo_reason === 'came_along') return []
       if (undo_reason === 'removed') return gone
-      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'note.answer' || what === 'note.settle' || what === 'note.place')) return why_not
+      if (why_not && (undo_reason === 'check_in_trash' || what === 'room.say' || what === 'attachment.add' || what === 'note.answer' || what === 'note.settle' || what === 'note.place')) return why_not
       return reasons.find(([kind]) => kind.test(what))?.[1] ?? []
     })
   return [...new Set(said)]

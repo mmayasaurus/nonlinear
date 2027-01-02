@@ -166,7 +166,15 @@ pub(crate) async fn list(app: Arc<App>) -> Result<Vec<Worktree>, Refusal> {
     let copies = |app: Arc<App>| {
         blocking(move || {
             app.in_place()?;
-            app.store.work_clones().map_err(Refusal::from)
+            let mut copies = app.store.work_clones()?;
+            // A command of the owner's runs in there as an agent does.
+            if let Some(window) = &app.settings.window {
+                let runs = window.runs.places();
+                copies
+                    .iter_mut()
+                    .for_each(|copy| copy.busy.extend(runs.iter().cloned()));
+            }
+            Ok::<_, Refusal>(copies)
         })
     };
     let copies_before = copies(Arc::clone(&app)).await??;
@@ -273,4 +281,66 @@ fn changed(rows: &mut [Worktree]) {
             row.seal = [0; 32];
         }
     }
+}
+
+/// Only a worktree previously confirmed for this claim can supply a review.
+/// Compare the entire text, including the delta seen by a returning reviewer.
+pub(crate) fn verify_review(
+    how: &Watching,
+    source: &nonlinear_core::ReviewSource,
+    target: &nonlinear_wire::ReviewTarget,
+    patch: &str,
+    difference: Option<&str>,
+) -> Result<(), nonlinear_core::CoreError> {
+    use nonlinear_core::CoreError;
+    let folder = Path::new(&source.folder);
+    confirm_worktree(how, folder, &target.repo, &target.branch)
+        .map_err(|why| CoreError::Invalid(why.message))?;
+    let git = git_at(how, folder);
+    let until = Instant::now() + how.patience;
+    let ask = |args: &[&str]| {
+        let bytes = match args {
+            ["cat-file", "blob", id] => git.blob(id, nonlinear_wire::BINARY_PREFIX as u64, until),
+            _ => git.read(args, nonlinear_wire::MAX_CALL as u64, until),
+        };
+        bytes.ok_or("Git couldn’t read the change. Check the base branch and both commits in this worktree.")
+    };
+    let base = target.base.as_ref().ok_or_else(|| {
+        CoreError::Invalid("Check the default branch and request a new review.".into())
+    })?;
+    if nonlinear_wire::review_base(&source.base, &target.commit, ask)
+        .map_err(|why| CoreError::Invalid(why.into()))?
+        != *base
+    {
+        return Err(CoreError::Invalid(
+            "The merge base doesn’t match the worktree. Check the default branch and try again."
+                .into(),
+        ));
+    }
+    let read = |base: &str, previous| {
+        nonlinear_wire::review_patch(base, &target.commit, previous, ask)
+            .map_err(|why| CoreError::Invalid(why.into()))
+    };
+    let mismatch = || {
+        CoreError::Invalid(
+        "The change doesn’t match the commit in the issue’s worktree. Check the branch and request the review again.".into()
+    )
+    };
+    if let Some(old) = &source.previous {
+        if old == &target.commit {
+            return if patch.is_empty() && difference == Some("") {
+                Ok(())
+            } else {
+                Err(mismatch())
+            };
+        }
+        let delta = read(old, true)?;
+        if difference != Some(delta.as_str()) {
+            return Err(mismatch());
+        }
+    }
+    if read(&base.commit, false)? != patch {
+        return Err(mismatch());
+    }
+    Ok(())
 }

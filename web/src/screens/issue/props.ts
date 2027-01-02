@@ -9,6 +9,7 @@ import type { FileView } from '../../wire/FileView.ts'
 import type { Flag } from '../../wire/Flag.ts'
 import type { HistoryLine } from '../../wire/HistoryLine.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
+import type { OpinionRound } from '../../wire/OpinionRound.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { LabelView } from '../../wire/LabelView.ts'
 import type { Link } from '../../wire/Link.ts'
@@ -72,7 +73,7 @@ export type Saving =
   /** The server doesn't have it yet. `says`: where it is kept and what happens next. */
   | ({ state: 'only_here'; says?: string } & Sent)
   /** `says`: the server's own sentence. What was written is still a draft. */
-  | ({ state: 'refused'; says: string } & Sent)
+  | ({ state: 'refused'; says: string; linkInTrash?: import('../../store/store.ts').Unsaved['linkInTrash'] } & Sent)
 
 /** Whatever isn't saved, of this issue and of no other. The page keeps none of it by itself,
     so nothing is lost if it closes.
@@ -222,6 +223,7 @@ export interface StatusTimes {
 /** Everything that the page of an issue needs. It asks for nothing by itself. */
 export interface IssuePageProps {
   tabs?: ReactNode
+  reviews?: ReactNode
   git?: {
     start: StartPlace | null | undefined
     where: ReactNode
@@ -333,6 +335,10 @@ export interface IssuePageProps {
 
 /** The places of an issue page for estimates, votes, steps and cycles. */
 export interface PlanningOfIssue {
+  /** For recovering drafts. Null when nobody has asked, undefined while loading. */
+  request?: OpinionRound | null | undefined
+  opinions?: ReactNode
+  opinionActions?: ReactNode
   /** Lines of the column: `PlanFacts`. */
   facts?: ReactNode
   /** Above everything in the column: a vote that runs, and the rounds that are over. */

@@ -9,6 +9,7 @@ import type { CodeFile } from '../../wire/CodeFile.ts'
 import type { CodeFolder } from '../../wire/CodeFolder.ts'
 import type { CodeLook } from '../../wire/CodeLook.ts'
 import type { CodeSpot } from '../../wire/CodeSpot.ts'
+import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueView } from '../../wire/IssueView.ts'
 import type { NoteView } from '../../wire/NoteView.ts'
 import { useSendingTold } from '../panes/sending.tsx'
@@ -25,6 +26,12 @@ import { AsWritten, Became, LineSign, LostNotes, NotesAside, whereOf, Writing } 
 // Notes on the code of an issue, with what the store has.
 
 const none: readonly CodeNote[] = []
+
+export function agentsForNote(crew: readonly CrewView[], issue: Pick<IssueView, 'claim' | 'team'> | undefined) {
+  return crew
+    .filter(({ name, teams, teams_in_trash: gone }) => teams.length + gone.length === 0 || (issue !== undefined && teams.includes(issue.team)) || name === issue?.claim?.crew)
+    .map(({ name, on_shift: isHere }) => ({ name, says: isHere ? 'On shift. Gets your note at the next step.' : 'Not on shift. Gets your note next shift.' }))
+}
 
 /** The draft of a new note. They are drafts of the issue, so they go along when its ID changes. */
 const [TEXT, PLACE, TO] = ['code note', 'code note place', 'code note for']
@@ -125,9 +132,7 @@ export function useCodeNotes({ id, issue, folder, folders, look, path, goTo, dro
   }
 
   const people: People = { owner: owner ?? 'You', crew }
-  const askable = crew
-    .filter(({ name, teams, teams_in_trash: gone }) => teams.length + gone.length === 0 || (issue !== undefined && teams.includes(issue.team)) || name === issue?.claim?.crew)
-    .map(({ name, on_shift: isHere }) => ({ name, says: isHere ? 'On shift. Gets your note at the next step.' : 'Not on shift. Gets your note next shift.' }))
+  const askable = agentsForNote(crew, issue)
   const text = drafting.drafts[TEXT]?.text ?? ''
   const placeText = drafting.drafts[PLACE]?.text
   const place = useMemo(() => readPlace(placeText), [placeText])

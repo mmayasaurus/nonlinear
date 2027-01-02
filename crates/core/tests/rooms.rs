@@ -24,11 +24,19 @@ fn both_ways_to_an_issue_use_the_same_comments() {
     let issue = b.issue("A change");
     let room = RoomId::Issue(issue.clone());
     let first = b.store.comment(&a.ctx(), &issue, "From the issue").unwrap();
+    let added = b.store.history(None, None, 1).unwrap()[0].event;
     let mut answer = say(room.clone(), "From the room", vec![]);
     answer.answers = Some(SaidId::Comment(first));
     let ctx = owner_ctx();
     let saved = b.store.say(&ctx, &answer).unwrap();
     assert_eq!(b.store.say(&ctx, &answer).unwrap().id, saved.id);
+    let reply = b
+        .store
+        .owner_event(ctx.request_id.unwrap())
+        .unwrap()
+        .unwrap();
+    let refusal = b.store.undo(&owner_ctx(), added, None).unwrap_err();
+    assert!(refusal.to_string().contains("changed or used"), "{refusal}");
     let view = b.store.view_issue(&issue).unwrap();
     assert_eq!(view.comments.len(), 2);
     assert_eq!(view.comments[1].body, answer.text);
@@ -86,6 +94,15 @@ fn both_ways_to_an_issue_use_the_same_comments() {
     file_only.room = answer.room.clone();
     assert!(b.store.say(&owner_ctx(), &file_only).is_err());
     assert!(b.store.say(&owner_ctx(), &answer).is_err());
+    b.store.undo(&owner_ctx(), reply, None).unwrap();
+    assert!(
+        b.store
+            .view_issue(&issue)
+            .unwrap()
+            .comments
+            .iter()
+            .all(|c| c.body != answer.text)
+    );
 }
 
 #[test]
@@ -433,4 +450,20 @@ fn an_older_message_that_looks_different_is_named_and_a_new_one_is_not() {
             .unwrap();
     });
     assert_eq!(again, Some(vec![filed]));
+    // The one message an hour has been told, and the owner's file along with it. What came
+    // meanwhile has to wait longer now.
+    let c = b.agent("agent-c", "codex");
+    let before = b.store.crew_talk().unwrap().settings;
+    let mut one = before;
+    one.numbers.an_hour = Some(1);
+    b.store.set_crew_talk(&owner_ctx(), before, one).unwrap();
+    let ask = |text: &str| {
+        let pair = RoomId::Pair(a.id, c.id);
+        b.store.say(&c.ctx(), &say(pair, text, vec![])).unwrap().id
+    };
+    let first = ask("One");
+    let notice = b.store.notice_for(a.id).unwrap().unwrap();
+    let second = ask("Two");
+    let full = named(&|| b.store.told(a.id, &notice).unwrap());
+    assert_eq!(full, Some(vec![filed, first, second]));
 }

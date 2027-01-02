@@ -212,6 +212,7 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
     let was_below = above(tx.conn, issue.id)?;
     // That stays as it is. It says what the label for the owner's own look had brought.
     let own_level = own_level(tx.conn, issue.id)?;
+    let prior = crate::reviews::before_move(tx, issue.id)?;
     tx.conn.execute(
         "UPDATE issues SET team_id = ?1, number = ?2, status_id = ?3, board_order = ?4,
              project_id = ?5, finished_at = ?6, status_since = ?8, cycle_id = ?9, milestone_id = ?10 WHERE id = ?7",
@@ -228,6 +229,7 @@ fn put_there(tx: &Tx, issue: &Found, to: &Place, [had, has]: [&[i64]; 2]) -> Res
             to.milestone
         ],
     )?;
+    crate::reviews::keep(tx, issue.id, prior)?;
     tx.conn.execute(
         "INSERT INTO issue_aliases(old, issue_id) VALUES(?1, ?2)",
         params![issue.name, issue.id],
@@ -292,7 +294,8 @@ pub(crate) fn move_back(tx: &Tx, event: &Event) -> Result<Moving, CoreError> {
         Thing::find(conn, &What::Project(project))?;
     }
     let status = then["status"].as_i64().unwrap_or_default();
-    let status = status_numbered(conn, status)?;
+    let expected = crate::teams::kind_before_move(conn, event.id)?;
+    let status = crate::teams::same_type(conn, status, &expected)?;
     let mut over = changed_there(conn, &issue, then, since)?;
 
     let (number, id) = number_in(tx, &issue, team)?;

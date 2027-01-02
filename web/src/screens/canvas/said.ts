@@ -12,6 +12,16 @@ const drew: Record<string, string> = {
 }
 
 const bodyOf = ({ body }: CanvasThing) => (typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {})
+/** The order they lie in. What an agent wrote has no place of its own there, so it lies on top of
+    everything that is older. */
+export function inLayers<T>(all: readonly T[], indexOf: (one: T) => unknown): T[] {
+  return all.map((one, i) => ({ one, i, index: indexOf(one) })).sort((a, b) => {
+    if (a.index === b.index || typeof a.index !== 'string' || typeof b.index !== 'string') return a.i - b.i
+    return a.index < b.index ? -1 : 1
+  }).map(({ one }) => one)
+}
+/** Where a shape lies among the others. */
+export const layerOf = (thing: CanvasThing): unknown => { const body = bodyOf(thing); return 'index' in body ? body.index : undefined }
 /** Half a letter at the cut would make the server refuse the whole request. */
 export const beginningOf = (text: string, most: number) => text.slice(0, most).replace(/[\ud800-\udbff]$/, '')
 const cut = (text: string, most = 60) => {
@@ -121,6 +131,9 @@ export function saidOf(steps: readonly CanvasStep[], thing: (id: string) => Canv
   const [only] = whole
   const its = only?.type === 'image' && whole.length === 1 ? thing(only.id) : undefined
   if (its && bodyOf(its)['fileId'] !== (only as { fileId?: string } | undefined)?.fileId) return 'Touched up a picture'
+  const named = (custom: unknown) => JSON.stringify((custom as { versions?: unknown } | undefined)?.versions)
+  const same = only && whole.length === 1 ? thing(only.id) : undefined
+  if (same && named(bodyOf(same)['customData']) !== named((only as { customData?: unknown } | undefined)?.customData)) return 'Changed the name or star of a version'
   const words = whole.find(({ type }) => type === 'text')
   const before = words && thing(words.id)
   if (words?.text && before && wordsOf(before) !== words.text) return `Changed text to “${cut(words.text)}”`

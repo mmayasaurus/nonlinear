@@ -224,19 +224,13 @@ struct All {
     claims: Vec<Claim>,
 }
 
-/// An event that gave an issue another kind of status: a move to another team can do that too, and
-/// above all taking one back. What pull requests do to issues needs the same. Once that is here,
-/// there are two of these, and one of them can go.
-const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = 'issue.team'
-    AND (SELECT kind FROM statuses WHERE statuses.id = before ->> 'status')
-        IS NOT (SELECT kind FROM statuses WHERE statuses.id = after ->> 'status'))";
-
 /// The kind of the status on one side of such an event, which is `before` or `after`. A move says
 /// only which status it was.
 fn kind_in(side: &str) -> String {
     format!(
         "iif(events.kind = 'issue.status', {side} ->> 'kind',
-             (SELECT kind FROM statuses WHERE statuses.id = {side} ->> 'status'))"
+             {})",
+        crate::teams::kind_at("events", side)
     )
 }
 
@@ -349,8 +343,9 @@ impl All {
     /// How many were open just before this moment. The first change of its status since then
     /// says what an issue was until that, whatever became of it later.
     fn open_at(&self, conn: &Connection, at: Ms) -> Result<i64, CoreError> {
+        let moved = crate::teams::status_moved();
         let mut next = conn.prepare(&format!(
-            "SELECT {} FROM events WHERE issue_id = ?1 AND {MOVED} AND at >= ?2
+            "SELECT {} FROM events WHERE issue_id = ?1 AND {moved} AND at >= ?2
              ORDER BY id LIMIT 1",
             kind_in("before")
         ))?;
@@ -460,8 +455,9 @@ impl All {
     /// still holds. Whatever was done since then and taken back is as if it had never been, and
     /// taking that back in turn brings it back.
     fn opened_again(&self, conn: &Connection, claim: &Claim) -> Result<bool, CoreError> {
+        let moved = crate::teams::status_moved();
         let mut events = conn.prepare_cached(&format!(
-            "SELECT step, undoes, iif({MOVED}, {}, NULL), iif({MOVED}, {}, NULL) FROM events
+            "SELECT step, undoes, iif({moved}, {}, NULL), iif({moved}, {}, NULL) FROM events
              WHERE issue_id = ?1 AND id > ?2 ORDER BY id DESC",
             kind_in("before"),
             kind_in("after")

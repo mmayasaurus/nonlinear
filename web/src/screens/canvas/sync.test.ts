@@ -171,6 +171,21 @@ test('a name that is still on its way is taken: the next screen comes without it
   expect([...server.things.values()].map(({ name }) => name)).toEqual(['Phone', '', 'Café', ''])
 })
 
+test('a pick names the change that saved what was just drawn, also before the news of it arrive', async () => {
+  const server = new CanvasServer('A', () => undefined)
+  const { draw, sync, hear } = open(server)
+  draw('a', { x: 1 })
+  const change = sync.savedAs()
+  await settled()
+  // While somebody still writes why they pick it, an agent draws on.
+  server.save('agent-a', server.row.change, '', [{ add: { type: 'rectangle', id: 'b', x: 1 } }])
+  hear()
+  expect([await change, sync.seen()]).toEqual([1, 2])
+  draw('a', { x: 2 })
+  await settled()
+  expect([await sync.savedAs(), sync.seen()]).toEqual([3, 2])
+})
+
 test('deleting a new shape before its first save is refused leaves the other shapes free to save', async () => {
   const server = new CanvasServer('A', () => undefined)
   const { draw, sync } = open(server)

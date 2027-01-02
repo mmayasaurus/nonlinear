@@ -190,6 +190,30 @@ const FROZEN: &[(&str, &str)] = &[
         "602ae826ce7755a0d4386944ebd081a2489650e07210233c7dfe324bb122ea86",
         "470ec85a44fdb7469d72ffc26f91488f497008cd64c8852f15a1bedfd44e3cdb",
     ),
+    (
+        "8c75c37a89de76590c2b02aea35cd40f971c1d74c90d6378c874fe20bc455f45",
+        "859f65ae60bb90226b0e3f7c70296b13288d8c21ddc262926fa85ced9987bcbc",
+    ),
+    (
+        "8d7591aa29c04a0839e4af464a4e57e1e7c359d951c8bd42937722897bc43216",
+        "c4eed90dad6aef26e265f4d677a679c6b44e91d0859153eeff9d2831543487b2",
+    ),
+    (
+        "0ac0c780d1066d07dc251ec551d015f7d7754896acafc68eec287d2848e2e0f9",
+        "d0d699a68c5a2a4aab0ad55431927dc6be7e6a0d05610cf39897c5897e86e29c",
+    ),
+    (
+        "015fdc6c550779c130627eb4c66d0a8f9d254d75f6eae0f2c7fa8cc3fef1a3eb",
+        "516bed1eba92722422a1bf90135282e181c9ab67c08db2d9ddf3a49981ce59b9",
+    ),
+    (
+        "31dd8df57700e983fc9f6a3e932c5b2f422f5e2bebef0adb343107be6280a89d",
+        "a4d0a33aeeb8bdd84ff016d1ab8ee6b4898c18c5f7e0d28594b9947972a8137c",
+    ),
+    (
+        "40c6d7763dc6e01c6418ab678405090664f2971443d7b1e665e3b6564da278ea",
+        "508be69164b22c671e2935aabf79f1ebb04d15ed2497215b97397112e1e250b6",
+    ),
 ];
 
 /// Everything in a database by its kind and its name, with the words that made it.

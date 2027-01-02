@@ -242,7 +242,7 @@ pub(crate) fn came_in_since(
         let count: i64 = conn.query_row(
             "SELECT count(*) FROM events WHERE id > ?1 AND kind IN
                  ('canvas.change','canvas.link','canvas.issue','canvas.pick','canvas.title',
-                  'note.add','note.answer','note.settle','note.issue')
+                  'note.add','note.answer','note.settle','note.state','note.issue')
              AND after ->> 'canvas' = ?2",
             (step.iter().max(), one.id),
             |row| row.get(0),
@@ -421,7 +421,7 @@ pub(crate) fn came_in_since(
          SELECT iif(state='out','update number ','draft update number ') || id
          FROM updates WHERE trashed_at IS NULL AND project_id IN ({projects})
            AND id IN (SELECT after ->> 'update' FROM since
-               WHERE kind IN ('update.publish','update.draft'))
+               WHERE kind IN ('update.publish','update.draft','update.edit'))
          UNION ALL
          SELECT 'reply number ' || id || ' on note number ' || note_id FROM note_replies
          WHERE trashed_at IS NULL AND note_id IN
