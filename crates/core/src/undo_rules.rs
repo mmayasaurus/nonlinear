@@ -70,6 +70,7 @@ pub(crate) enum Way {
     Triage,
     /// The result of a vote stands on the page of its issue again, or goes.
     Settled,
+    Review,
     // Removing a reason must also undo the decision that came with it.
     Reason,
     /// The labels of something that had them changed when two labels were joined, or when
@@ -100,6 +101,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
     ("canvas_undo", Ok(())),
     ("canvas_screen", Ok(())),
     ("screen_back", Ok(())),
+    ("canvas_back", Ok(())),
     ("change_part", Ok(())),
     ("canvas_picture", Ok(())),
     (
@@ -168,6 +170,7 @@ const CALLS: &[(&str, Result<(), &str>)] = &[
         "end_vote",
         Err("The estimates were shown when this vote ended. Start another vote instead."),
     ),
+    ("review", Ok(())),
     (
         "ask_about_idea",
         Err("Agents may have received the request. End the round instead."),
@@ -521,6 +524,13 @@ const CAME_ALONG: &str = "This was part of another change. Undo that change to u
 /// What `events` have for a row that was emptied from the trash.
 pub(crate) const GONE: &str = r#"{"removed":true}"#;
 
+/// For a query that reads an event long after it was written, such as a notice that nobody has heard
+/// yet: its row may have been emptied since, with the number of what it was about. Without this, one
+/// such row fails the whole query, and with it everything else that somebody was to hear.
+pub(crate) fn still_says(event: &str) -> String {
+    format!("{event}.after <> '{GONE}'")
+}
+
 /// The way back from an event of this kind, if the call that made it can be taken back.
 pub(crate) fn way(kind: &str) -> Way {
     if kind != "issue.own"
@@ -564,6 +574,7 @@ pub(crate) fn way(kind: &str) -> Way {
         "milestone.trash" => Way::PutBack,
         "milestone.put_back" => Way::Trash,
         "team.triage" => Way::Triage,
+        "issue.review" => Way::Review,
         "vote.settle" => Way::Settled,
         "crew.talk" => Way::CrewTalk,
         "owner.pause" => Way::Pause,
@@ -799,7 +810,7 @@ impl Verdict {
                     Some(_) => None,
                 }
             });
-            if way == Way::Verdict
+            if matches!(way, Way::Verdict | Way::Review)
                 && let Some(issue) = issue
                 && !is_there(conn, issue)?
             {

@@ -337,7 +337,7 @@ impl Git<'_> {
     /// Only built-in questions about a commit, with no filters or replacement objects.
     pub(crate) fn read(&self, args: &[&str], limit: u64, until: Instant) -> Option<Vec<u8>> {
         let mut command = self.reading();
-        command.args(args);
+        command.env("LC_ALL", "C").args(args);
         self.run(command, None, Limit::Whole(limit), until, None)
             .ok()
     }

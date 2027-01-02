@@ -188,6 +188,8 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
   rules: import('../wire/RulesTold.ts').RulesTold
+  reviews: import('../wire/ReviewPage.ts').ReviewPage
+  review: number[]
   opinions: import('../wire/OpinionsPage.ts').OpinionsPage
   opinion: null
   votes: import('../wire/VotesPage.ts').VotesPage
@@ -265,6 +267,7 @@ interface OwnerAnswers extends Record<Name<OwnerOp>, unknown> {
   place_note: null
   change_part: ScreenSaved | null
   screen_back: ScreenSaved
+  canvas_back: Drawn
   ask_screens: ScreensAsked
   ask_opinions: number[]
   add_team: number
@@ -638,6 +641,8 @@ const kinds = {
   rules: 'looks',
   project_plan: 'looks',
   draft_update: 'changes',
+  reviews: 'looks',
+  review: 'changes',
   opinions: 'looks',
   opinion: 'changes',
   votes: 'looks',
@@ -711,6 +716,7 @@ const ownerKinds = {
   place_note: 'changes',
   change_part: 'changes',
   screen_back: 'changes',
+  canvas_back: 'changes',
   ask_screens: 'changes',
   ask_opinions: 'changes',
   add_team: 'changes',

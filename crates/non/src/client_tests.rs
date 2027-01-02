@@ -728,7 +728,9 @@ fn what_was_told_is_said_once_and_briefly() {
     let notice = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![3],
         pulls: Vec::new(),

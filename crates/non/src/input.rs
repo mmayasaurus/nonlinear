@@ -69,6 +69,7 @@ fn description(command: &mut Command) -> Option<(&mut Option<PathBuf>, &mut Opti
                 ),
             ..
         } => Some((&mut words.file, &mut words.text)),
+        Command::Review { file, answer, .. } => Some((file, answer)),
         Command::Edit { edits, .. } => Some((&mut edits.description_file, &mut edits.desc)),
         Command::Create {
             description_file,
@@ -241,6 +242,7 @@ pub(crate) fn dashes(command: &mut Command, dash_is_text: bool) -> Vec<&mut Stri
             let given = [&mut edits.title, &mut edits.desc];
             (None, given.into_iter().flatten().collect())
         }
+        Command::Review { answer, .. } => (None, answer.iter_mut().collect()),
         Command::Opinion {
             answer, summary, ..
         } => (None, answer.iter_mut().chain(summary).collect()),
@@ -326,7 +328,7 @@ fn read(from: impl Read, non: &str) -> Result<String, String> {
 
 /// All bytes, or nothing if it is more than fits into a call. `place` is what a sentence
 /// calls where they come from.
-fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
+pub(crate) fn all_of(from: impl Read, place: &str) -> Result<Option<Vec<u8>>, String> {
     let mut all = Vec::new();
     // One more than fits, to know whether there is more.
     from.take(MAX_CALL as u64 + 1)

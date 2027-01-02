@@ -473,6 +473,16 @@ fn changes_name_each_part_once() {
         seed(&b, "status.rename", rename);
     });
     assert_eq!(status, part(&[Part::Teams]));
+    // Its canvases come along, and their screens wear the styles of the other project.
+    let shop = common::edits::new_project("Shop");
+    let shop = b.store.add_project(&owner_ctx(), shop).unwrap();
+    let to_project = parts(&|| {
+        let edit =
+            json!([{"what":{"issue":id},"changes":[{"field":"project","from":null,"to":shop}]}]);
+        let edit: Vec<nonlinear_core::Edit> = serde_json::from_value(edit).unwrap();
+        b.store.edit(&owner_ctx(), &edit).unwrap();
+    });
+    assert!(to_project.1.contains(&Part::Canvases), "{to_project:?}");
     let label = parts(&|| b.store.add_label(&owner_ctx(), &id, "New").unwrap());
     // A label can say that only the owner accepts the work, which is counted with the inbox.
     assert_eq!(label, with(&[Part::Labels, Part::Inbox]));
@@ -2350,6 +2360,18 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
         common::edits::change_it(b, What::Team("TST".into()), Field::Estimates, from, to).unwrap()
     };
     record(&|| drop(estimates("off", "any")));
+    record(&|| {
+        drop(
+            common::edits::change_it(
+                b,
+                What::Team("TST".into()),
+                Field::Reviewers,
+                json!(null),
+                json!({"rules":[{"project":null,"count":1,"on":true,"take_next":true,"order":[]}]}),
+            )
+            .unwrap(),
+        )
+    });
     // A vote, from asking for it to making nothing of it.
     let sized = b.issue("How big?");
     record(&|| {
@@ -2541,6 +2563,12 @@ fn everything_happens(b: &Bench, each: &dyn Fn(&dyn Fn()) -> Vec<Line>) {
     let work = b.issue("New working copy");
     let who = b.unseen(&reader);
     b.store.claim(&who.ctx(), &work, false, &[]).unwrap();
+    record(&|| common::review(b, &who, &work, "a/c"));
+    record(&|| {
+        b.store
+            .told(who.id, &b.store.notice_for(who.id).unwrap().unwrap())
+            .unwrap()
+    });
     let place = b.dir.path().join("working");
     record(&|| {
         b.store

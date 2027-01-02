@@ -224,6 +224,25 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
             none || value.as_f64().is_some_and(|estimate| estimate >= 0.0),
             "a number from 0 up, or null for none",
         ),
+        Field::Reviewers => (
+            none || object::<nonlinear_wire::Reviewers>(value).is_some_and(|list| {
+                let mut projects = std::collections::HashSet::new();
+                list.rules.iter().all(|rule| {
+                    rule.count > 0
+                        && projects.insert(rule.project)
+                        && rule.project.is_none_or(|id| id > 0)
+                        && rule.order.iter().all(|who| match who {
+                            nonlinear_wire::Reviewer::Agent(id) => *id > 0,
+                            nonlinear_wire::Reviewer::Account(_) => true,
+                            nonlinear_wire::Reviewer::Model { place, name } => {
+                                !matches!(place, nonlinear_wire::ChatPlace::Brought {})
+                                    && crate::chats::model_name(name).is_ok()
+                            }
+                        })
+                })
+            }),
+            "one list per project or team, each with a positive number of reviews",
+        ),
         Field::Estimates => (
             object::<nonlinear_wire::Estimates>(value).is_some_and(|estimates| {
                 estimates

@@ -88,6 +88,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::CanvasCheck(_) => ("canvas check", Looks),
         Op::Owner(OwnerOp::ChangePart(_)) => ("change part", Owner),
         Op::Owner(OwnerOp::ScreenBack { .. }) => ("screen back", Owner),
+        Op::Owner(OwnerOp::CanvasBack { .. }) => ("canvas back", Owner),
         Op::Owner(OwnerOp::AskScreens(_)) => ("ask screens", Owner),
         Op::Owner(OwnerOp::AskOpinions(_)) => ("ask opinions", Owner),
         Op::Notes(_) => ("notes", Looks),
@@ -116,6 +117,8 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
+        Op::Reviews { .. } => ("reviews", Looks),
+        Op::Review { .. } => ("review", Works),
         Op::Opinions { .. } => ("opinions", Looks),
         Op::Opinion { .. } => ("opinion", Works),
         Op::Owner(OwnerOp::BuildOpinion(_)) => ("build opinion", Owner),
@@ -681,6 +684,7 @@ pub(crate) async fn answer(
                     | Op::Owner(
                         OwnerOp::ChangePart(_)
                             | OwnerOp::ScreenBack { .. }
+                            | OwnerOp::CanvasBack { .. }
                             | OwnerOp::AskScreens(_)
                             | OwnerOp::AskOpinions(_)
                     )
@@ -894,7 +898,16 @@ pub(crate) async fn answer(
         if confirmed {
             window::still_waiting(&app, link.as_ref())?;
         }
+        let review = match &call.op {
+            Ok(Op::Review { id, .. }) => Some(id.clone()),
+            _ => None,
+        };
         let answer = work_on(&app, caller, call, visitor, seen);
+        if let Some(id) = review
+            && answer.is_ok()
+        {
+            crate::chats::review(&app, &id);
+        }
         if let (Some((crew, run, process)), Ok((Value::String(session), ..))) = (launcher, &answer)
         {
             crate::running::signed_on(&app, crew, &run, session, process);
@@ -1389,8 +1402,12 @@ impl Asked<'_> {
                 version,
                 part,
                 to_save,
+                beside,
             } => value(if to_save == Some(true) {
+                // First: nothing else that is asked for skips this check.
                 store.screen_to_save(ctx.actor, canvas, &thing, version, part.as_deref())
+            } else if let Some(other) = beside {
+                store.screen_beside(ctx.actor, canvas, &thing, version, other)
             } else {
                 store.screen_view(ctx.actor, canvas, &thing, version, part.as_deref())
             }),
@@ -1502,6 +1519,20 @@ impl Asked<'_> {
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),
             Op::Rules => value(store.rules_for(ctx)),
+            Op::Reviews { id } => value(store.reviews(ctx, &id)),
+            Op::Review { id, change } => {
+                value(
+                    store.review_with(ctx, &id, &change, |source, target, patch, delta| {
+                        crate::worktrees::verify_review(
+                            &self.app.settings.watching,
+                            source,
+                            target,
+                            patch,
+                            delta,
+                        )
+                    }),
+                )
+            }
             Op::Opinions { id, limit, offset } => {
                 value(store.opinions(ctx.actor, &id, limit, offset))
             }
@@ -2056,7 +2087,11 @@ impl Asked<'_> {
                 canvas,
                 thing,
                 version,
-            } => value(store.screen_back(ctx, canvas, thing, version)),
+                seen,
+            } => value(store.screen_back(ctx, canvas, thing, version, seen)),
+            OwnerOp::CanvasBack { canvas, to, seen } => {
+                value(store.canvas_back(ctx, canvas, to, seen))
+            }
             OwnerOp::AskScreens(ask) => value(store.ask_screens(ctx, ask)),
             OwnerOp::AskOpinions(ask) => value(store.ask_opinions(ctx, ask)),
             OwnerOp::AddProject(new) => value(store.add_project(ctx, new)),

@@ -116,6 +116,7 @@ fn seen_by(op: &Op) -> fn() {
         Op::Ask(_) | Op::AskList | Op::AskAnswered { .. } | Op::Told { .. } => {
             a_question_and_its_answers
         }
+        Op::Review { .. } | Op::Reviews { .. } => what_is_linked_to_github,
         Op::Opinions { .. } | Op::Opinion { .. } | Op::Votes { .. } | Op::Vote { .. } => {
             how_big_an_issue_is
         }
@@ -145,6 +146,7 @@ fn seen_by(op: &Op) -> fn() {
             | OwnerOp::PlaceNote { .. }
             | OwnerOp::NoteToIssue { .. }
             | OwnerOp::ChangePart(_)
+            | OwnerOp::CanvasBack { .. }
             | OwnerOp::ScreenBack { .. }
             | OwnerOp::AskScreens(_)
             | OwnerOp::AskOpinions(_)
@@ -2125,7 +2127,9 @@ async fn a_question_and_its_answers() {
     let nothing = Notice {
         stop: None,
         screens: Vec::new(),
+        picks: Vec::new(),
         overlaps: Vec::new(),
+        reviews: Vec::new(),
         votes: Vec::new(),
         code: vec![],
         pulls: Vec::new(),
@@ -3228,6 +3232,10 @@ async fn a_drawing_in_two_places() {
     let read: nonlinear_wire::ScreenView = ask(&s, &a, op(read)).await;
     assert_eq!((read.version, read.versions.len()), (3, 3));
     assert!(read.html.contains(">Hi</p>") && !read.html.contains("script"));
+    // For a file it is checked once more, whatever else is asked for.
+    let file = json!({"canvas_html":{"canvas":canvas,"thing":name,"to_save":true,"beside":[saved.thing,1]}});
+    let file: nonlinear_wire::ScreenView = ask(&s, &a, op(file)).await;
+    assert_eq!(file.beside, None);
     let look: Option<nonlinear_wire::ProjectLook> =
         ask(&s, &a, op(json!({ "canvas_look": canvas }))).await;
     assert_eq!(look, None);
@@ -4620,6 +4628,17 @@ async fn what_is_linked_to_github() {
     .await;
     assert!(work.repos.is_empty());
     let id = create(&s, plain("An issue")).await;
+    let page: nonlinear_wire::ReviewPage = ask(&s, &window, Op::Reviews { id: id.clone() }).await;
+    assert_eq!(page.required, 0);
+    refused(
+        &s,
+        &window,
+        Op::Review {
+            id: id.clone(),
+            change: nonlinear_wire::ReviewAction::Stop { revision: 0 },
+        },
+    )
+    .await;
     let conflicts: Vec<nonlinear_wire::SharedWork> = ask(
         &s,
         &window,

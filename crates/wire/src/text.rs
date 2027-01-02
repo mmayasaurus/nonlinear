@@ -1,7 +1,7 @@
 //! How names are compared, and which characters can't be taken for what they
 //! look like. Both sides need these, so they are here and nowhere else.
 
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// The form names, labels and areas are compared in.
 pub fn name_key(name: &str) -> String {
@@ -155,6 +155,56 @@ pub fn hidden_in(text: &str) -> Vec<(char, Option<Hidden>)> {
         }
     }
     marked
+}
+
+pub fn folded(part: &str) -> String {
+    name_key(part)
+        .nfd()
+        .filter(|c| !is_combining_mark(*c))
+        .collect()
+}
+
+/// Whether a file may hold passwords, by its name and by how it begins.
+pub fn holds_passwords(path: &str, bytes: &[u8]) -> bool {
+    let mut parts = path.split('/').map(folded);
+    let name = parts.next_back().unwrap_or_default();
+    let s = name.as_str();
+    parts.any(|part| matches!(part.as_str(), ".SSH" | ".AWS" | ".GNUPG"))
+        || matches!(
+            s,
+            ".ENV"
+                | ".NPMRC"
+                | ".NETRC"
+                | ".PYPIRC"
+                | ".PGPASS"
+                | ".HTPASSWD"
+                | "HTPASSWD"
+                | ".GIT-CREDENTIALS"
+                | "CREDENTIALS"
+                | "CREDENTIALS.JSON"
+        )
+        || s.strip_prefix(".ENV.")
+            .is_some_and(|of| !matches!(of, "EXAMPLE" | "SAMPLE" | "TEMPLATE"))
+        || ["ID_RSA", "ID_DSA", "ID_ECDSA", "ID_ED25519", "SECRETS."]
+            .iter()
+            .any(|prefix| s.starts_with(prefix))
+        || (s.starts_with("SERVICE-ACCOUNT") && s.ends_with(".JSON"))
+        || s.contains(".TFSTATE")
+        || [
+            ".ENV",
+            ".PEM",
+            ".KEY",
+            ".P12",
+            ".PFX",
+            ".JKS",
+            ".KEYSTORE",
+            ".KDBX",
+        ]
+        .iter()
+        .any(|end| s.ends_with(end))
+        || bytes[..bytes.len().min(4096)]
+            .windows(b"PRIVATE KEY-----".len())
+            .any(|w| w == b"PRIVATE KEY-----")
 }
 
 #[cfg(test)]

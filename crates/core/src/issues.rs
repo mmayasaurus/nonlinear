@@ -1036,7 +1036,7 @@ fn insert_issue(
     if !anyway {
         refuse_copy(tx.conn, tx.now, team, title, parent)?;
     }
-    not_filed_around(tx, team, project, kind.as_deref(), title, parent)?;
+    let prior = not_filed_around(tx, team, project, kind.as_deref(), title, parent)?;
 
     let (number, prefix): (i64, String) = tx.conn.query_row(
         "UPDATE teams SET next_number = next_number + 1 WHERE id = ?1
@@ -1077,6 +1077,7 @@ fn insert_issue(
         team,
         name: format!("{prefix}-{number}"),
     };
+    crate::reviews::keep(tx, issue.id, prior)?;
     if let Some(source) = found_at {
         tx.conn.execute(
             "UPDATE issues SET found_at=?1 WHERE id=?2",
@@ -1128,10 +1129,11 @@ pub(crate) fn not_filed_around(
     kind: Option<&str>,
     title: &str,
     parent: Option<i64>,
-) -> Result<(), CoreError> {
+) -> Result<Option<nonlinear_wire::ReviewRule>, CoreError> {
     let Actor::Crew(crew) = tx.ctx.actor else {
-        return Ok(());
+        return Ok(None);
     };
+    let mut prior = None;
     let mut above = tx.conn.prepare(
         "WITH RECURSIVE above(id) AS (
              VALUES(?1)
@@ -1161,6 +1163,9 @@ pub(crate) fn not_filed_around(
                 [issue, team, crew],
                 |r| r.get(0),
             )?;
+            if counts {
+                prior = crate::reviews::stricter(prior, crate::reviews::effective(tx.conn, issue)?);
+            }
             if counts && looser_choice(tx.conn, issue, team, project, kind)? {
                 return Err(CoreError::Forbidden(format!(
                     "{} looks like the same work, and the owner chose somebody else there to \
@@ -1171,7 +1176,7 @@ pub(crate) fn not_filed_around(
             }
         }
     }
-    Ok(())
+    Ok(prior)
 }
 
 /// Gives a new issue the status, the owners and the dates that it was filed with, each as an

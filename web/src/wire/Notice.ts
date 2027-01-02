@@ -14,6 +14,10 @@ export type Notice = {
  */
 screens?: Array<number>, 
 /**
+ * What the owner picked on a canvas, by the event, for whoever made one of the ideas.
+ */
+picks?: Array<number>, 
+/**
  * Claim and the change that brought a shared path to its attention.
  */
 overlaps?: Array<[number, number]>, 
@@ -29,6 +33,10 @@ notes?: Array<[number, number]>,
  * Triage comments to acknowledge after the reply arrives.
  */
 triage?: Array<number>, 
+/**
+ * Issue and revision of each review waiting for this agent.
+ */
+reviews?: Array<[number, number]>, 
 /**
  * Positive numbers acknowledge invitations, negative numbers summary requests.
  */

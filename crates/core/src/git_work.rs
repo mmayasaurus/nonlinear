@@ -151,7 +151,11 @@ fn not_linked() -> CoreError {
 }
 
 /// Don't reveal even the presence of a repository outside the agent's teams.
-fn visible_repo(conn: &Connection, ctx: &Ctx, name: &str) -> Result<(i64, Vec<String>), CoreError> {
+pub(crate) fn visible_repo(
+    conn: &Connection,
+    ctx: &Ctx,
+    name: &str,
+) -> Result<(i64, Vec<String>), CoreError> {
     let repo = linked(conn, name)?;
     let mut q = conn.prepare(
         "SELECT team_id,prefix FROM repo_teams JOIN teams ON teams.id=team_id
@@ -277,6 +281,8 @@ impl Store {
                 repos: vec![],
                 pulls: vec![],
                 links: vec![],
+                unreadable: vec![],
+                protected: vec![],
                 total: 0,
             };
             if let Some(page) = page {
@@ -299,6 +305,27 @@ impl Store {
                         .optional()?
                         .flatten();
                     let key = observed_target(target, mark)?;
+                    // The warning covers every linked issue, even while the
+                    // owner searches the list or has only seen its first page.
+                    if page.offset == 0 {
+                        let omitted = |path: &str| -> rusqlite::Result<Vec<String>> {
+                            conn.prepare_cached(
+                                "SELECT DISTINCT file.value FROM json_each(?1, '$[3]') link
+                             JOIN issues i ON i.id=(link.value ->> 0)
+                             JOIN pull_requests p ON p.id=?2 JOIN repos r ON r.id=p.repo_id
+                             JOIN json_each(i.commit_reviews, '$.unreadable') review
+                             JOIN json_each(review.value, ?3) file
+                             WHERE review.value->>'$.target.repo'=r.name
+                               AND review.value->>'$.target.branch'=p.branch
+                               AND review.value->>'$.target.commit'=p.commit_id
+                             ORDER BY file.value",
+                            )?
+                            .query_map(params![key, pull, path], |row| row.get(0))?
+                            .collect()
+                        };
+                        result.unreadable = omitted("$.names")?;
+                        result.protected = omitted("$.protected")?;
+                    }
                     // Read the very links covered by the mark, including how each is linked.
                     let links = "FROM json_each(?1, '$[3]') link
                         JOIN issues i ON i.id=(link.value ->> 0) JOIN teams t ON t.id=i.team_id

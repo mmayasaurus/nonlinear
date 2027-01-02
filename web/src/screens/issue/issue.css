@@ -953,6 +953,36 @@
     }
   }
 
+  .commit-reviews {
+    grid-template-columns: minmax(0, 1fr);
+
+    .pull-reason {
+      flex-wrap: wrap;
+    }
+    h3 {
+      margin: 0 0 8px;
+      font-size: 15px;
+    }
+    .review-unanswered {
+      color: var(--mut);
+    }
+    .commit-round, .commit-finding {
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px solid var(--line);
+    }
+    .commit-finding {
+      margin-inline-start: 14px;
+      white-space: pre-wrap;
+    }
+    p {
+      margin: 4px 0 0;
+    }
+    code {
+      font-size: 13px;
+    }
+  }
+
   .issue-pulls {
     display: flex;
     flex-direction: column;
