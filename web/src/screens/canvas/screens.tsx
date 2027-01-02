@@ -154,7 +154,7 @@ export function copyScreen(canvas: number, thing: number) {
 
 interface PreviewOptions {
   canvas: number
-  onCheck: (thing: CanvasThing) => void
+  onCheck: (thing: CanvasThing, fromMenu?: boolean) => void
   previewOff: string | undefined
   onPreview: (thing: CanvasThing, play: boolean, fromMore?: boolean) => void
 }
@@ -164,7 +164,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
   return <>
     <MenuItem icon="play" off={previewOff} text={title} onAction={() => { onPreview(thing, true, fromMore) }}><Words>{title}</Words></MenuItem>
     <MenuItem icon="beside" off={previewOff} onAction={() => { onPreview(thing, false, fromMore) }}>Compare widths</MenuItem>
-    <MenuItem icon="check" onAction={() => { onCheck(thing) }}>Check</MenuItem>
+    <MenuItem icon="check" onAction={() => { onCheck(thing, true) }}>Check</MenuItem>
     <MenuItem icon="link" onAction={() => { copyScreen(canvas, thing.n) }}>Copy screen link</MenuItem>
   </>
 }
