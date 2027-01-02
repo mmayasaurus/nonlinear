@@ -20,8 +20,12 @@ import './page-foot.css'
 type Edit = ReturnType<typeof useEditing>
 const number = (n: number) => n.toLocaleString('en')
 
-function Counts({ root, shown, session, page, on }: Pick<Edit, 'root' | 'shown'> & { session: Editing; page: boolean; on: boolean }) {
-  const { numbers, compare, open, close, failed } = useCount(session, root, shown, on)
+function Counts({ root, shown, session, page, on, isPressed }: Pick<Edit, 'root' | 'shown'> & { session: Editing; page: boolean; on: boolean; isPressed: boolean }) {
+  const { numbers: now, compare, open, close, failed } = useCount(session, root, shown, on)
+  // Buttons stand after the count. They stay under the pointer until it is let go.
+  const [before, keep] = useState(now)
+  if (!isPressed && before !== now) keep(now)
+  const numbers = isPressed ? before : now
   if (!on) return null
   if (failed) return <span>Word count is unavailable. Reopen the editor to try again.</span>
   if (!numbers) return null
@@ -150,7 +154,7 @@ export function EditingBar({ edit: { session, root, shown, foot, blockAt }, chil
       }}>
       <div className="page-foot-line" ref={around}>
         <StillWrites>
-          {session && <Counts session={session} page={!!page && !page.private} root={root} shown={shown} on={on} />}
+          {session && <Counts session={session} page={!!page && !page.private} root={root} shown={shown} on={on} isPressed={height !== undefined} />}
           {page && <OtherWriter page={page} root={root} blockAt={blockAt} />}
         </StillWrites>
         <div className="foot-saved">{children}</div>

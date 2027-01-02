@@ -44,6 +44,8 @@
     color: var(--mut);
   }
   .long-controls {
+    /* Above the list, which would otherwise cover the top edge of these buttons. */
+    position: relative;
     align-items: center;
     flex: none;
     display: flex;

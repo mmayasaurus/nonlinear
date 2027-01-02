@@ -44,11 +44,20 @@ const MOST = 3
 const YOUNG = 5_000
 
 let shown: readonly Shown[] = []
+/** What is in sight. A message that comes during a press could push what is pressed away, or lie
+    on it, and the press would be lost. So it comes right after it. */
+let inSight = shown
+let isPressing = false
 let last = 0
 const listeners = new Set<() => void>()
 
 function set(next: readonly Shown[]) {
   shown = next
+  if (!isPressing) tellAll()
+}
+
+function tellAll() {
+  inSight = shown
   for (const tell of listeners) tell()
 }
 
@@ -137,7 +146,9 @@ export function useBelowToasts(bar: RefObject<HTMLElement | null>) {
     const { style, dataset } = document.documentElement
     dataset['barBelow'] = ''
     const watching = new ResizeObserver(() => {
-      style.setProperty('--toasts-above', `${String(Math.max(0, Math.round(window.innerHeight - current.getBoundingClientRect().top - 20)))}px`)
+      // Where the bar stands while nothing stays. What stays moves the whole page up, and the bar with it.
+      const moved = Math.max(0, reach - 8)
+      style.setProperty('--toasts-above', `${String(Math.max(0, Math.round(window.innerHeight - current.getBoundingClientRect().top - moved - 20)))}px`)
     })
     watching.observe(current)
     return () => {
@@ -148,19 +159,26 @@ export function useBelowToasts(bar: RefObject<HTMLElement | null>) {
   }, [bar])
 }
 
-/** Tells the page how high what stays reaches, from the bottom of the window. */
+/** How high what stays reaches, as the page was told last. */
+let reach = 0
+
+/** Tells the page how high what stays reaches, from the bottom of the window. Above a bar the
+    messages that only pass by count too: the page ends above all of them, and the bar with it. */
 function tellHowHigh(place: HTMLElement) {
+  // The page would move away under the pointer, and the press would be lost.
+  if (isPressing) return
   const first = place.querySelector<HTMLElement>('.not-saved-bar, .toast[data-stays]')
-  const { bottom } = getComputedStyle(place)
-  const reach = first ? place.offsetHeight - first.offsetTop + Number.parseFloat(bottom) : 0
-  document.documentElement.style.setProperty('--stays-below', `${String(Math.ceil(reach))}px`)
+  place.toggleAttribute('data-low', first !== null)
+  const from = document.documentElement.dataset['barBelow'] === undefined ? first?.offsetTop ?? 0 : 0
+  reach = first ? Math.ceil(place.offsetHeight - from + Number.parseFloat(getComputedStyle(place).bottom)) : 0
+  document.documentElement.style.setProperty('--stays-below', `${String(reach)}px`)
 }
 
 /** Where toasts show. Once in the window, and always there: VoiceOver only reads out what
     is put into a place that it knows already. `children` stay above them, such as a
     `NotSavedBar`, and no toast ever pushes those out. */
 export function Toasts({ children }: { children?: ReactNode }) {
-  const all = useSyncExternalStore(onChange, () => shown, () => shown)
+  const all = useSyncExternalStore(onChange, () => inSight, () => inSight)
   const { now, waiting } = staying(all)
   const place = useRef<HTMLElement>(null)
   // What stays here until somebody does something about it would lie on the foot of a dialog,
@@ -178,8 +196,28 @@ export function Toasts({ children }: { children?: ReactNode }) {
     if (!current) return
     const watching = new ResizeObserver(() => { tellHowHigh(current) })
     watching.observe(current)
+    const listening = new AbortController()
+    const { signal } = listening
+    window.addEventListener('pointerdown', ({ button, ctrlKey }) => {
+      // The menu of the browser doesn't say when the button is let go.
+      isPressing = button === 0 && !ctrlKey
+    }, { capture: true, signal })
+    // Whoever drags a link or a text never lets go of a pointer: that ends in "dragend".
+    for (const end of ['pointerup', 'pointercancel', 'dragend']) {
+      window.addEventListener(end, () => {
+        // The click comes after the pointer is let go.
+        setTimeout(() => {
+          isPressing = false
+          if (inSight !== shown) tellAll()
+          if (!signal.aborted) tellHowHigh(current)
+        })
+      }, { capture: true, signal })
+    }
     return () => {
       watching.disconnect()
+      listening.abort()
+      isPressing = false
+      reach = 0
       document.documentElement.style.removeProperty('--stays-below')
     }
   }, [])
