@@ -1330,6 +1330,9 @@
     }
   }
   .canvas-look-line {
+    [aria-expanded='true'] > svg {
+      transform: rotate(180deg);
+    }
     display: grid;
     grid-template-columns: 36px minmax(60px, 1fr) minmax(70px, 1.5fr) minmax(60px, auto) auto;
     align-items: center;

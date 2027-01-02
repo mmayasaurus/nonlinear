@@ -61,21 +61,22 @@ const describe = (one: Entry, value: string) => one.kind === 'logos' ? 'Logo' : 
 
 function Conflicts({ choices, picks, onPick }: { choices: Choice[]; picks: ReadonlyMap<string, Entry>; onPick: (id: string, one: Entry) => void }) {
   return (
-    <LongList label="Choose values" rows={choices}>{(shown) => shown.map(({ id, side, options }) => (
-      <fieldset key={id} data-key={id}>
+    <LongList label="Choose values" rows={choices}>{(shown) => shown.map(({ id, side, options }) => {
+      const said = (one: Entry) => side === 'kind' ? groups[one.kind].title + ' · ' + describe(one, one.value) : side === 'usage' ? one.usage ?? '' : describe(one, one[side] ?? '')
+      return <fieldset key={id} data-key={id}>
         <legend><Words>{`${options[0]?.name ?? ''} · ${side === 'value' ? 'Light' : side === 'dark' ? 'Dark' : side === 'kind' ? 'Type' : 'When to use it'}`}</Words></legend>
         <LongList label="Values" rows={options.map((one, id) => ({ one, id }))}>{(values) => <div className="canvas-look-options">
           {values.map(({ one, id: index }) => (
             <div key={index} data-key={index}>
               <Sample one={one} dark={side === 'dark'} />
-              <strong><Words>{side === 'kind' ? groups[one.kind].title + ' · ' + describe(one, one.value) : side === 'usage' ? one.usage ?? '' : describe(one, one[side] ?? '')}</Words></strong>
+              <strong><Words>{said(one)}</Words></strong>
               <span><Words>{source(one, side === 'dark')}</Words></span>
-              <Button size="small" aria-pressed={picks.get(id) === one} look={picks.get(id) === one ? 'primary' : 'secondary'} onPress={() => { onPick(id, one) }}>{picks.get(id) === one ? 'Selected' : 'Use this value'}</Button>
+              <Button size="small" label={`${picks.get(id) === one ? 'Selected' : 'Use this value'}: ${said(one)}, ${source(one, side === 'dark')}`} aria-pressed={picks.get(id) === one} look={picks.get(id) === one ? 'primary' : 'secondary'} onPress={() => { onPick(id, one) }}>{picks.get(id) === one ? 'Selected' : 'Use this value'}</Button>
             </div>
           ))}
         </div>}</LongList>
       </fieldset>
-    ))}</LongList>
+    })}</LongList>
   )
 }
 
