@@ -116,7 +116,8 @@ function Preview({ canvas, only = null, kept, ...fills }: Pick<CardProps, 'canva
   )
 }
 function Seen({ only, kept, id, change, picked, useThings, getScreen, ...fills }: { only: number | null; kept: PickedAs | undefined; id: number; change: number; picked: number | undefined; look: ProjectLook | null } & Omit<Fills, 'look'>) {
-  const now = useThings(id, change)
+  // As it was drawn when it was picked, also if it was changed or taken off since.
+  const now = useThings(id, kept?.change ?? change)
   // The picture before stays until the new one is there.
   const [things, setThings] = useState(now)
   if (now && now !== things) setThings(now)
@@ -229,7 +230,7 @@ function Large({ canvas, notes: all, href, people, only, linkedFrom, built, ...o
   const isThis = canvas.picked !== null && (only === null || canvas.picked.thing === only)
   const picked = isThis ? canvas.picked : null
   const [isBeside, setBeside] = useState(false)
-  const shows = <Preview canvas={canvas} only={only} kept={version === undefined ? undefined : design?.kept} {...of} />
+  const shows = <Preview canvas={canvas} only={only} kept={design?.kept} {...of} />
   return (
     <div className="canvas-best" data-actions data-tab-href={href}>
       {shows}
