@@ -207,6 +207,34 @@ fn an_agent_reads_no_more_of_it_than_it_has_to() {
     assert!(decides <= 400, "{decides}");
 }
 
+/// The list of tools has no `after`, so the answer has to name it.
+#[test]
+fn a_long_plan_comes_in_parts_and_says_how_to_go_on() {
+    let team = Team::new();
+    let a = team.agent("agent-a");
+    let plan = json!({ "weeks": 1, "weekday": 1, "ahead": 120, "carry": true });
+    team.owner(json!({ "edit": [{ "what": { "team": "TST" }, "changes": [
+        { "field": "cycles", "from": null, "to": plan },
+    ] }] }));
+    let page = a.ok(&["cycles", "--team", "TST"]);
+    let (total, next) = (&page["total"], &page["next"]);
+    assert_eq!(page["cycles"].as_array().unwrap().len(), 100);
+    assert_eq!(page["cycles"][99]["number"], *next);
+    let mut mcp = Mcp::start(&a);
+    let first = mcp.does("cycles", json!({ "team": "TST" }));
+    assert!(
+        first.contains(&format!("These are 100 of {total} cycles. See more with "))
+            && first.contains(&format!("cycles --team TST --after {next}")),
+        "{first}"
+    );
+    let rest = mcp.does("cycles", json!({ "team": "TST", "after": next }));
+    let number = next.as_i64().unwrap() + 1;
+    assert!(
+        rest.starts_with(&format!("Upcoming · Cycle {number} · ")) && !rest.contains("See more"),
+        "{rest}"
+    );
+}
+
 #[test]
 fn a_tool_in_a_numbered_run_follows_the_number_until_given_a_name() {
     let team = Team::new();

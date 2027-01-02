@@ -114,6 +114,7 @@ fn rule(op: &Op) -> (&'static str, Needs) {
         Op::RunsOn => ("runs on", Looks),
         Op::Next { .. } => ("next", Looks),
         Op::Cycles { .. } => ("cycles", Looks),
+        Op::CyclesPage { .. } => ("cycles page", Looks),
         Op::Roadmap => ("roadmap", Looks),
         Op::Owner(OwnerOp::SaveInitiative { .. }) => ("save initiative", Owner),
         Op::Owner(OwnerOp::CycleDates { .. }) => ("cycle dates", Owner),
@@ -1524,11 +1525,8 @@ impl Asked<'_> {
                 *beside = Some(Beside::Next(next.held, next.nearly));
                 value(Ok(next.items))
             }
-            Op::Cycles {
-                team,
-                show,
-                planned,
-            } => value(store.cycles_planned(ctx.actor, &team, show, planned)),
+            Op::Cycles { team, show } => value(store.cycles_planned(ctx.actor, &team, show, None)),
+            Op::CyclesPage { team, after } => value(store.cycles_page(ctx.actor, &team, after)),
             Op::Roadmap => value(store.roadmap(ctx.actor)),
             Op::Automations { team } => value(store.automations(ctx.actor, &team)),
             Op::Templates { team } => value(store.templates(ctx.actor, team.as_deref())),

@@ -69,6 +69,17 @@ pub struct Cycle {
     pub reopened: Vec<(String, crate::Ms)>,
 }
 
+/// The cycles of a team, as many as fit one answer: those that are over, and the next 100.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
+pub struct CyclesPage {
+    pub cycles: Vec<Cycle>,
+    /// How many cycles there are in all.
+    pub total: u32,
+    /// There are more after these. Ask for them with this as `after`.
+    pub next: Option<i64>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "types", derive(ts_rs::TS), ts(export))]
 #[serde(deny_unknown_fields)]

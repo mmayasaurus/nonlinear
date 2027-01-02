@@ -868,27 +868,29 @@ impl Ready {
                     },
                 )
             }
-            Command::Cycles { team } => self.look(
+            Command::Cycles { team, after } => self.look(
                 command,
-                Op::Cycles {
+                Op::CyclesPage {
                     team: team.clone(),
-                    show: None,
-                    planned: None,
+                    after: *after,
                 },
-                |_, all: Vec<nonlinear_wire::Cycle>| {
-                    if all.is_empty() {
-                        return "No cycles to show. Only cycles on your teams appear here.".into();
+                |_, page: nonlinear_wire::CyclesPage| {
+                    if page.cycles.is_empty() {
+                        return if page.total > 0 {
+                            "No other cycles to show.".into()
+                        } else {
+                            "No cycles to show. Only cycles on your teams appear here.".into()
+                        };
                     }
-                    let ahead = all
-                        .iter()
-                        .filter(|c| c.state == nonlinear_wire::CycleState::Next)
-                        .count();
-                    let more = if ahead < 100 {
-                        ""
-                    } else {
-                        "\nLater cycles are listed only if they have issues."
-                    };
-                    all.into_iter()
+                    let more = page.next.map(|next| {
+                        format!(
+                            "\n\nThese are {} of {} cycles. See more with {non} cycles --team {team} --after {next}",
+                            page.cycles.len(),
+                            page.total
+                        )
+                    });
+                    page.cycles
+                        .into_iter()
                         .map(|c| {
                             let state = match c.state {
                                 nonlinear_wire::CycleState::Next => "Upcoming",
@@ -909,7 +911,7 @@ impl Ready {
                         })
                         .collect::<Vec<_>>()
                         .join("\n")
-                        + more
+                        + &more.unwrap_or_default()
                 },
             ),
             Command::Roadmap => {

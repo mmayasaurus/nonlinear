@@ -94,6 +94,7 @@ fn seen_by(op: &Op) -> fn() {
         | Op::AttachText { .. } => what_is_read,
         Op::Roadmap
         | Op::Cycles { .. }
+        | Op::CyclesPage { .. }
         | Op::Projects
         | Op::ProjectPlan { .. }
         | Op::EditUpdate { .. }
@@ -2416,7 +2417,6 @@ async fn what_is_added_to_a_team() {
         Op::Cycles {
             team: "TST".into(),
             show: None,
-            planned: None,
         },
     )
     .await;

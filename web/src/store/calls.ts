@@ -186,6 +186,7 @@ interface Answers extends Record<Exclude<Name<Op>, 'owner' | 'window'>, unknown>
   sign_off: null
   next: NextItem[]
   cycles: import('../wire/Cycle.ts').Cycle[]
+  cycles_page: import('../wire/CyclesPage.ts').CyclesPage
   roadmap: import('../wire/Roadmap.ts').Roadmap
   automations: import('../wire/Automation.ts').Automation[]
   templates: import('../wire/IssueTemplate.ts').IssueTemplate[]
@@ -647,6 +648,7 @@ const kinds = {
   sign_off: 'changes',
   next: 'looks',
   cycles: 'looks',
+  cycles_page: 'looks',
   roadmap: 'looks',
   automations: 'looks',
   templates: 'looks',

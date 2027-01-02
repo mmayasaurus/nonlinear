@@ -201,10 +201,13 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
         show: Option<i64>,
-        // So many upcoming cycles, 100 without it. Those with issues and those beside `show` always come too.
+    },
+    /// The plan of a team as a list. `after`: the `next` of the part before. Answers `CyclesPage`.
+    CyclesPage {
+        team: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "types", ts(optional))]
-        planned: Option<u32>,
+        after: Option<i64>,
     },
     Roadmap,
     /// Review of a branch before its pull request. Answers a ReviewPage.

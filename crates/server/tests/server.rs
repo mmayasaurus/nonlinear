@@ -1060,7 +1060,13 @@ fn agent_ops() -> Vec<(Op, bool)> {
             Op::Cycles {
                 team: "TST".into(),
                 show: None,
-                planned: None,
+            },
+            true,
+        ),
+        (
+            Op::CyclesPage {
+                team: "TST".into(),
+                after: None,
             },
             true,
         ),

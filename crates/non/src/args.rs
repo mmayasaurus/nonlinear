@@ -245,6 +245,9 @@ pub(crate) enum Command {
         /// Prefix
         #[arg(long)]
         team: String,
+        /// Continue a long list
+        #[arg(long, value_name = "NUMBER")]
+        after: Option<i64>,
     },
     /// Initiatives and dates
     #[command(after_help = "Example:\n  non roadmap")]
