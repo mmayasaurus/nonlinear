@@ -14,7 +14,6 @@ id: string,
  * For an issue that somebody works on: who the owner was shown, from
  * `BeforeTrash::held`, by the name and when that claim began. The claim ends, if it is
  * still that very one. Without it, or if somebody else has the issue by now, or the same
- * agent with a later claim, nothing goes into the trash. It counts for nothing else: a
- * project or a team goes only when nobody works there.
+ * agent with a later claim, nothing goes into the trash.
  */
 held_by?: Had | null, had?: { [key in string]: Had }, };

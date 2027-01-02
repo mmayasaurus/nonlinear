@@ -93,6 +93,7 @@ pub(crate) fn follow(
             if let Some(message) = message {
                 let reply = Reply {
                     filed: None,
+                    undo_event: None,
                     nearly: false,
                     held: None,
                     ok: serde_json::to_value(message).map_err(|_| failed()).ok()?,

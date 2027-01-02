@@ -312,6 +312,7 @@ impl Following {
         self.quiet_until = Instant::now() + PAUSE;
         let message = Reply {
             filed: None,
+            undo_event: None,
             nearly: false,
             held: None,
             ok: serde_json::to_value(changes).ok()?,

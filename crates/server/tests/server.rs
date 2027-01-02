@@ -772,6 +772,9 @@ fn owner_ops() -> Vec<OwnerOp> {
         },
         OwnerOp::Trash(vec![issue().into(), learned().into()]),
         OwnerOp::PutBack(vec![issue()]),
+        OwnerOp::RestoreShown(vec![ShownInTrash {
+            kind: TrashKind::Issue, id: issue().id, event: 1, shared_projects: vec![],
+        }]),
         OwnerOp::EmptyTrash(nonlinear_wire::EmptyTrash::These(vec![ShownInTrash {
             kind: TrashKind::Fact,
             id: "1".into(),
@@ -1921,6 +1924,8 @@ async fn the_owner_may_do_what_agents_do_and_its_own() {
             OwnerOp::AddFont { .. } | OwnerOp::RenameFont { .. } => 404,
             // There is one label only.
             OwnerOp::JoinLabels { .. } | OwnerOp::NotRelated { .. } => 404,
+            // It came back a moment ago.
+            OwnerOp::RestoreShown(_) => 400,
             // Nobody has it, and it is done already.
             OwnerOp::EndClaim { .. } | OwnerOp::MarkDone { .. } => 400,
             _ => 200,

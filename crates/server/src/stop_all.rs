@@ -125,6 +125,15 @@ impl App {
             };
             (file_saved, saved)
         });
+        // A program whose start was past its last look may have come up since. It gets no
+        // message and ends by itself, and "Everything is stopped" waits for that.
+        while matches!(
+            self.talks.launching.try_write(),
+            Err(TryLockError::WouldBlock)
+        ) && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(2));
+        }
         self.live.name(Part::Crew);
         if !file_saved {
             return Err(Refusal::invalid(if saved.is_ok() {

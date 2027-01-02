@@ -340,8 +340,8 @@ export function thingsOf(op: Op, choice = choiceOf(op)): string[] {
       if ('note_to_issue' in owner) return [`note ${String(owner.note_to_issue.note)}`]
       if ('skip_automation' in owner) return [`automation ${String(owner.skip_automation.rule)}`]
       if ('undo_automation' in owner) return [`automation ${String(owner.undo_automation.rule)}`]
-      if ('trash' in owner || 'put_back' in owner) {
-        const items = 'trash' in owner ? owner.trash : owner.put_back
+      if ('trash' in owner || 'put_back' in owner || 'restore_shown' in owner) {
+        const items = 'trash' in owner ? owner.trash : 'restore_shown' in owner ? owner.restore_shown : owner.put_back
         return items.flatMap(({ kind, id }) =>
           ['milestone', 'initiative', 'automation', 'house_rule', 'note'].includes(kind) ? [`${kind} ${id}`] : [],
         )

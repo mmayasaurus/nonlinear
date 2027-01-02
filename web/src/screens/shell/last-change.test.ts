@@ -67,3 +67,11 @@ test('it says how many other issues go back with it, and what it is about if tha
   expect(words({ together: 3 })?.words).toBe('TST-1, you changed the priority, and 3 other issues')
   expect(words({ issue: null, what: 'project.goal' })).toMatchObject({ words: 'You changed the goal of a project', issues: [] })
 })
+
+test('what was added goes back by ⌘Z only in the window that added it, and a change finds its issue in the history', () => {
+  const team = line(5, { issue: null, what: 'team.add', before: null, after: 'Dyeing (DYE)' })
+  expect(decide([], all([team])).last).toBeNull()
+  expect(decide([], all([line(6, { step: 5, what: 'status.type' }), team, line(4)])).last).toMatchObject({ event: 4 })
+  expect(decide([{ event: 5, issues: [] }], all([team])).last).toMatchObject({ event: 5, issues: [], isMine: true })
+  expect(decide([{ event: 7, issues: [] }], all([line(7, { what: 'note.state' }), team])).last).toMatchObject({ event: 7, issues: ['TST-1'] })
+})

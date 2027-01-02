@@ -993,7 +993,7 @@ Use these layouts for the January 1 settings changes. Earlier rows still record 
 | `AppIcon` | The app’s icon: three proposals | built | scripts/make-icons.py | Design proposals. The script uses the selected design. |
 | `ProjectNew` | Making a project | begun | project/new.tsx | The shared lead picker is drawn only. |
 | `TeamNew` | Adding a team | begun | team/new.tsx | The live form asks for issue letters up front. The drawing waits until the first issue. |
-| `ProjectHeld` | A project that somebody works in can’t go to the trash | built | Project settings |  |
+| `ProjectHeld` | A project that somebody works in can’t go to the trash | built | Project settings | Replaced: the question in `ProjectTrash` lists the claims, and one yes ends them. |
 | `BrainPage` | The shared brain | built | brain/live.tsx, brain/brain.tsx |  |
 | `BrainMenu` | The menu of a decision | built | brain/live.tsx, brain/brain.tsx |  |
 | `BrainPageDark` | The shared brain, dark | built | brain/live.tsx, brain/brain.tsx |  |

@@ -63,7 +63,7 @@ impl Thing {
                 Thing::by_number(conn, Kind::Team, id, sql, named)
             }
             What::Status(id) => {
-                let sql = "SELECT statuses.name, team_id, trashed_at IS NOT NULL
+                let sql = "SELECT statuses.name, team_id, teams.trashed_at IS NOT NULL OR statuses.trashed_at IS NOT NULL
                            FROM statuses JOIN teams ON teams.id = team_id WHERE statuses.id = ?1";
                 let named = |name: &str| format!("the status \"{name}\"");
                 Thing::by_number(conn, Kind::Status, *id, sql, named)
@@ -137,7 +137,7 @@ impl Thing {
         } else {
             named(&name)
         };
-        if trashed && !matches!(kind, Kind::Crew | Kind::Status) {
+        if trashed && kind != Kind::Crew {
             let sql = format!(
                 "SELECT emptied_at IS NOT NULL FROM {} WHERE id = ?1",
                 kind.in_events().1

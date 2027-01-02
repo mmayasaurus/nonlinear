@@ -546,7 +546,16 @@ impl App {
                 seen.name = call.as_ref().map_or(call::UNREADABLE, |call| call.name);
                 let call = call?;
                 seen.is_read = call.reads_refusal();
-                let answer = call::answer(self, caller, call, link, &mut seen.spot).await?;
+                let request = call.needs_event();
+                let mut answer = call::answer(self, caller, call, link, &mut seen.spot).await?;
+                if caller == Caller::Window
+                    && let Some(request) = request
+                {
+                    let store = Arc::clone(&self.store);
+                    answer.3 = blocking(move || store.owner_event(request))
+                        .await??
+                        .map(Beside::Undo);
+                }
                 seen.is_read = answer.1;
                 Ok(Good::Answer(answer))
             }
@@ -738,13 +747,15 @@ async fn respond(app: &Arc<App>, request: Request, link: Option<&Link>) -> Respo
                 Some(_) => newest_of(app).await,
                 None => None,
             };
-            let (held, filed, nearly) = match beside {
-                Some(Beside::Next(held, nearly)) => (held, None, nearly),
-                Some(Beside::Filed(filed)) => (None, Some(filed), false),
-                None => (None, None, false),
+            let (held, filed, nearly, undo_event) = match beside {
+                Some(Beside::Next(held, nearly)) => (held, None, nearly, None),
+                Some(Beside::Filed(filed)) => (None, Some(filed), false, None),
+                Some(Beside::Undo(event)) => (None, None, false, Some(event)),
+                None => (None, None, false, None),
             };
             let reply = Reply {
                 nearly,
+                undo_event,
                 ok,
                 held,
                 filed,

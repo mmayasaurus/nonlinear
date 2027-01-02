@@ -18,4 +18,4 @@ In **Issue fields**, manage your team’s **Statuses**, [Labels](guide:team-labe
 - Each row shows how many issues currently sit in that status.
 - The **Triage** row shows whether Triage is on. To change it, open [Planning](guide:team-planning).
 - At least one **To do**, **In progress**, **Needs a check**, and **Done** status must stay shown so issues always have somewhere to go.
-- Statuses cannot be deleted; hide any extra status you no longer want on your board.
+- If no issues have a status, open **…** beside it to change its type. If no issue has ever used a status you added, you can also move it to Trash.

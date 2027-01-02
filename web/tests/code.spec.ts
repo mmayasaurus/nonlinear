@@ -231,6 +231,9 @@ test('a note on lines reaches the agent, stays at its lines, and is answered the
   // Its heading names other lines once those are gone.
   await page.getByRole('dialog', { name: /Note 1, one\.rs/ }).getByRole('button', { name: 'Approve and resolve' }).click()
   await expect(page.getByRole('button', { name: 'Notes', exact: true })).toBeVisible()
+  await page.locator('main').focus()
+  await page.keyboard.press('Meta+z')
+  await expect(page.getByRole('button', { name: '1 note', exact: true })).toBeVisible()
 })
 
 const states = ['none', 'empty', 'waits', 'unreadable', 'gone', 'reverted', 'text', 'same', 'new', 'deleted', 'generated', 'picture', 'other', 'hidden', 'long', 'writes', 'notes']

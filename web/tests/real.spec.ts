@@ -686,10 +686,10 @@ test.describe('the list and the board', () => {
 
 test.describe('the page of an issue', () => {
   /** An issue with three lines of "Done means", and its page. */
-  async function opened({ nonlinear, openWindow }: { nonlinear: Nonlinear; openWindow: (how?: { path?: string; mayComplain?: boolean }) => Promise<Page> }, more: Partial<NewIssue> = {}, mayComplain = false) {
+  async function opened({ nonlinear, openWindow }: { nonlinear: Nonlinear; openWindow: (how?: { path?: string; mayComplain?: boolean; causes?: RegExp[] }) => Promise<Page> }, more: Partial<NewIssue> = {}, mayComplain = false) {
     const status = await statusNamed(nonlinear, 'To do')
     const id = await file(nonlinear.call, 'Dye the wool', { status, description: 'With indigo.', done_means: ['It is blue', 'It is dry', 'It is packed'], ...more })
-    const page = await openWindow({ path: `/issue/${id}`, mayComplain })
+    const page = await openWindow({ path: `/issue/${id}`, mayComplain, causes: [/ResizeObserver loop completed with undelivered notifications/] })
     await expect(heading(page, 'Dye the wool')).toBeVisible()
     return { id, page }
   }
@@ -987,7 +987,7 @@ test.describe('the page of an issue', () => {
   })
 
   test('a web link opens outside the issue and can be removed and restored', async ({ nonlinear, openWindow }) => {
-    const { id, page } = await opened({ nonlinear, openWindow })
+    const { id, page } = await opened({ nonlinear, openWindow }, {}, true)
     const url = 'https://example.com/notes'
     await button(page, 'Add web link').click()
     await field(page, 'Web address').fill(url)
@@ -1004,6 +1004,15 @@ test.describe('the page of an issue', () => {
     expect(await nonlinear.call({ links: { id } })).toEqual([])
     await undo(page)
     await expect(link).toBeVisible()
+    await button(page, 'Remove web link, Notes').press('Enter')
+    await expect(link).toHaveCount(0)
+    await button(page, 'Add web link').click()
+    await field(page, 'Web address').fill(url)
+    await button(page, /^Add link$/).press('Enter')
+    await button(page, 'Restore link').click()
+    await expect(link).toBeVisible()
+    await undo(page)
+    await expect(link).toHaveCount(0)
   })
 
   test('it is tied to another issue and to one above it, goes to another team, and its old address leads on', async ({ nonlinear, openWindow }) => {

@@ -196,11 +196,12 @@ pub(crate) fn follow(
 /// Where an issue goes back to: to where it was before a pull request took it there.
 /// Nothing if that isn't how it came there, because then somebody wants it there.
 fn before_the_pull(conn: &Connection, issue: i64) -> Result<Option<Status>, CoreError> {
+    let moved = crate::teams::status_moved();
     let sql = format!(
         "SELECT id, before ->> 'column', before ->> 'kind',
              events.kind = 'issue.status' AND after ->> 'pull' IS NOT NULL
                  AND after ->> 'kind' IN ('progress','review')
-         FROM events WHERE issue_id = ?1 AND {MOVED} ORDER BY id DESC LIMIT 1"
+         FROM events WHERE issue_id = ?1 AND {moved} ORDER BY id DESC LIMIT 1"
     );
     let last = conn.query_row(&sql, [issue], |r| {
         let of_a_pull: bool = r.get(3)?;
@@ -226,18 +227,13 @@ fn before_the_pull(conn: &Connection, issue: i64) -> Result<Option<Status>, Core
         return first_status(conn, team, "todo").map(Some);
     }
     // The very column, unless it is gone or the issue belongs to another team by now.
-    let sql = "SELECT EXISTS(SELECT 1 FROM statuses WHERE id = ?1 AND team_id = ?2 AND kind = ?3)";
+    let sql = "SELECT EXISTS(SELECT 1 FROM statuses WHERE trashed_at IS NULL AND id = ?1 AND team_id = ?2 AND kind = ?3)";
     let is_there = conn.query_row(sql, params![column, team, kind], |r| r.get(0))?;
     match is_there {
         true => status_numbered(conn, column).map(Some),
         false => first_status(conn, team, &kind).map(Some),
     }
 }
-
-/// An event that gave an issue another status: a move to another team can do that too.
-pub(crate) const MOVED: &str = "(events.kind = 'issue.status' OR events.kind = 'issue.team'
-    AND (SELECT kind FROM statuses WHERE statuses.id = before ->> 'status')
-        IS NOT (SELECT kind FROM statuses WHERE statuses.id = after ->> 'status'))";
 
 /// When somebody last gave the issue another status by hand: the owner or an agent, also by
 /// claiming it, by a verdict, or by taking back a move to another team. What a pull request did
@@ -248,10 +244,11 @@ fn moved_by_hand(conn: &Connection, issue: i64) -> Result<(Option<Ms>, bool), Co
     // Going back chooses the status of every issue then in the backup. History
     // numbers keep their order even when the clock is set back. Until the first
     // start has recorded the exchange, no news can move an issue.
+    let moved = crate::teams::status_moved();
     let sql = format!(
         "SELECT CASE WHEN kind <> 'issue.create' THEN at END, id, 0 FROM events
          WHERE issue_id = ?1 AND actor <> 'system'
-             AND ({MOVED} AND after ->> 'let_go' IS NULL OR kind = 'issue.create')
+             AND ({moved} AND after ->> 'let_go' IS NULL OR kind = 'issue.create')
          UNION ALL
          SELECT coalesce((SELECT CAST(value AS INTEGER) FROM settings
                           WHERE key = 'pulls.github' AND value <> ''), ?2),

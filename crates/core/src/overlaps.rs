@@ -48,7 +48,8 @@ impl AtWork {
     }
 }
 
-// Include the requested issues even before a claim. Keep each repository's paths
+// Include the requested issues even before a claim, and in Trash: those that shared
+// files with one have to hear that it went. Keep each repository's paths
 // separate when the same team works in several repositories.
 fn at_work(conn: &Connection, include: &[i64]) -> Result<Vec<AtWork>, CoreError> {
     // Without a claim, only a pull request with a file list is evidence
@@ -64,7 +65,8 @@ fn at_work(conn: &Connection, include: &[i64]) -> Result<Vec<AtWork>, CoreError>
          LEFT JOIN issue_pulls ip ON ip.issue_id=i.id AND ip.kind IN ('part','finishes')
          LEFT JOIN pull_requests f ON f.id=ip.pull_id AND f.repo_id=rt.repo_id
            AND f.state IN ('open','draft') AND f.counts_here
-         WHERE i.trashed_at IS NULL AND t.trashed_at IS NULL AND i.id IN (
+         WHERE (i.trashed_at IS NULL AND t.trashed_at IS NULL
+             OR i.id IN (SELECT value FROM json_each(?1))) AND i.id IN (
              SELECT issue_id FROM claims INDEXED BY live_claims_by_expiry
                WHERE ended_at IS NULL AND kind='work'
              UNION SELECT l.issue_id FROM pull_requests p CROSS JOIN issue_pulls l ON l.pull_id=p.id

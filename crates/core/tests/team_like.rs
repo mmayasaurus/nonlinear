@@ -5,7 +5,7 @@ mod common;
 
 use std::thread;
 
-use common::asked::{lines_after, undo, undo_anyway};
+use common::asked::{lines_after, undo};
 use common::bin::{empty, trash};
 use common::edits::{agent_in, basics, change_it, nothing_changes, status};
 use common::{create, led_by, link, new_issue, newest_event, seed, who};
@@ -292,7 +292,7 @@ fn the_first_team_doesnt_change() {
 fn one_undo_takes_the_team_away() {
     let b = Bench::quick();
     let old = newest_event(&b);
-    assert!(!b.store.history(None, None, 1).unwrap()[0].can_undo);
+    assert!(b.store.history(None, None, 1).unwrap()[0].can_undo);
     label(&b, Some("TST"), "Size", "Big");
     let before = basics(&b);
     let at = newest_event(&b);
@@ -312,15 +312,15 @@ fn one_undo_takes_the_team_away() {
 }
 
 #[test]
-fn undo_asks_before_taking_later_work_with_it() {
+fn undo_leaves_later_work_in_the_copied_team() {
     let b = Bench::quick();
     copy(&b);
     let at = newest_event(&b);
     let mut issue = new_issue("Keep this");
     issue.team = Some("TSU".into());
     create(&b, issue);
-    undo_anyway(&b, at).unwrap();
-    assert_eq!(basics(&b).teams.len(), 1);
+    assert!(undo(&b, at).is_err());
+    assert_eq!(basics(&b).teams.len(), 2);
 }
 
 #[test]
