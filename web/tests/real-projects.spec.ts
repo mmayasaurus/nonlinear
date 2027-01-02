@@ -49,7 +49,8 @@ test('the Projects heading leaves the fold alone and Back restores the filtered 
   await expect(row).toBeFocused()
   await expect(field(page, 'Search projects')).toHaveValue('work')
   await expect(grid.getByText('Next work')).toHaveCount(0)
-  await expect.poll(() => grid.evaluate((list) => list.scrollTop)).toBe(top)
+  // The browser may round it to the next point.
+  await expect.poll(() => grid.evaluate((list, top) => Math.abs(list.scrollTop - top), top)).toBeLessThanOrEqual(1)
 })
 
 test('a project’s sidebar and row menus share pins, Trash and Undo', async ({ nonlinear, openWindow }) => {
