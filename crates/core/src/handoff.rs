@@ -13,6 +13,7 @@ const LOOKUPS: usize = 5;
 pub struct Transcript {
     pub text: String,
     omitted: usize,
+    shortened: usize,
     sources: std::collections::BTreeSet<i64>,
 }
 
@@ -225,6 +226,30 @@ fn record(tx: &Tx, chat: i64, note: i64, h: &ChatHandoff) -> Result<(), CoreErro
         crate::prefs::put_away_if(tx, &format!("draft.chat-{chat}.handoff correction"), words)?;
     }
     Ok(())
+}
+
+/// How a message that is too long for the writer begins and ends. Whole lines where there are some,
+/// because only those can be quoted.
+fn excerpt(text: &str, most: usize) -> String {
+    let head = text.floor_char_boundary(most / 2);
+    let head = text[..head].rfind('\n').unwrap_or(head);
+    let tail = text.ceil_char_boundary(text.len().saturating_sub(most / 2).max(head));
+    let tail = text[tail..].find('\n').map_or(tail, |at| tail + at + 1);
+    // What comes from elsewhere is never shown without the mark that says so.
+    let tail = if [nonlinear_wire::OUTSIDE, nonlinear_wire::FROM_A_FILE]
+        .iter()
+        .any(|mark| text[head..].contains(mark))
+    {
+        text.len()
+    } else {
+        tail
+    };
+    format!(
+        "{}\n[{} characters of this message are left out here]\n{}",
+        &text[..head],
+        text[head..tail].chars().count(),
+        &text[tail..]
+    )
 }
 
 fn add_recent(h: &mut ChatHandoff, recent: Vec<HandoffLine>) -> Result<(), CoreError> {
@@ -518,25 +543,51 @@ impl Store {
             )?;
             let mut selected = std::collections::BTreeMap::new();
             let mut room = budget.saturating_sub(2); // brackets
-            let mut omitted = 0;
+            let (mut omitted, mut shortened) = (0, 0);
             let mut rows = sql.query((chat, start))?;
             while let Some(row) = rows.next()? {
-                let id = row.get::<_, i64>(0)?;
-                if row.get::<_, i64>(1)? <= room as i64 {
-                    let line = message.query_row((id, chat), |r| {
-                        Ok(json!({
-                            "source":id, "by":r.get::<_,String>(0)?, "text":r.get::<_,String>(1)?,
-                            "state":r.get::<_,String>(2)?, "files":r.get::<_,String>(3)?
-                        })
-                        .to_string())
-                    })?;
-                    if line.len() <= room {
-                        room = room.saturating_sub(line.len() + 1); // next comma
-                        selected.insert(id, line);
-                        continue;
+                let (id, size) = (row.get::<_, i64>(0)?, row.get::<_, i64>(1)?);
+                // One that fills more than half by itself is read in part, or the writer would never
+                // hear of the longest. Less than this says nothing.
+                let part = room.min(budget / 4);
+                let may_cut = size > budget as i64 / 2 && part >= 1024;
+                if size > room as i64 && !may_cut {
+                    omitted += 1;
+                    continue;
+                }
+                let (by, words, state, files) = message.query_row((id, chat), |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                    ))
+                })?;
+                let as_line = |text: &str| {
+                    json!({"source":id, "by":by, "text":text, "state":state, "files":files})
+                        .to_string()
+                };
+                let mut line = as_line(&words);
+                let mut is_cut = false;
+                if line.len() > room && may_cut {
+                    is_cut = true;
+                    let mut most = part;
+                    // JSON escapes and the names of files take room as well.
+                    loop {
+                        line = as_line(&excerpt(&words, most));
+                        if line.len() <= part || most == 0 {
+                            break;
+                        }
+                        most /= 2;
                     }
                 }
-                omitted += 1;
+                if line.len() > room {
+                    omitted += 1;
+                    continue;
+                }
+                shortened += usize::from(is_cut);
+                room = room.saturating_sub(line.len() + 1); // next comma
+                selected.insert(id, line);
             }
             if selected.is_empty() {
                 return Err(changed());
@@ -547,6 +598,7 @@ impl Store {
                 text: format!("[{}]", lines.join(",")),
                 sources,
                 omitted,
+                shortened,
             })
         })
     }
@@ -615,11 +667,16 @@ impl Store {
                 })?
                 .collect::<Result<_, _>>()?;
             let source = recent.first().ok_or_else(changed)?.source;
-            if input.omitted > 0 {
-                h.added.push(HandoffLine {
-                    source,
-                    text: format!("Messages left out of the handoff request · {}", input.omitted),
-                });
+            for (what, many) in [
+                ("Messages left out of the handoff request", input.omitted),
+                ("Long messages shortened in the handoff request", input.shortened),
+            ] {
+                if many > 0 {
+                    h.added.push(HandoffLine {
+                        source,
+                        text: format!("{what} · {many}"),
+                    });
+                }
             }
             h.added.extend(facts.iter().map(|text| HandoffLine {
                 source,

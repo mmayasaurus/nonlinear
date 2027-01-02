@@ -192,6 +192,8 @@ export function OtherModel({ what, current, isChosen = false, along, onPick, ...
   const talkOnly = 'This AI can’t work in a folder yet. Open Project access… and choose Just talk.'
   const unavailable = (model: ModelView) => !work ? undefined : !model.can_work ? talkOnly
     : !page.switches?.[model.id] ? 'The model list changed. Reopen the chat and choose again.' : undefined
+  // Its own is no choice here, whatever the Mac says about the others.
+  const whyOff = (model: ModelView) => (what !== 'goes_on' || model.id !== own ? unavailable(model) : isChosen ? 'It is chosen already' : 'This chat has it already')
   return (
     <Pick
       {...pick}
@@ -211,7 +213,7 @@ export function OtherModel({ what, current, isChosen = false, along, onPick, ...
       {...(what === 'goes_on' && {
         // Its own model may be the one that can't go on.
         beginsOn: (model: ModelView) => model.id !== own && !unavailable(model),
-        whyNot: (model: ModelView) => (model.id !== own ? unavailable(model) : isChosen ? 'It is chosen already' : 'This chat has it already'),
+        whyNot: whyOff,
       })}
       {...(what === 'sees' && {
         beginsOn: (model: ModelView) => sees(model) === true,
@@ -224,9 +226,9 @@ export function OtherModel({ what, current, isChosen = false, along, onPick, ...
           <h2>{name}</h2>
           <p>{work ? 'The new model receives the conversation so far. If the chat is long, it receives part of it and writes a handoff.' : says}{along !== undefined && ` ${along}`}</p>
           {work && (off ? <p role="status"><Words>{off}</Words></p> : model && (
-            unavailable(model) ? <>
-              <p role="status">{unavailable(model)}</p>
-              {!model.can_work && current?.does.onWork && <Button onPress={() => { pick.onClose(); current.does.onWork?.(null) }}>Project access…</Button>}
+            whyOff(model) ? <>
+              <p role="status">{whyOff(model)}</p>
+              {model.id !== own && !model.can_work && current?.does.onWork && <Button onPress={() => { pick.onClose(); current.does.onWork?.(null) }}>Project access…</Button>}
             </> : <div role="status">
               <p><FolderPath>{work.path}</FolderPath></p>
               <p><Words>{page.switches?.[model.id]?.[1] ?? ''}</Words></p>

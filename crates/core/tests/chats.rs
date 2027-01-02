@@ -4125,6 +4125,38 @@ fn a_handoff_can_cite_words_from_a_failed_reply() {
 }
 
 #[test]
+fn a_handoff_reads_how_a_message_that_is_too_long_begins_and_ends() {
+    let b = Bench::quick();
+    let s = &b.store;
+    let chat = new_chat(&b);
+    let log = "a line of a log\n".repeat(8_000);
+    let (first, last) = asked(&b, chat, "How?", &format!("Keep both.\n{log}Only there."));
+    s.refresh_action(
+        &owner_ctx(),
+        chat,
+        last,
+        &nonlinear_wire::RefreshAction::Now,
+    )
+    .unwrap();
+    let note = s.refresh_pending(chat).unwrap().unwrap().note;
+    let input = s.refresh_transcript(chat, None, 0).unwrap();
+    let lines: Value = serde_json::from_str(&input.text).unwrap();
+    let text = lines[1]["text"].as_str().unwrap();
+    assert!(text.starts_with("Keep both.\n") && text.ends_with("\nOnly there."));
+    assert!(text.contains(" characters of this message are left out here]\na line of a log\n"));
+    assert!(input.text.len() < 16 * 1024);
+    let answer = handoff_for(first).replace("Keep both.", "How?");
+    s.refresh_written(chat, note, &answer, &[], &input).unwrap();
+    let added = s.refresh_pending(chat).unwrap().unwrap().handoff.unwrap();
+    assert!(
+        added
+            .added
+            .iter()
+            .any(|l| l.text.ends_with("shortened in the handoff request · 1"))
+    );
+}
+
+#[test]
 fn a_refresh_fits_recent_quotes_around_the_checked_handoff() {
     use nonlinear_core::handoff::{HANDOFF_BYTES, seed};
     use nonlinear_wire::RefreshAction;
