@@ -170,7 +170,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, onClear, onNotes, off, readOnly }: PreviewOptions & {
+export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, acknowledged, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, onClear, onNotes, off, readOnly }: PreviewOptions & {
   places: readonly Place[]
   checkOf: (thing: CanvasThing) => string
   notes: readonly CanvasNote[]
@@ -178,6 +178,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
   people: People
   /** With the design that was picked, and whether it was changed since. */
   row: CanvasRow
+  acknowledged: boolean
   /** Somebody says what a note is on. Nothing here can be pressed then, and another bar stands at the bottom. */
   isMarking: boolean
   versions: ReadonlyMap<string, Shown>
@@ -222,10 +223,10 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
       <div key={thing.id} data-screen={thing.n}>
         <div className="canvas-label" style={{ left: x, top: y, maxWidth: Math.max(w + 24, 150) }}>
           {!compact && by !== null && <Face who={by} people={people} size={28} />}
-          {!compact && <Button look="plain" label={`Select ${name}${isChanged ? ', changed since you picked it' : isPicked ? ', picked' : ''}`} onPress={() => { onSelect(thing.id) }}>
+          {!compact && <Button look="plain" label={`Select ${name}${isChanged && !acknowledged ? ', changed since you picked it' : pickedSaid(isPicked, row, acknowledged)}`} onPress={() => { onSelect(thing.id) }}>
             <span className="canvas-label-words">
               <strong><Words>{name}</Words></strong>
-              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row) : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
+              {mark && <span><Words>{mark.waits_for === null ? `Version ${String(versions.get(thing.id)?.view.version ?? mark.version)}${hasRoom ? pickedSaid(isPicked, row, acknowledged) : ''}` : `Waiting for ${mark.waits_for}`}</Words></span>}
               {isGone(thing) && <span>Design not available</span>}
             </span>
           </Button>}
@@ -248,7 +249,7 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
         {!isMarking && (!compact || broken.has(thing.id)) && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
           {broken.has(thing.id) && <Button size="small" icon="undo" label={`Try again: ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
           {typeof mark?.html === 'number' && <Button size="small" look="quiet" onPress={() => { onCheck(thing) }}>{checkOf(thing)}</Button>}
-          {isChanged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
+          {isChanged && !acknowledged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
           {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick this design… ${name}`} off={readOnly ?? off ?? noPick(thing)} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
         </div>}

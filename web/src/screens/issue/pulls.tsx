@@ -28,6 +28,9 @@ const labels = { clean: 'Ready', blocked: 'Not ready', waiting: 'Waiting', unkno
 export const pullIsOld = (status: PullStatus, now: number) =>
   status.valid_until < status.looked_at || now > status.valid_until || now < status.looked_at - 10_000
 
+// The server still calls GitHub conversations review threads in these status messages.
+const reasonForDisplay = (reason: string) => reason.replace('review thread', 'conversation')
+
 function useStanding({ status, state }: PullMark) {
   const stale = useClock((now) => status && pullIsOld(status, now)
     ? lasting(status.looked_at, now) : '')
@@ -58,7 +61,7 @@ export function PullBadge({ pull, tinted }: { pull: PullMark; tinted: boolean })
   const { verdict, label, stale } = useStanding(pull)
   if (pull.state === 'closed' || pull.state === 'merged') return <span>{pull.state === 'merged' ? 'Merged' : 'Closed'}</span>
   const status = stale ? undefined : pull.status
-  const reasons = status?.reasons ?? []
+  const reasons = status?.reasons.map(reasonForDisplay) ?? []
   const more = reasons.length > 1 ? ` +${String(reasons.length - 1)}` : ''
   return (
     <span className="pull-badge" title={reasons.join(' · ') || label}>
@@ -103,13 +106,13 @@ export function PullPanel({ pull, issue, actions }: { pull: PullView; issue: str
             <Icon {...marks[verdict]} size={16} />
             {reason === 'A reviewer requested changes' && details?.requested_by.length
               ? <span><bdi><Words>{details.requested_by.join(', ')}</Words></bdi> requested changes</span>
-              : reason}
+              : reasonForDisplay(reason)}
           </p>
         ))}
         {details && details.threads.length > 0 && (
-          <LongList label="Open review threads" rows={details.threads} active={(thread) => !thread.outdated}>
+          <LongList label="Open conversations" rows={details.threads} active={(thread) => !thread.outdated}>
             {(shown) => (
-              <ul aria-label="Open review threads">
+              <ul aria-label="Open conversations">
                 {shown.map(({ path, line, outdated }, i) => (
                   <li key={i} data-key={i}>
                     <Icon name="comment" color="check" size={16} />
