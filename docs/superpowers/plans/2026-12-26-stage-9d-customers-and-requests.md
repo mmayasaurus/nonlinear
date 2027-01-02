@@ -99,13 +99,13 @@ The first choice is in bold. Rights and money are in sight, on or off; the rest 
 | Letters a day; letters an hour from one address; how long a letter may be | **200; 10; 16 KB** | "Strangers can use up the day's allowance, and then the form stops." | The form, folded. Task 13 |
 | This Cloudflare account | **Free** / Paid | "Cloudflare can then bill you." | In sight, and it is the same setting as in [Where it runs](2026-12-27-where-it-runs.md). Task 12 |
 | Record with sound | **No** / Yes | "The microphone hears everybody in the room." | The capture button's small window, in sight. Task 3 |
-| How long a recording may be | **3 minutes** / another number / Until I stop it | "A long one is big, and each file is kept in your backups, too." | Preferences, folded. Task 3 |
+| How long a recording may be | **3 minutes** / another number / Until I stop it | "A long one is big, and each file is kept in your backups, too." | Settings > General > Writing, folded. Task 3 |
 | A big mail | **Asks from 25 MB on** / another number / Never | | Folded. Task 4 |
 | Mails that a program wrote by itself: out of office, not delivered, newsletters | **Left out and counted** / Taken in | | Folded. Tasks 18 and 18b. One that you drop in is always taken |
 | Never a customer | **The addresses that you called yours** ("That's me", one press at a mail) / also others, and whole domains | | Requests, folded. Task 2 |
 | How long a shared page stays | **Until I end it** / A week / A month / Up to a day that I pick | "Whoever has the link can open it all that time." | At each page, in sight. Task 16 |
 
-The pages and forms are made under Requests. The letterbox's switch and the list of every link that is out stand in Preferences, "Who can see what", beside whatever else others can see.
+The pages and forms are made under Requests. The letterbox's switch and the list of every link that is out stand in Settings > People and sharing > Who can see what, beside whatever else others can see.
 
 ### What it won't do
 

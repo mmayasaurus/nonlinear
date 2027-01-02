@@ -16,7 +16,7 @@ This part is about both files.
 
 ### What you get
 
-**Who does what.** You choose one main agent. It is the one you talk with. Below it stands a list of jobs: plan, build, review, check that it works, look things up, and so on. For Review before a pull request, choose the reviewers in Team settings > Proof. For open pull requests and other jobs you say who does the work: somebody of your crew, or an account with a model. Or you leave it open. One switch at the top says how much your main agent may pick by itself. At first it picks nothing.
+**Who does what.** You choose one main agent. It is the one you talk with. Below it stands a list of jobs: plan, build, review, check that it works, look things up, and so on. For Review before a pull request, choose the reviewers in Team settings > Reviews. For open pull requests and other jobs you say who does the work: somebody of your crew, or an account with a model. Or you leave it open. One switch at the top says how much your main agent may pick by itself. At first it picks nothing.
 
 **Rules.** Everything that your agents have to follow is a line on one page. It has two parts: "For every agent", and "For some agents", where you pick an agent, a kind of work, a model, a company or a project and see what goes for it. In the box on top you write a new line in your own words. The same box is there as "Custom instructions" where you pick a model: when you begin a conversation, and when you make an agent. At a model or a company you can also change what the company itself tells it, or leave that out. One view shows what an agent really gets, piece by piece.
 
@@ -66,7 +66,7 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 |---|---|---|
 | Work begins without your press | A project's settings: by an automation of yours, or whatever is ready. There a typed "yes" can count, too | "It uses your plans while you aren't looking." |
 | An agent changes ways, rules, jobs or commands, or takes a less strict way | "What agents may change": one agent, a project, or all | "An agent can then make its own work easier to finish." |
-| Somebody reviews or checks their own work | The team, "Proof", "Who checks an agent's work": "Nobody", for both or only for pull requests | "Whoever built it often misses the same thing twice." |
+| Somebody reviews or checks their own work | The team, "Reviews", "Who checks an agent's work": "Nobody", for both or only for pull requests | "Whoever built it often misses the same thing twice." |
 | An agent's message wakes another one | "Talk between agents", on the crew page | "Two agents can keep each other awake until both plans are used up." |
 | Work is done and nobody looked | The same place | "'Done' then only means that an agent said so." |
 | Several agents are on one issue | The team: others join the one that has it | "Two agents can do the same work twice, or write over each other." |
@@ -78,7 +78,7 @@ If round 1 finds nothing important, rounds 2 and 3 don't happen. You can turn th
 
 **This stays, and why:**
 
-- **Only you can give rights or answer a window of the Mac.** Otherwise an agent could give itself more access. By default adding a key or account, turning on spending, changing its limits or putting an account at risk also takes your press. You decide in Preferences > Permissions > What agents may change in Nonlinear.
+- **Only you can give rights or answer a window of the Mac.** Otherwise an agent could give itself more access. By default adding a key or account, turning on spending, changing its limits or putting an account at risk also takes your press. You decide in Settings > Permissions > What agents may change in Nonlinear.
 - **A company that you neither ticked nor named in a yes hears nothing.** What it has read can't be taken back.
 - **Words give nobody more rights.** Otherwise a stranger's text could do it. Rights are what you set.
 - **Nobody is changed in the middle of a piece of work by itself.** Another program begins a new conversation and has to read everything again. "Go on with somebody else now" is a button.
@@ -190,7 +190,7 @@ Stage 6's yes named agents and models. From now on it can also say **"Whoever su
 
 **A rule and an instruction are the same thing: words that agents have to follow.** So there is one list. Each line has the owner's words, for whom it is, and how it is kept. "Custom instructions" at a conversation or an agent, "How to work here" at a project, the rules of a project's Shared brain and the questions for reviewers are lines of it, too, and no lists of their own.
 
-**The page "Rules"** (Crew and accounts), from top to bottom:
+**Settings > Rules**, from top to bottom:
 
 1. **The box "What should be different?"** is where a new line is written. Beside it stands "For: All agents", which can be set to others, also to several at once: "Shows under both, so you only write it once." There is no second "New rule" and no "Add instructions".
 2. **"For every agent".**
@@ -444,7 +444,7 @@ pub fn rank(wanted: &Wanted, all: &[Could], now: Ms) -> Ranked;
 pub struct CountsAs { pub enough: u32, pub well: u8, pub well_tries: f32, pub badly: u8, pub badly_tries: f32 }     // 10, 80, 1.5, 50, 2 at first
 pub fn went(passed_first: u32, finished: u32, tries: u32, counts: &CountsAs) -> Went;         // under `enough` finished: Mixed. Well: 80 % and at most 1.5 tries each. Badly: under 50 % or over 2 tries each. For a reviewer: findings that were right, important ones, and no tries
 ```
-Before a pull request, the order in Proof decides who reviews next (6d, Task 49). Ranking checks eligibility without reordering that list. For other work, a choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `rank` calls stage 1b's `may_begin(&could.allowances, &could.candidate.pick.model, &could.family, could.free, wanted.share, could.paid_on, now)` (and excludes a candidate whose `unnamed_limit` is true for this model until a reading names it). **First**, every covering `AllowanceHolds::Together` allowance must pass `share` by itself (an empty `AllowanceHolds::After` allowance never blocks included ones; if included fails and a covering paid `After` allowance has room, `paid_on: false` gives `WouldCost` and `paid_on: true` lets it through). **Only then**, for line 5 (`MostRoom`), included candidates come before paid fallback (`costs_money: true`), and each account is ordered by its `score` (the lowest `room_for_time_left` among its passing covering allowances, never an average). `MayBegin::NotTold` stays in `can` after allowances with known room; `MayBegin::NoAnswer` gives `RoomNotKnown` unless `without_a_reading` is on. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
+Before a pull request, the order in Reviews decides who reviews next (6d, Task 49). Ranking checks eligibility without reordering that list. For other work, a choice with several names keeps their order. `Because` is the line in which the first one differs from the second. `LooksForTheFirstTime` stands right after the owner's choice for reviews with `new_each`: who never reviewed this piece, then who did so longest ago. `tenth` is a fact that the caller counts, so nothing here is left to chance. `by_itself` and `moves_by_itself` come from the owner's choices (`WorksByItself` with "Quiet hours", and `MovesByItself`), `private_too` from the key (`PrivateProjects`). `rank` calls stage 1b's `may_begin(&could.allowances, &could.candidate.pick.model, &could.family, could.free, wanted.share, could.paid_on, now)` (and excludes a candidate whose `unnamed_limit` is true for this model until a reading names it). **First**, every covering `AllowanceHolds::Together` allowance must pass `share` by itself (an empty `AllowanceHolds::After` allowance never blocks included ones; if included fails and a covering paid `After` allowance has room, `paid_on: false` gives `WouldCost` and `paid_on: true` lets it through). **Only then**, for line 5 (`MostRoom`), included candidates come before paid fallback (`costs_money: true`), and each account is ordered by its `score` (the lowest `room_for_time_left` among its passing covering allowances, never an average). `MayBegin::NotTold` stays in `can` after allowances with known room; `MayBegin::NoAnswer` gives `RoomNotKnown` unless `without_a_reading` is on. Somebody who is out only for `OnlyWhatYouStart` (either "Only what I start and follow", or `until: Some(ms)` during quiet hours) or `StaysOnItsAccount` can be taken by a press of the owner's.
 
 - [ ] **Step 1: Write the failing test** `the_table()`. Each row begins with three candidates that differ in nothing: `agent-a`, `agent-b`, `agent-c`, on `account-a`, `-b`, `-c`, of three families, ticked for all, one weekly `Allowance` with 80 % left (20 % used) and `starts_anew` in 5 days, `paid_on: false`, a usual model, nothing finished, nothing to do. The work: Build, needs usual, `MineFirst`, open, private, plan only.
 
@@ -687,7 +687,7 @@ an_agent_gets_the_new_text_with_what_still_fits()     // through `put_together`:
 
 *Also see stage [9i](2026-12-29-stage-9i-what-other-apps-do-well.md): its Task 21 takes "Look for contradictions" on to pages, with candidates from the search by meaning.*
 
-**Files:** Create: `web/src/screens/rules/{Rules,RuleBox,ForSome,Gets}.tsx`, `web/src/parts/CustomInstructions.tsx`, `web/pane/OwnPart.tsx`, `NNNN_rules_moved.sql`. Modify: `crates/core/src/{projects,brain,chats,chat_tuning,edit_rules,brief_facts,brief_parts}.rs`, `crates/wire/src/chats.rs`, the list of "Crew and accounts", `web/src/screens/chats/{Tune,Write}.tsx`, the form "Add an agent" (1b, Task 16) and an agent's page, `JobWho.tsx`, `web/src/screens/brain/`, the project's settings, `docs/linear-parity.md`. Test: `crates/core/tests/house_rules.rs`, `web/tests/{rules,custom-instructions}.spec.ts`
+**Files:** Create: `web/src/screens/rules/{Rules,RuleBox,ForSome,Gets}.tsx`, `web/src/parts/CustomInstructions.tsx`, `web/pane/OwnPart.tsx`, `NNNN_rules_moved.sql`. Modify: `crates/core/src/{projects,brain,chats,chat_tuning,edit_rules,brief_facts,brief_parts}.rs`, `crates/wire/src/chats.rs`, the Settings list under Agents, `web/src/screens/chats/{Tune,Write}.tsx`, the form "Add an agent" (1b, Task 16) and an agent's page, `JobWho.tsx`, `web/src/screens/brain/`, the project's settings, `docs/linear-parity.md`. Test: `crates/core/tests/house_rules.rs`, `web/tests/{rules,custom-instructions}.spec.ts`
 
 **Waits for:** Task 30. Nothing here needs a company's own text: what is done with that is Task 34b.
 
@@ -877,15 +877,15 @@ whoever_helped_had_a_part_in_it()                     // and is no reviewer, no 
 ```
 - [ ] **Step 3: Run, implement, run.** Expected: 11 for handing on, 9 for the helper. `for_run(Works, ..)` gets this one entry, and stage 6's sentence "nothing that starts" gets "but a helper that can only answer". **Step 4: Commit.** `git commit -m "server, non: hand questions on, and offer work with a button"`
 
-### Task 41: Web: the page "Who does what"
+### Task 41: Web: How agents work > Who does what
 
 For Who does what, show the price beside each model and the highlighted model’s details and link with `formatModelPrice` from [The list](2026-12-27-openrouter-and-other-services.md#the-list), Task 3.
 
 *(Which helpers work right now stands beside a chat and in Crew, by [Watching agents](2026-12-29-watching-agents.md). Here it is said who may start them, and how many.)*
 
-*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Who does what` sits under **Crew** in Crew and accounts' grouped left list once it passes six sections, waiting for the owner. It is also the single place for **Helpers of agents**: a switch `Agents may start helpers of their own` (`Off` / `On`) with a number that can also be `No limit`; Project settings and `Plan > Permissions` only link here.)*
+*(Updated on 2026-12-28, see [One page, several plans](2026-12-28-one-page-several-plans.md): `Who does what` stands in Settings > How agents work. It is also the single place for **Helpers of agents**: a switch `Agents may start helpers of their own` (`Off` / `On`) with a number that can also be `No limit`; Project settings and `Plan > Permissions` only link here.)*
 
-**Files:** Create: `web/src/screens/who/{Jobs,JobWho,MainAgent}.tsx`. Modify: `TurnOn.tsx`, the tabs of "Crew and accounts", `Said.tsx`, `Offer.tsx`, the issue's page, `Why.tsx`. Test: `web/tests/who.spec.ts`
+**Files:** Create: `web/src/screens/who/{Jobs,JobWho,MainAgent}.tsx`. Modify: `TurnOn.tsx`, Settings > How agents work, `Said.tsx`, `Offer.tsx`, the issue's page, `Why.tsx`. Test: `web/tests/who.spec.ts`
 
 **Waits for:** Tasks 37 to 40.
 
