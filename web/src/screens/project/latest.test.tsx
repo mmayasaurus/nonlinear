@@ -31,3 +31,13 @@ test('late milestones don’t stand beside "At risk" or "Off track"', () => {
     expect(html).not.toContain('was due on December 13')
   }
 })
+
+test('earlier versions are said to be there, and none of them is drawn while they are folded', () => {
+  const previous = [{ id: 9, health: 'at_risk', text: 'The import stops.' }] as const
+  const html = renderToStaticMarkup(
+    <Update today="2026-12-23" isPlanned={false} update={{ ...base, previous, versions: 40, revision: 9 }} crew={[]} onShowIssues={() => undefined} onWrite={() => undefined} off={undefined} />,
+  )
+  expect(html).toContain('Edited')
+  expect(html).toContain('Earlier versions')
+  expect(html).not.toContain('The import stops.')
+})

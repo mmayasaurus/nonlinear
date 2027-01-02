@@ -274,10 +274,9 @@ pub(crate) fn fits(field: Field, value: &Value, side: Side) -> Result<(), CoreEr
         ),
         Field::Cycle => (none || number(value).is_some(), "a cycle number or null"),
         Field::Cycles => (
-            none || object::<nonlinear_wire::CycleSettings>(value).is_some_and(|s| {
-                (1..=8).contains(&s.weeks) && s.weekday < 7 && (1..=15).contains(&s.ahead)
-            }),
-            "a weekday, 1 to 8 weeks, 1 to 15 cycles ahead and whether unfinished issues move on",
+            none || object::<nonlinear_wire::CycleSettings>(value)
+                .is_some_and(|s| s.weeks > 0 && s.weekday < 7 && s.ahead > 0),
+            "a weekday, positive whole numbers of weeks and cycles ahead, and whether unfinished issues move on",
         ),
         Field::Project => (
             none || number(value).is_some(),

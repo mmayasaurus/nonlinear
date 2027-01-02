@@ -27,6 +27,11 @@ test('several of the same are one line that says how many', () => {
   expect(sayInbox(line(1, 'finished', { by: null }))).toBe('Somebody completed an issue')
 })
 
+test('a draft and a correction of what is out are told apart', () => {
+  expect(sayInbox(line(1, 'update_drafted'))).toBe('agent-a drafted a project update')
+  expect(sayInbox(line(1, 'update_drafted', { update: 4 }))).toBe('agent-a edited a project update')
+})
+
 test('an issue that an agent checked and that is done went well, and says who checked it', () => {
   const checked = line(4, 'finished', { by: 'agent-d', checked: true })
   expect(sayInbox(checked)).toBe('agent-d checked it, and it passed')

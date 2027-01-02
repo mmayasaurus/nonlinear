@@ -16,7 +16,7 @@ const WEEKS = 8
 
 /** When all is done if it goes on like the last weeks: by the quickest two weeks in a row, and by the slowest.
     A week in which the project didn't run is left out. `needs`: so many whole weeks it takes. */
-export function paceOf({ points }: ProjectCourse, needs: number, today: string): Pace | NoPace {
+export function paceOf({ points, whole_weeks }: ProjectCourse, needs: number, today: string): Pace | NoPace {
   const now = points.at(-1)
   const left = now ? now.all - now.done : 0
   if (left === 0) return 'nothing_left'
@@ -24,7 +24,8 @@ export function paceOf({ points }: ProjectCourse, needs: number, today: string):
     const before = points[i - 1]
     return before && point !== now && daysTo(point.day, before.day) === 7 && !point.rested
   })
-  if (whole.length < Math.max(1, needs)) return { too_short: { weeks: whole.length } }
+  if (whole_weeks < Math.max(1, needs)) return { too_short: { weeks: whole_weeks } }
+  if (!whole.length) return { more_comes_than_goes: { weeks: 0, added: [], done: [] } }
   const weeks = whole.slice(-WEEKS)
   const [added, done] = [weeks.flatMap(({ came }) => came), weeks.flatMap(({ went }) => went)]
   if (added.length >= done.length) return { more_comes_than_goes: { weeks: weeks.length, added, done } }

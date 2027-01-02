@@ -143,6 +143,7 @@ const calls: Record<string, (id: string) => string> = {
   save_template: () => 'An issue template',
   save_house_rule: () => 'A rule',
   save_milestone: () => 'A milestone',
+  edit_update: () => 'A project update',
   draft_update: () => 'A project update draft',
   discard_update: () => 'Discard project update draft',
   publish_update: () => 'A project update',

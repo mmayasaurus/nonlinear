@@ -224,8 +224,12 @@ test('if an agent writes its draft anew, nothing is published in that moment, an
   await enter(page, 'Save draft')
   await enter(page, 'Publish')
   expect(await called(page)).toEqual([])
+  // Whoever pressed hears that nothing was sent, and why.
+  const tooSoon = page.locator('.refused').filter({ hasText: 'This draft changed just before you pressed.' })
+  await expect(tooSoon).toContainText('Not published.')
   await goOn(page, 2)
   await enter(page, 'Publish')
+  await expect(tooSoon).toHaveCount(0)
   expect(await called(page)).toEqual(['onPublish 2 on_track: Nobody has read this.'])
 })
 
@@ -352,7 +356,7 @@ test('too young: it says when it can be read, and after how many weeks can be se
   // The way back stays.
   await press('Other…')
   await page.keyboard.type('x')
-  await expect(page.getByText('Enter a whole number of 1 or more.')).toBeVisible()
+  await expect(page.getByText('Enter a whole number greater than 0.')).toBeVisible()
   await page.keyboard.press('Backspace')
   await page.keyboard.type('5')
   await page.keyboard.press('Enter')

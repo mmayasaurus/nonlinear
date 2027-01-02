@@ -331,6 +331,8 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                     key={id}
                     id={id}
                     text={`${issue.id} ${issue.title}`}
+                    // Who has it can change during a press, and it opens the same issue.
+                    data-means={issue.id}
                     icon={
                       <LineLead listRef={list}>
                         <StatusMark kind={issue.status_kind} size={17} />
@@ -351,6 +353,9 @@ function Open({ onClose, groups, isWaiting = false, onSearch, found, crew, onOpe
                     key={id}
                     id={id}
                     text={one.words}
+                    // The answer to a search brings its note later, maybe in the middle of a press. Where
+                    // something would be changed, the note counts too.
+                    data-means={one.changes ? undefined : one.words}
                     icon={<LineLead listRef={list}><Lead icon={one.icon} size={17} /></LineLead>}
                     off={one.off}
                     note={one.note}

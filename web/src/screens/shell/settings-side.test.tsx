@@ -338,34 +338,137 @@ test('only pages that save preferences show the saving state', () => {
   expect(backups).not.toContain('Everything is saved')
 })
 
-test('a setting that is present but cannot take focus is reported as missing', () => {
-  const setting = { matches: () => true, focus: () => undefined, scrollIntoView: () => undefined }
-  const frame = {
+/** A page with one row, and the little of a browser that leading to it needs. */
+function pageWithRow() {
+  class Box {
+    top = 0
+    isBusy = false
+    takesFocus = true
+    parentElement: Box | null = null
+    isConnected = true
+    scrollTop = 0
+    scrollHeight = 100
+    matches = (what: string) => !what.includes('aria-busy')
+    querySelector = (): unknown => this.isBusy ? this : null
+    contains = (other: unknown): boolean => other === this || (other instanceof Box && other.parentElement !== null && this.contains(other.parentElement))
+    focus = () => { if (this.takesFocus) page.activeElement = this }
+    scrollIntoView = vi.fn()
+  }
+  const body = new Box()
+  const frame = new Box()
+  const scroller = new Box()
+  const row = new Box()
+  scroller.parentElement = frame
+  row.parentElement = scroller
+  const page = { activeElement: body, body }
+  const now: { row: Box | null } = { row }
+  Object.assign(frame, {
     closest: () => null,
-    contains: () => true,
-    querySelector: (selector: string) => selector === '[data-setting="retired"]' ? setting : null,
-    querySelectorAll: () => [],
-  } as unknown as HTMLElement
-  let check: FrameRequestCallback | undefined
+    querySelector: (what: string) => what.includes('data-setting') ? now.row : now.row?.isBusy ? now.row : null,
+  })
+  let onNext: (() => void) | undefined
+  let onChange = () => {}
+  let onSize = () => {}
+  const heard = new Map<string, (event: unknown) => void>()
   const disconnect = vi.fn()
-  vi.stubGlobal('CSS', { escape: (s: string) => s })
-  vi.stubGlobal('document', { activeElement: frame })
-  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  vi.stubGlobal('CSS', { escape: (text: string) => text })
+  for (const name of ['Node', 'Element', 'HTMLElement']) vi.stubGlobal(name, Box)
+  vi.stubGlobal('document', page)
+  vi.stubGlobal('window', {
+    addEventListener: (name: string, hears: (event: unknown) => void) => heard.set(name, hears),
+    removeEventListener: (name: string) => heard.delete(name),
+  })
   vi.stubGlobal('MutationObserver', class {
+    constructor(hears: () => void) { onChange = hears }
     observe = vi.fn()
     disconnect = disconnect
   })
-  vi.stubGlobal('requestAnimationFrame', (next: FrameRequestCallback) => {
-    check = next
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(hears: () => void) { onSize = hears }
+    observe = vi.fn()
+    disconnect = vi.fn()
+  })
+  vi.stubGlobal('requestAnimationFrame', (next: () => void) => {
+    onNext = next
     return 1
   })
-  vi.stubGlobal('cancelAnimationFrame', vi.fn())
+  vi.stubGlobal('cancelAnimationFrame', () => { onNext = undefined })
+  const missing = vi.fn()
+  const picture = () => {
+    const next = onNext
+    onNext = undefined
+    next?.()
+  }
+  return {
+    Box, body, frame, scroller, row, page, now, missing, disconnect, picture,
+    bring: () => bringSetting(frame as unknown as HTMLElement, { id: 'retired', name: 'Retired' }, missing),
+    /** Something in the page was drawn anew. */
+    changes: () => { onChange(); picture() },
+    grows: () => { onSize() },
+    happens: (type: string, target: unknown) => heard.get(type)?.({ type, target }),
+  }
+}
+
+test('a setting that is present but cannot take focus is reported as missing', () => {
   try {
-    const missing = vi.fn()
-    bringSetting(frame, { id: 'retired', name: 'Retired' }, missing)
-    check?.(0)
-    expect(missing).toHaveBeenCalledWith('Retired isn’t on this page right now.')
-    expect(disconnect).toHaveBeenCalledOnce()
+    const it = pageWithRow()
+    it.row.takesFocus = false
+    it.bring()
+    it.picture()
+    expect(it.missing).toHaveBeenCalledWith('Retired isn’t on this page right now.')
+    expect(it.disconnect).toHaveBeenCalledOnce()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a setting that still waits is in sight without the focus, and gets that with the answer', () => {
+  try {
+    const it = pageWithRow()
+    it.row.isBusy = true
+    it.bring()
+    it.changes()
+    expect(it.page.activeElement).toBe(it.frame)
+    expect(it.row.scrollIntoView).toHaveBeenCalled()
+    // The answer takes the place of what waited.
+    const answer = new it.Box()
+    answer.parentElement = it.scroller
+    it.now.row = answer
+    it.changes()
+    expect(it.page.activeElement).toBe(answer)
+    expect(it.missing).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+test('a setting stays in sight while more comes in above it, until somebody scrolls, presses or is elsewhere', () => {
+  try {
+    for (const hand of ['wheel', 'scroll', 'pointerdown', 'focus'] as const) {
+      const it = pageWithRow()
+      it.bring()
+      expect(it.page.activeElement).toBe(it.row)
+      it.row.scrollIntoView.mockClear()
+      it.scroller.scrollHeight = 300
+      it.grows()
+      expect(it.row.scrollIntoView, hand).toHaveBeenCalledOnce()
+      // What the page scrolls itself is nobody's hand, nor is the list of the settings beside it.
+      it.happens('scroll', it.scroller)
+      it.happens('wheel', it.body)
+      it.grows()
+      expect(it.row.scrollIntoView, hand).toHaveBeenCalledTimes(2)
+      if (hand === 'focus') {
+        it.page.activeElement = new it.Box()
+        it.changes()
+      } else {
+        if (hand === 'scroll') it.scroller.scrollTop = 50
+        it.happens(hand, it.scroller)
+      }
+      it.grows()
+      it.changes()
+      expect(it.row.scrollIntoView, hand).toHaveBeenCalledTimes(2)
+      expect(it.missing).not.toHaveBeenCalled()
+    }
   } finally {
     vi.unstubAllGlobals()
   }
