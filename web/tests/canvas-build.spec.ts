@@ -140,7 +140,8 @@ test('a screen that nobody makes says why, and somebody else can be asked', asyn
   // It is still there after somebody looked at something else.
   await page.keyboard.press('Escape')
   await expect(details).toBeHidden()
-  await page.getByRole('button', { name: /^Waiting for agent-a\./ }).click()
+  // With the key: two quick clicks on one place would count as a double press, which is meant once.
+  await page.getByRole('button', { name: /^Waiting for agent-a\./ }).press('Enter')
   await expect(page.getByRole('textbox', { name: 'Reason for stopping' })).toHaveValue('Two are enough.')
   await page.getByRole('button', { name: 'Stop waiting' }).click()
   await page.getByRole('button', { name: /^You stopped waiting\./ }).click()
