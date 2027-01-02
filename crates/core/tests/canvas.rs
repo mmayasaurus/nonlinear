@@ -1714,6 +1714,9 @@ fn a_pick_stays_at_its_version_and_whoever_made_an_idea_hears_of_it() {
     let brief = s.brief(&a.ctx(), &issue, None).unwrap();
     assert!(brief.contains("(#1, version 1, instead of #2)"));
     assert!(brief.contains("The pick stays at version 1.") && brief.contains("'#1' --version 1"));
+    // Its own size, mode and styles, and never those that the project has today.
+    assert!(brief.contains("It is 390 × 844 in light mode."));
+    assert!(!brief.contains("non canvas look"));
     // Back to version 1, moved and then made bigger: only the last one is a change.
     let back = s.screen_back(&owner_ctx(), id, 1, 1, Some(1));
     assert!(back.is_err(), "the preview was of an older version");
@@ -1761,7 +1764,7 @@ fn a_pick_stays_at_its_version_and_whoever_made_an_idea_hears_of_it() {
     // One of them knows only of the first pick, and would else go on with that.
     for agent in [&a, &z] {
         let notice = s.notice_for(agent.id).unwrap().unwrap();
-        assert!(notice.line.contains("picks no design"));
+        assert!(notice.line.contains("cleared the design choice"));
         s.told(agent.id, &notice).unwrap();
     }
 }
@@ -1872,4 +1875,72 @@ fn bringing_back_an_earlier_canvas_takes_nothing_away() {
     s.undo(&owner_ctx(), back.event, None).unwrap();
     let view = s.canvas(Actor::Owner, id, None).unwrap();
     assert!(view.things.iter().all(|one| one.n != 1));
+}
+
+#[test]
+fn what_was_emptied_keeps_nobody_from_hearing_the_rest() {
+    use nonlinear_wire::TrashKind;
+    let (b, a, id) = design("<p>one</p>");
+    let s = &b.store;
+    let before = s.newest().unwrap().event;
+    let pick = json!([{"what":{"canvas":id},"changes":[{"field":"picked","from":null,"to":
+        {"thing":1,"name":"Settings","why":"","kept":{"change":1,"version":1,"size":[390,844]}}}]}]);
+    s.edit(
+        &owner_ctx(),
+        &serde_json::from_value::<Vec<_>>(pick).unwrap(),
+    )
+    .unwrap();
+    let waiting = "SELECT count(*) FROM settings WHERE key GLOB 'pick:*'";
+    let receipts = |sql| {
+        let count = b
+            .store
+            .read(|conn| Ok(conn.query_row(sql, [], |r| r.get::<_, i64>(0))?));
+        count.unwrap()
+    };
+    assert_eq!(receipts(waiting), 1);
+    common::bin::trash(&b, TrashKind::Canvas, id);
+    common::bin::empty(&b, &[(TrashKind::Canvas, &id)]);
+    assert_eq!(receipts(waiting), 0);
+    // One that was left by an earlier version, and something else that the agent has to hear.
+    common::seed(
+        &b,
+        "seed",
+        &format!(
+            "INSERT INTO settings(key,value) SELECT 'pick:crew:{}:{id}', max(id) FROM events WHERE kind='canvas.pick'",
+            a.id
+        ),
+    );
+    let (canvas, note) = common::bin::annotated(&b, &b.issue("Another"));
+    let words = json!({"body":"Taller, please.","for_who":"agent-a",
+        "pin":{"canvas":{"canvas":canvas,"spot":{"change":0,"mark":"whole","on":[]}}}});
+    s.add_note(&owner_ctx(), serde_json::from_value(words).unwrap())
+        .unwrap();
+    let notice = s.notice_for(a.id).unwrap().unwrap();
+    assert!(
+        notice.line.contains(&format!("canvas {canvas}")),
+        "{}",
+        notice.line
+    );
+    s.told(a.id, &notice).unwrap();
+    // The same for whoever waits since before all that.
+    let news = s.canvas_news(a.ctx().actor, None, Some(before)).unwrap();
+    assert_eq!((news.canvas, news.note), (Some(canvas), Some(note)));
+}
+
+#[test]
+fn a_screen_says_that_its_list_of_parts_ends_before_it_does() {
+    let page = |count: usize| {
+        (0..count)
+            .map(|n| format!("<p data-name=\"p{n}\">{n}</p>"))
+            .collect::<String>()
+    };
+    let (b, a, id) = design(&page(400));
+    let more = || {
+        let view = b.store.screen_view(Actor::Owner, id, "#1", None, None);
+        let view = view.unwrap();
+        (view.parts.len(), view.more_parts)
+    };
+    assert_eq!(more(), (400, false));
+    send_screen(&b, id, &a.ctx(), &page(401)).unwrap();
+    assert_eq!(more(), (400, true));
 }

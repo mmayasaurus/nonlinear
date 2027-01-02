@@ -253,13 +253,13 @@ impl Store {
         self.write(ctx, "canvas_back", &(id, to, seen), |tx| {
             if ctx.actor != Actor::Owner {
                 return Err(CoreError::Forbidden(
-                    "Only the owner can bring back an earlier canvas.".into(),
+                    "Only the owner can restore an earlier canvas.".into(),
                 ));
             }
             let canvas = get(tx.conn, ctx.actor, id)?;
             if canvas.row.change != seen {
                 return Err(super::draw::invalid(
-                    "The canvas changed since you opened this. Look at it again, then try again.",
+                    "The canvas changed. Review the current version before trying again.",
                 ));
             }
             if to < 1 || to >= canvas.row.change {
@@ -288,11 +288,11 @@ impl Store {
             }
             if count == 0 {
                 return Err(super::draw::invalid(
-                    "Nothing to bring back. Everything from then is still on the canvas.",
+                    "Nothing to restore. Everything from then is still on the canvas.",
                 ));
             }
             save.finish(
-                &format!("Brought back the canvas from change {to}"),
+                &format!("Restored the canvas to just after change {to}"),
                 None,
                 None,
             )

@@ -1,4 +1,8 @@
+import type { CanvasChange } from '../../wire/CanvasChange.ts'
 import type { CanvasRow } from '../../wire/CanvasRow.ts'
+import type { CanvasView } from '../../wire/CanvasView.ts'
+import type { ScreenVersion } from '../../wire/ScreenVersion.ts'
+import type { Comparing, Said, ScreenSide } from './compare.tsx'
 
 // What the owner calls the versions of a screen. A name and a star stand in the shape of the screen, so
 // history and undo are those of the drawing, and a deleted screen keeps them for when it comes back.
@@ -42,3 +46,28 @@ export const pickedSaid = (isPicked: boolean, canvas: CanvasRow): string => {
   if (canvas.picked_now?.changed === true && version !== undefined && version !== canvas.picked_now.version) return `, version ${String(version)} picked`
   return canvas.picked.kept ? ', picked' : ', picked, version unknown'
 }
+
+/** A name goes out of the draft only once it is saved. Until then the words stay where they were typed. */
+export async function keepName(save: (name: string) => Promise<unknown>, text: string, putAway: (text: string) => void): Promise<void> {
+  await save(text.trim())
+  putAway(text)
+}
+
+/** What one change did, by what stood there right before and right after it. The version before another one
+    in the list can have been undone by then. */
+export function shownChange(change: CanvasChange, before: CanvasView, after: CanvasView, said: Said | undefined): Comparing {
+  const [n] = change.things
+  const at = ({ things }: CanvasView) => things.find((one) => one.n === n)?.screen?.version
+  const [was, is] = [at(before), at(after)]
+  return n !== undefined && change.things.length === 1 && was && is && was !== is
+    ? { what: 'screens', from: { thing: n, version: was }, to: { thing: n, version: is }, said }
+    : { what: 'canvas', from: change.n - 1, to: change.n, only: change.things, said }
+}
+
+/** Beside the version that came back, by the number that the server gave it. */
+export const afterRestoring = (from: ScreenSide, saved: { version: number }): { from: ScreenSide; to: ScreenSide } =>
+  ({ from: { thing: from.thing, version: from.version }, to: { thing: from.thing, version: saved.version } })
+
+/** Each answer has the list of its moment, and versions are only ever added. So the longest is the newest. */
+export const newestList = (lists: readonly (readonly ScreenVersion[] | undefined)[]): readonly ScreenVersion[] =>
+  lists.reduce<readonly ScreenVersion[]>((best, one) => (one && one.length > best.length ? one : best), [])

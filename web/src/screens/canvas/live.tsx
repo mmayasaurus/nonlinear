@@ -272,8 +272,8 @@ function There({ id, data, first }: { id: number; data: number; first: CanvasVie
         undoing.sent(answer)
         return answer
       }}
-      onScreenBack={(thing, version, seen) => changeScreen({ screen_back: { canvas: id, thing, version, seen } }, 'Restored an earlier version.')}
-      onCanvasBack={(to, seen) => changeScreen({ canvas_back: { canvas: id, to, seen } }, 'Brought back an earlier canvas.')}
+      onScreenBack={async (thing, version, seen) => await changeScreen({ screen_back: { canvas: id, thing, version, seen } }, 'Restored an earlier version.') as ScreenSaved}
+      onCanvasBack={(to, seen) => changeScreen({ canvas_back: { canvas: id, to, seen } }, 'Restored an earlier canvas.')}
       getPicture={async (sha) => asPicture((await store.fetchFile(sha)).blob)}
       keepPicture={async (picture, name) => (await store.sendFile(new File([picture], name, { type: picture.type }))).sha}
       onCutOut={(sha) => store.call({ window: { cut_out: { sha } } })}

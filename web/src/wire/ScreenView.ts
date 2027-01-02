@@ -19,4 +19,8 @@ versions: Array<ScreenVersion>, stood?: StoodAs,
 /**
  * For each of `parts`, the path of the same part in the version it was asked to be beside.
  */
-beside?: Array<string | null>, outside?: boolean, by?: string, };
+beside?: Array<string | null>, 
+/**
+ * The screen has more parts than `parts` lists. Nobody looked at the rest.
+ */
+more_parts?: boolean, outside?: boolean, by?: string, };

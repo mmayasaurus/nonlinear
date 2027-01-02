@@ -341,10 +341,12 @@ pub(crate) fn unheard(
     crew: i64,
     most: usize,
 ) -> Result<Vec<(i64, String)>, CoreError> {
-    let mut query = conn.prepare_cached(
+    let mut query = conn.prepare_cached(&format!(
         "SELECT CAST(k.value AS INTEGER),e.after ->> 'canvas' FROM settings k
-         JOIN events e ON e.id=CAST(k.value AS INTEGER) WHERE k.key GLOB ?1 ORDER BY 1",
-    )?;
+         JOIN events e ON e.id=CAST(k.value AS INTEGER)
+         WHERE k.key GLOB ?1 AND {} ORDER BY 1",
+        crate::undo_rules::still_says("e")
+    ))?;
     let mut rows = query.query([format!("pick:crew:{crew}:*")])?;
     let mut due = Vec::new();
     while let Some(row) = rows.next()? {
@@ -355,7 +357,7 @@ pub(crate) fn unheard(
             Err(error) => return Err(error),
         };
         let mut line = match &canvas.picked {
-            None => format!("The owner picks no design on canvas {id} anymore."),
+            None => format!("The owner cleared the design choice on canvas {id}."),
             Some(pick) => format!("On canvas {id} the owner picked {}.", pick.in_numbers()),
         };
         if let Some(pick) = &canvas.picked {
@@ -365,7 +367,8 @@ pub(crate) fn unheard(
                     pick.thing
                 ));
             }
-            line.extend(canvas.moved_on().map(|more| format!(" {more}")));
+            let more = [canvas.moved_on(), canvas.picked_as()];
+            line.extend(more.into_iter().flatten().map(|more| format!(" {more}")));
             let why = match pick.why.as_str() {
                 "" => String::new(),
                 why => format!("\nWhy: {}", crate::search::cut(why, 400)),

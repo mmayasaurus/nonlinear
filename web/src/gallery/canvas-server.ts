@@ -74,7 +74,7 @@ export class CanvasServer {
   async bringBack(to: number) {
     await this.#turn()
     const before = this.at(to).things.filter((one) => one.change !== this.things.get(one.id)?.change)
-    this.save('owner', this.row.change, `Brought back the canvas from change ${String(to)}`, before.map((one) => ({ whole: { ...(one.body as Body), id: one.id } })))
+    this.save('owner', this.row.change, `Restored the canvas to just after change ${String(to)}`, before.map((one) => ({ whole: { ...(one.body as Body), id: one.id } })))
     for (const one of before) {
       const now = this.things.get(one.id)
       if (now && one.screen) this.things.set(one.id, { ...now, screen: one.screen })
@@ -181,7 +181,9 @@ export class CanvasServer {
     await this.#turn()
     const page = [...this.#pages.values()].find((one) => one.thing === thing && one.version === version)
     const its = [...this.things.values()].find(({ n }) => n === thing)
-    if (its && page) this.putScreen('owner', its.name, page.html, page.parts)
+    if (!its || !page) throw new Error('That screen isn’t on this canvas.')
+    this.putScreen('owner', its.name, page.html, page.parts)
+    return { version: this.things.get(its.id)?.screen?.version ?? 0 }
   }
   async askOpinions(asks: readonly { who: string; text: string }[], { spot, picture }: { spot: CanvasNote['pin']['canvas']['spot']; picture: string | null }) {
     await this.#turn()

@@ -168,16 +168,35 @@ impl CanvasRow {
         }
         let picked = pick.kept.as_ref()?.version;
         Some(match (picked, now.version) {
-            _ if now.gone => "It was removed from the canvas since. The pick still counts.".into(),
+            _ if now.gone => {
+                "The design was removed from the canvas. It’s still the owner’s choice.".into()
+            }
             (Some(picked), Some(now)) if picked != now => {
                 format!("The canvas shows version {now} now. The pick stays at version {picked}.")
             }
-            _ => format!(
-                "Its size, mode or styles changed since. Those of the pick are under picked in \
-             non canvas {} --json.",
-                self.id
-            ),
+            _ => "The design has changed since the owner picked it.".into(),
         })
+    }
+
+    /// How what was picked looked, for whoever builds it. The canvas and the project can look
+    /// different by now. Nothing for a pick that doesn't say.
+    pub fn picked_as(&self) -> Option<String> {
+        let kept = self.picked.as_ref()?.kept.as_ref()?;
+        let ((w, h), id) = (kept.size, self.id);
+        if kept.version.is_none() {
+            return Some(format!(
+                "It is {w} × {h}. See it as it was picked with non canvas {id} --at {}.",
+                kept.change
+            ));
+        }
+        let mode = if kept.dark { "dark" } else { "light" };
+        let styles = match &kept.look {
+            Some(_) => {
+                format!("Its colors and fonts are under picked.kept in non canvas {id} --json.")
+            }
+            None => "The project had no styles then.".into(),
+        };
+        Some(format!("It is {w} × {h} in {mode} mode. {styles}"))
     }
 }
 
@@ -434,6 +453,10 @@ pub struct ScreenView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "types", ts(optional))]
     pub beside: Option<Vec<Option<String>>>,
+    /// The screen has more parts than `parts` lists. Nobody looked at the rest.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "types", ts(optional, as = "Option<bool>"))]
+    pub more_parts: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

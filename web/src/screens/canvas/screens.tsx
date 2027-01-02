@@ -170,7 +170,7 @@ export function PreviewLines({ canvas, thing, onCheck, previewOff, onPreview, fr
 }
 
 /** What each screen is called and who made it, above it, with what can be done with all of it. */
-export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, isMarking, versions, broken, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, onClear, onNotes, off, readOnly }: PreviewOptions & {
+export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people, row, isMarking, versions, broken, noPick, onAgain, selected, far, canvas, previewOff, onPreview, onSelect, onVersions, onOpinions, onCompare, onDark, onPick, onClear, onNotes, off, readOnly }: PreviewOptions & {
   places: readonly Place[]
   checkOf: (thing: CanvasThing) => string
   notes: readonly CanvasNote[]
@@ -183,6 +183,8 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
   versions: ReadonlyMap<string, Shown>
   /** Why some didn't load. */
   broken: ReadonlyMap<string, string>
+  /** Why one of them can’t be picked yet. */
+  noPick: (thing: CanvasThing) => string | undefined
   onAgain: (id: string) => void
   selected: string | undefined
   far: boolean
@@ -236,18 +238,18 @@ export function ScreenLabels({ places, checkOf, onCheck, notes, onScreen, people
               <MenuItem icon="mock" off={readOnly ?? off} onAction={() => { onVersions(thing) }}>Ask for alternatives…</MenuItem>
               <MenuItem icon="crew" off={readOnly ?? off} onAction={() => { onOpinions(thing) }}>Ask for opinions…</MenuItem>
               {isPicked && <MenuItem icon="undo" off={readOnly ?? off} onAction={onClear}>Clear design choice</MenuItem>}
-              {(!isPicked || isChanged || !row.picked?.kept) && <MenuItem icon="check" off={readOnly ?? off} onAction={() => { onPick(thing) }}>{isPicked ? 'Pick this version…' : 'Pick this design…'}</MenuItem>}
+              {(!isPicked || isChanged || !row.picked?.kept) && <MenuItem icon="check" off={readOnly ?? off ?? noPick(thing)} onAction={() => { onPick(thing) }}>{isPicked ? 'Pick this version…' : 'Pick this design…'}</MenuItem>}
               <MenuRule />
               {!hasRoom && <MenuItem icon={dark ? 'sun' : 'moon'} off={readOnly} onAction={onOther}>{other}</MenuItem>}
-              <MenuItem icon="beside" off={previewOff ?? (hasOlder || canChoose ? undefined : 'This is the only version')} onAction={() => { onCompare(thing) }}>{hasOlder ? 'Compare versions…' : 'Compare with another idea…'}</MenuItem>
+              <MenuItem icon="beside" off={previewOff ?? (hasOlder || canChoose ? undefined : 'This is the only version')} onAction={() => { onCompare(thing) }}>{hasOlder ? 'Compare versions…' : 'Compare with an alternative…'}</MenuItem>
             </Menu>
           )}
         </div>
         {!isMarking && (!compact || broken.has(thing.id)) && <div className="canvas-below" style={{ left: x, top: y + h, width: Math.max(w, 150) }}>
-          {broken.has(thing.id) && <Button size="small" icon="undo" label={`Reload ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
+          {broken.has(thing.id) && <Button size="small" icon="undo" label={`Try again: ${name}`} off={off} onPress={() => { onAgain(thing.id) }}>Try again</Button>}
           {typeof mark?.html === 'number' && <Button size="small" look="quiet" onPress={() => { onCheck(thing) }}>{checkOf(thing)}</Button>}
-          {isChanged && <Button size="small" icon="beside" label={`Changed since you picked it: ${name}`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
-          {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick ${name}…`} off={readOnly ?? off} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
+          {isChanged && <Button size="small" icon="beside" label={`Changed since you picked it. Compare ${name} with your choice`} off={previewOff} onPress={() => { onCompare(thing) }}>Changed since you picked it</Button>}
+          {canChoose && !isPicked && !broken.has(thing.id) && mark?.waits_for === null && <Button size="small" label={`Pick this design… ${name}`} off={readOnly ?? off ?? noPick(thing)} onPress={() => { onPick(thing) }}>Pick this design…</Button>}
           {said.length > 0 && <Button size="small" look="quiet" icon="comment" onPress={onNotes}>{`${counted(said.length, 'note')} from ${authors.length === 1 ? authors[0] ?? '' : counted(authors.length, 'agent')}`}</Button>}
         </div>}
       </div>

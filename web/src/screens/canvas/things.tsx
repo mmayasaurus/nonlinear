@@ -41,6 +41,8 @@ export interface ThingsProps {
   onPoint: (id: string | null) => void
   /** Asks why, first. `null`: none is picked anymore. */
   onPick: (thing: CanvasThing | null) => void
+  /** Why this one can’t be picked yet. */
+  noPick: (thing: CanvasThing) => string | undefined
   onOpenNote: (id: number) => void
   onNote: (thing: CanvasThing, within?: Area) => void
   /** The screens that are HTML, by the ID of their thing: their parts stand below them. */
@@ -65,7 +67,7 @@ export interface ThingsProps {
 
 const steps: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
 
-export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
+export function Things({ things, notes, people, picked, selected, onShow, onPoint, onPick, noPick, onNote, onOpenNote, screens, onPart, onNotePart, onName, onMove, onCopy, onDelete, onTouchUp, onTake, onAdd, off, offline }: ThingsProps) {
   const [find, setFind] = useState('')
   const [open, setOpen] = useState<{ id: string; what: 'menu' | 'name' | 'area' } | null>(null)
   const [adding, setAdding] = useState<'rectangle' | 'text' | null>(null)
@@ -338,7 +340,7 @@ export function Things({ things, notes, people, picked, selected, onShow, onPoin
           {['frame', 'image'].includes(typeOf(now)) && <MenuItem icon="send" off={offline} onAction={() => { onTake('send', now.id) }}>Send to…</MenuItem>}
           {picked?.thing === now.n
             ? <MenuItem icon="undo" off={offline} onAction={() => { onPick(null) }}>Clear design choice</MenuItem>
-            : <MenuItem icon="check" off={offline} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}
+            : <MenuItem icon="check" off={offline ?? noPick(now)} onAction={() => { onPick(now) }}>Pick this design…</MenuItem>}
           <MenuRule />
           <MenuItem icon="trash" off={off} right={<Keys press={['⌫']} />} onAction={() => { remove(now.id) }}>Delete</MenuItem>
         </Menu>

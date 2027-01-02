@@ -53,7 +53,7 @@ fn row(show: &Show, c: &CanvasRow) -> String {
                 quoted_from(&format!("Why: {}", pick.why), c.outside)
             ));
         }
-        if let Some(more) = c.moved_on() {
+        for more in [c.moved_on(), c.picked_as()].into_iter().flatten() {
             text.push_str(&format!("\n{more}"));
         }
     }
@@ -459,13 +459,13 @@ impl Ready {
         &mut self,
         command: &Command,
         what: Option<&CanvasCommand>,
-        id: Option<i64>,
+        (id, at): (Option<i64>, Option<i64>),
     ) -> Result<Done, Failed> {
         match what {
             None => {
                 let id = id.ok_or_else(|| Failed::new("Enter a canvas number."))?;
                 let notes = self.before(command, Op::Notes(NotesOf::Canvas(id)))?;
-                self.look(command, Op::Canvas { id, at: None }, |show, view| {
+                self.look(command, Op::Canvas { id, at }, |show, view| {
                     sketch(show, view, notes)
                 })
             }

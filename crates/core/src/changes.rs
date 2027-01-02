@@ -142,8 +142,11 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "check.fail" | "check.pass" | "check.wait" => (&[Part::Inbox], Others::None),
         // What a line of the inbox says, and whether only the owner can accept the work: a
         // label can say that too.
-        "comment.body" | "issue.label" | "issue.project" | "issue.proof_level" | "issue.stuck"
-        | "issue.type" => (&[Part::Inbox], Others::None),
+        "comment.body" | "issue.label" | "issue.proof_level" | "issue.stuck" | "issue.type" => {
+            (&[Part::Inbox], Others::None)
+        }
+        // Its canvases go with it, and their screens wear the styles of the project.
+        "issue.project" => (&[Part::Inbox, Part::Canvases], Others::None),
         "automation.tell" | "automation.stop" | "automation.run" | "automation.undo" => {
             (&[Part::Teams, Part::Inbox], Others::None)
         }
@@ -192,6 +195,7 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
             // A cycle can lose its last issue by it, or get one again.
             &[
                 Part::Asks,
+                Part::Canvases,
                 Part::Inbox,
                 Part::Teams,
                 Part::Trash,

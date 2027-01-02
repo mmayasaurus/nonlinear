@@ -728,7 +728,7 @@ impl Store {
             let now = html_of(&item).map(|(_, version)| version);
             if seen.is_some() && seen != now {
                 return Err(invalid(
-                    "This screen has a newer version by now. Look at that one first, then try again.",
+                    "The screen changed. Review the current version before trying again.",
                 ));
             }
             let there = version_of(tx.conn, canvas, &item, Some(version))?;
@@ -776,6 +776,7 @@ impl Store {
                 [there.id],
                 |r| r.get(0),
             )?;
+            let more_parts = html::has_more_parts(&there.html, there.parts.len());
             let html = match part {
                 Some(part) => html::of_part(&there.html, &html::meant(&there.parts, part)?.path)?,
                 None => there.html,
@@ -793,6 +794,7 @@ impl Store {
                 versions,
                 stood,
                 beside: None,
+                more_parts,
             })
         })
     }

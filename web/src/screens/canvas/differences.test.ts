@@ -1,17 +1,17 @@
 import { expect, test } from 'vitest'
 import type { CanvasThing } from '../../wire/CanvasThing.ts'
 import type { ScreenPart } from '../../wire/ScreenPart.ts'
-import { screenDifferences, thingDifferences, type Page } from './differences.ts'
+import { partsLeftOut, screenDifferences, thingDifferences, type Page } from './differences.ts'
 import { versionMarks, versionSaid, withMark } from './versions.ts'
 
 const at = { x: 0, y: 0, w: 0, h: 0 }
-interface Node { words?: string; size?: [number, number]; style?: Record<string, string>; children?: Node[] }
+interface Node { words?: string; size?: [number, number]; at?: [number, number]; style?: Record<string, string>; children?: Node[] }
 const usual = { color: 'black', fontSize: '16px', fontWeight: '400', fontFamily: 'serif', backgroundColor: 'white', backgroundImage: 'none', borderTopLeftRadius: '0px', borderTopWidth: '0px', borderTopStyle: 'none', borderTopColor: 'black', boxShadow: 'none' }
 /** As much of a page as is read of one. Nothing lays anything out here, so each says how big it is. */
 function page(children: Node[], parts: Partial<ScreenPart>[], beside?: (string | null)[]): Page {
-  const element = ({ words = '', size: [width, height] = [100, 20], style, children: inside = [] }: Node): object => ({
+  const element = ({ words = '', size: [width, height] = [100, 20], at: [x, y] = [0, 0], style, children: inside = [] }: Node): object => ({
     children: inside.map(element), childNodes: words === '' ? [] : [{ nodeType: 3, nodeValue: words }], getAttribute: () => null,
-    getBoundingClientRect: () => ({ x: 0, y: 0, width, height }), style: { ...usual, ...style },
+    getBoundingClientRect: () => ({ x, y, width, height }), style: { ...usual, ...style },
   })
   const doc = { body: element({ children }), documentElement: { clientWidth: 390 }, defaultView: { getComputedStyle: (one: { style: object }) => one.style } }
   const all = parts.map((part) => ({ name: null, id: null, role: 'button', text: '', path: '', at, hidden: false, ...part }))
@@ -36,6 +36,24 @@ test('what was added, moved, reworded, resized or taken away is said once, at th
     'Removed: link “Open the app”.',
   ])
   expect(screenDifferences(before, { ...before, view: { ...before.view, beside: before.view.parts.map(({ path }) => path) } })).toEqual([])
+})
+
+test('a part that went somewhere else is a difference, and what went along with its box or only grew isn’t', () => {
+  const parts = [{ path: '0', role: 'section', name: 'card' }, { path: '0/0', name: 'save', text: 'Save' }, { path: '1', name: 'skip', text: 'Skip' }]
+  const at = (card: [number, number], save: [number, number], size: [number, number] = [100, 20]) =>
+    [{ at: card, size: [300, 90], children: [{ at: save, size, words: 'Save' }] }, { at: [0, 400], words: 'Skip' }] satisfies Node[]
+  const before = page(at([0, 0], [20, 20]), parts)
+  const says = (now: Node[]) => screenDifferences(before, page(now, parts, ['0', '0/0', '1'])).map((one) => one.says)
+  expect(says(at([0, 0], [150, 20]))).toEqual(['Button “Save”: moved.'])
+  expect(says(at([0, 50], [20, 70]))).toEqual(['Area card: moved.'])
+  // It got wider around its middle.
+  expect(says(at([0, 0], [10, 20], [120, 20]))).toEqual(['Button “Save”: wider.'])
+})
+
+test('a list of parts that ends before its screen does says how much was compared', () => {
+  const short = { ...page([], Array.from({ length: 400 }, (_, i) => ({ path: String(i) }))).view, more_parts: true }
+  expect(partsLeftOut({ ...short, more_parts: false })).toBeUndefined()
+  expect(partsLeftOut(page([], [{ path: '0' }]).view, short)).toBe('Only the first 400 parts of this screen were compared.')
 })
 
 const thing = (n: number, change: number, body: object, name = ''): CanvasThing => ({ id: `s${String(n)}`, n, name, body: body as CanvasThing['body'], whole: true, by: 'owner', change, gone: false })

@@ -9,6 +9,7 @@ import { LongList } from '../../parts/long-list.tsx'
 import { Words } from '../../parts/long-words.tsx'
 import { PageHead } from '../../parts/page-head.tsx'
 import { Picker, type PickerChoice } from '../../parts/picker.tsx'
+import { toast } from '../../parts/toast.tsx'
 import { whoIs } from '../../parts/notes/said.ts'
 import type { Area } from '../../wire/Area.ts'
 import type { CanvasChange } from '../../wire/CanvasChange.ts'
@@ -21,7 +22,7 @@ import type { ScreenView } from '../../wire/ScreenView.ts'
 import { Problem, useSending } from '../panes/sending.tsx'
 import { counted } from '../said/said.ts'
 import { changeSaid } from './changes.tsx'
-import { screenDifferences, signAt, thingDifferences, type Difference, type Page } from './differences.ts'
+import { partsLeftOut, screenDifferences, signAt, thingDifferences, type Difference, type Page } from './differences.ts'
 import { areaOfPart, cssOf, fill } from './frames.ts'
 import { around } from './marks.ts'
 import { nameOf } from './said.ts'
@@ -29,7 +30,7 @@ import { coverOutside } from './preview.tsx'
 import { ClosedFrame, type GetScreen, type Shown } from './screens.tsx'
 import { Sketch } from './sketch.tsx'
 import { Zoom } from './tools.tsx'
-import { versionMarks, versionSaid, type VersionMark } from './versions.ts'
+import { afterRestoring, keepName, newestList, versionMarks, versionSaid, type VersionMark } from './versions.ts'
 import './compare.css'
 
 // Two of something beside each other, at one scale, with what is different between them. A version is the
@@ -47,7 +48,8 @@ export interface Said {
   text: string
 }
 export type Comparing =
-  | { what: 'screens'; from: ScreenSide; to: ScreenSide; said?: Said | undefined }
+  /** `isAlone`: what was picked isn’t on the canvas anymore. Then only the left one shows. */
+  | { what: 'screens'; from: ScreenSide; to: ScreenSide; said?: Said | undefined; isAlone?: true }
   /** States of the canvas, by the number of the change. `null` is how it is now. `only`: what it is about. */
   | { what: 'canvas'; from: number; to: number | null; only?: readonly number[] | undefined; said?: Said | undefined }
 
@@ -73,9 +75,11 @@ interface Props {
   getPicture: (sha: string) => Promise<Blob>
   onCompare: (to: Comparing) => void
   onPick: (thing: number, as: ToPick) => void
-  onRestore: (thing: number, version: number, seen: number) => Promise<unknown>
+  /** Answers with the number of the version that it became. */
+  onRestore: (thing: number, version: number, seen: number) => Promise<{ version: number }>
   onBringBack: (to: number, seen: number) => Promise<unknown>
-  onMark: (thing: number, version: number, mark: VersionMark) => void
+  /** Breaks if it can’t be saved, and says why. */
+  onMark: (thing: number, version: number, mark: VersionMark) => Promise<void>
   onClose: () => void
   returnTo: () => HTMLElement | null | undefined
   off: string | undefined
@@ -98,7 +102,7 @@ export function Compare(props: Props) {
     return thing ? nameOf(thing).name : canvas.picked?.thing === n ? canvas.picked.name : `#${String(n)}`
   }
   const isOne = comparing.what === 'screens' && comparing.from.thing === comparing.to.thing
-  const title = comparing.what === 'canvas' ? `${canvas.title}, then and now` : isOne ? nameIn(comparing.to.thing) : `${nameIn(comparing.from.thing)} and ${nameIn(comparing.to.thing)}`
+  const title = comparing.what === 'canvas' ? `Compare changes in ${canvas.title}` : isOne ? nameIn(comparing.to.thing) : `${nameIn(comparing.from.thing)} and ${nameIn(comparing.to.thing)}`
   const head = (choosers: ReactNode) => (
     <PageHead title={title} {...(parent && { behind: parent })}>
       {choosers}
@@ -127,24 +131,34 @@ interface Row {
   says: string
 }
 /** What differs, with its numbers, and below it what can be done. */
-function Panel({ rows, isReady, chosen, onChoose, nothing, said, above, below, foot }: {
+export function Panel({ rows, isReady, problem, onAgain, chosen, onChoose, nothing, note, said, above, below, foot }: {
   rows: readonly Row[]
   isReady: boolean
+  /** Why one of the two isn’t there. Then nothing is loading anymore. */
+  problem: string | undefined
+  onAgain: () => void
   chosen: string | null
   onChoose: (id: string | null) => void
   nothing: string
+  /** What wasn’t looked at. */
+  note?: string | undefined
   said: Said | undefined
   above?: ReactNode
   below?: ReactNode
   foot: ReactNode
 }) {
+  const isDone = isReady && problem === undefined
+  const state = problem !== undefined ? 'Couldn’t load the comparison.' : isReady ? counted(rows.length, 'difference') : 'Loading…'
   return (
     <aside className="canvas-side" aria-label="What changed">
       <div className="canvas-side-body canvas-differences" tabIndex={-1}>
         {above}
         {said && <div className="canvas-said"><strong><Words>{whoIs(said.who)}</Words></strong><p><Words>{said.text}</Words></p></div>}
-        <h2 role="status">{isReady ? counted(rows.length, 'difference') : 'Loading…'}</h2>
-        {isReady && rows.length === 0 && <p>{nothing}</p>}
+        <h2>{state}</h2>
+        <span className="unseen" role="status">{state}</span>
+        {problem !== undefined && <><p><Words>{problem}</Words></p><Button onPress={onAgain}>Try again</Button></>}
+        {isDone && note !== undefined && <p>{note}</p>}
+        {isDone && rows.length === 0 && <p>{nothing}</p>}
         <LongList label="Differences" rows={rows} first={12} step={20} chosen={(row) => row.id === chosen}>
           {(shown) => shown.map((row) => (
             <div key={row.id} data-key={row.id}>
@@ -230,11 +244,19 @@ function useSide(side: ScreenSide, beside: ScreenSide | null, getScreen: GetScre
   return its?.key === key ? its : undefined
 }
 
+/** So long a page may take. A frame that never comes says nothing by itself. */
+export const PATIENCE = 10_000
+/** Says it once if nothing came in time. Gives back what ends the wait. */
+export function notForever(late: (why: string) => void): () => void {
+  const timer = setTimeout(() => { late('The screen didn’t load.') }, PATIENCE)
+  return () => { clearTimeout(timer) }
+}
+
 interface Ready extends Page {
   key: string
 }
 type Shows = (Ready & { as: ToPick }) | undefined
-function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, children }: {
+function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, onLate, children }: {
   id: string
   view: ScreenView
   css: string
@@ -243,11 +265,19 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, child
   scale: number
   title: string
   onReady: (ready: Ready) => void
+  onLate: (id: string, why: string) => void
   children: ReactNode
 }) {
   const [doc, setDoc] = useState<Document>()
   const [grown, setGrown] = useState<{ id: string; h: number }>()
   const tell = useEffectEvent(onReady)
+  const late = useEffectEvent(onLate)
+  const waits = useRef<() => void>(undefined)
+  useEffect(() => {
+    const stop = notForever((why) => { late(id, why) })
+    waits.current = stop
+    return stop
+  }, [id])
   const high = grown?.id === id ? grown.h : h
   useEffect(() => {
     if (!doc) return
@@ -258,7 +288,7 @@ function Paper({ id, view, css, dark, size: [w, h], scale, title, onReady, child
       // All of a long page shows, so that no difference is out of sight. Then it is measured as it stands.
       const all = Math.max(h, doc.documentElement.scrollHeight)
       setGrown({ id, h: all })
-      requestAnimationFrame(() => { requestAnimationFrame(() => { if (!isOver) tell({ key: id, doc, view }) }) })
+      requestAnimationFrame(() => { requestAnimationFrame(() => { if (isOver) return; waits.current?.(); tell({ key: id, doc, view }) }) })
     }, () => undefined) // Neither of the two ever fails.
     return () => { isOver = true }
   }, [doc, view, css, dark, h, id])
@@ -277,14 +307,16 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
   head: (choosers: ReactNode) => ReactNode
   nameIn: (n: number) => string
 }) {
-  const { from, to, said } = comparing
+  const { from, to, said, isAlone = false } = comparing
   const { picked, picked_now: pickedNow } = canvas
+  const shownSides = isAlone ? [from] : [from, to]
   const [turn, again] = useState(0)
   const [chosen, choose] = useState<string | null>(null)
   const sides = [useSide(from, null, getScreen, turn), useSide(to, from, getScreen, turn)] as const
   /** What stands in the frames, with how it was put there. */
   const [ready, setReady] = useState<readonly [Shows, Shows]>([undefined, undefined])
-  const [restoring, restore] = useState<{ version: number; seen: number; next: number } | null>(null)
+  const [late, setLate] = useState<{ id: string; why: string }>()
+  const [restoring, restore] = useState<{ version: number; seen: number } | null>(null)
   const [naming, name] = useState<number | null>(null)
   const kept = picked?.kept
   const isPick = ({ thing, version }: ScreenSide) => picked?.thing === thing && kept?.version === version
@@ -308,23 +340,24 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
     const whole = (id: string, says: string) => ({ id, says, before: '', after: '' })
     const [was, now] = [leftAs.size.join(' × '), rightAs.size.join(' × ')]
     return [
-      ...(was === now ? [] : [whole('size', `The size was ${was} and is ${now} now.`)]),
-      ...(leftAs.dark === rightAs.dark ? [] : [whole('mode', rightAs.dark ? 'It is in dark mode now.' : 'It is in light mode now.')]),
+      ...(was === now ? [] : [whole('size', `Size changed from ${was} to ${now}.`)]),
+      ...(leftAs.dark === rightAs.dark ? [] : [whole('mode', rightAs.dark ? 'Switched to dark mode.' : 'Switched to light mode.')]),
       ...(JSON.stringify(leftAs.look ?? null) === JSON.stringify(rightAs.look ?? null) ? [] : [whole('look', 'The project’s styles changed.')]),
       ...screenDifferences(left, right),
     ]
   }, [left, right])
 
   const marksOf = (n: number) => versionMarks(customOf(n))
+  const versionsOf = (n: number) => newestList([...sides.map((its) => (its && 'view' in its && its.view.thing === n ? its.view.versions : undefined)), currentView(n)?.versions]).toReversed()
   const choicesFor = (side: ScreenSide): PickerChoice<string>[] => {
-    const versions = [...(sides.flatMap((its) => (its && 'view' in its && its.view.thing === side.thing ? [its.view] : []))[0]?.versions ?? currentView(side.thing)?.versions ?? [])].reverse()
+    const versions = versionsOf(side.thing)
     const isOne = from.thing === to.thing
     const own = versions.map(({ version, by }) => ({
       id: keyOf({ thing: side.thing, version }), name: versionSaid(version, marksOf(side.thing)), note: whoIs(by),
       group: isOne ? 'Versions' : `Versions of ${nameIn(side.thing)}`, ...(marksOf(side.thing)[String(version)]?.star && { icon: 'star' as const }),
     }))
-    const pick = picked && kept?.version ? [{ id: keyOf({ thing: picked.thing, version: kept.version, asPicked: true }), name: `${picked.name}, version ${String(kept.version)}`, note: 'As you picked it', group: 'Your pick' }] : []
-    const others = things.flatMap((one) => (one.n === side.thing || !one.screen?.html ? [] : [{ id: keyOf({ thing: one.n, version: one.screen.version }), name: nameOf(one).name, note: `Version ${String(one.screen.version)}`, group: 'Other ideas' }]))
+    const pick = picked && kept?.version ? [{ id: keyOf({ thing: picked.thing, version: kept.version, asPicked: true }), name: `${picked.name}, version ${String(kept.version)}`, note: 'As it looked when you picked it', group: 'Your pick' }] : []
+    const others = things.flatMap((one) => (one.n === side.thing || !one.screen?.html ? [] : [{ id: keyOf({ thing: one.n, version: one.screen.version }), name: nameOf(one).name, note: `Version ${String(one.screen.version)}`, group: 'Alternatives' }]))
     const all = [...own, ...pick, ...others]
     return all.some(({ id }) => id === keyOf(side)) ? all : [{ id: keyOf(side), name: versionSaid(side.version, marksOf(side.thing)), group: nameIn(side.thing) }, ...all]
   }
@@ -344,14 +377,15 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
   const chooser = (side: ScreenSide, label: string, onChange: (to: ScreenSide) => void) => {
     const choices = choicesFor(side)
     return <Picker label={label} width={280} caret none="Choose" says={from.thing === to.thing && !side.asPicked ? `Version ${String(side.version)}` : `${nameIn(side.thing)}, version ${String(side.version)}`}
-      search={choices.length > 12 ? 'Find a version or an idea' : undefined} nothing="Nothing matches." choices={choices} value={keyOf(side)} onChange={(id) => { onChange(sideOf(id)) }} />
+      search={choices.length > 12 ? 'Find a version or alternative' : undefined} nothing="Nothing matches." choices={choices} value={keyOf(side)} onChange={(id) => { onChange(sideOf(id)) }} />
   }
   const isOne = from.thing === to.thing
   const current = currentOf(from.thing)
   const canRestore = isOne && current !== undefined && from.version !== current
-  const versions = isOne ? [...(sides[0] && 'view' in sides[0] ? sides[0].view.versions : [])].reverse() : []
+  const versions = isOne ? versionsOf(from.thing) : []
   const rows = differences ?? []
-  const problem = sides.flatMap((its) => (its && 'problem' in its ? [its.problem] : []))[0]
+  const problem = sides.slice(0, shownSides.length).flatMap((its) => (its && 'problem' in its ? [its.problem] : []))[0] ?? (late && ids.slice(0, shownSides.length).includes(late.id) ? late.why : undefined)
+  const isReady = isAlone ? left !== undefined : differences !== null
   const isChanged = pickedNow?.changed === true && picked && [from, to].some(isPick)
   /** The one at the right, if somebody can now choose between it and their pick. */
   const pickRight = isChanged && isOne && isPick(from) && !(isPick(to) && to.asPicked) ? shownAs[1]?.as : undefined
@@ -359,15 +393,15 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
   return (
     <>
       {head(<>
-        {chooser(from, 'Left side', (side) => { change({ from: side }) })}
-        <span className="canvas-compare-to">{isOne ? 'to' : 'and'}</span>
-        {chooser(to, 'Right side', (side) => { change({ to: side }) })}
+        {!isAlone && chooser(from, 'Left side', (side) => { change({ from: side }) })}
+        {!isAlone && <span className="canvas-compare-to">{isOne ? 'to' : 'and'}</span>}
+        {!isAlone && chooser(to, 'Right side', (side) => { change({ to: side }) })}
       </>)}
       <div className="canvas-body">
         {problem !== undefined ? (
-          <div className="canvas-compare-stage"><div className="canvas-ground canvas-stage"><div role="status"><p>This didn’t load. <Words>{problem}</Words></p><Button onPress={() => { again(turn + 1) }}>Try again</Button></div></div></div>
+          <div className="canvas-compare-stage"><div className="canvas-ground canvas-stage"><div role="status"><p>Couldn’t load the comparison. <Words>{problem}</Words></p></div></div></div>
         ) : (
-          <Stage sizes={sizes}>{(scale) => [from, to].map((side, i) => {
+          <Stage sizes={sizes}>{(scale) => shownSides.map((side, i) => {
             const its = shownAs[i]
             const id = ids[i] ?? ''
             const page = i === 0 ? left : right
@@ -379,10 +413,10 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
                 <header>
                   <strong><Words>{title}</Words></strong>
                   <span>{mine && 'Picked · '}{made && <Ago at={made.at} short />}</span>
-                  {its && !mine && thingAt(side.thing) && <Button size="small" look="quiet" label={`Pick ${title}…`} off={readOnly ?? off} onPress={() => { onPick(side.thing, its.as) }}>Pick this one…</Button>}
+                  {its && !mine && thingAt(side.thing) && <Button size="small" look="quiet" label={`Pick this design… ${title}`} off={readOnly ?? off ?? (page ? undefined : 'This version is still loading.')} onPress={() => { onPick(side.thing, its.as) }}>Pick this design…</Button>}
                 </header>
                 {its ? (
-                  <Paper key={i} id={id} view={its.view} css={its.css} dark={its.as.dark} size={its.as.size} scale={scale} title={title} onReady={(page) => { const now = { ...page, as: its.as }; setReady((was) => (i === 0 ? [now, was[1]] : [was[0], now])) }}>
+                  <Paper key={i} id={id} view={its.view} css={its.css} dark={its.as.dark} size={its.as.size} scale={scale} title={title} onReady={(page) => { const now = { ...page, as: its.as }; setReady((was) => (i === 0 ? [now, was[1]] : [was[0], now])) }} onLate={(which, why) => { setLate({ id: which, why }) }}>
                     <Signs chosen={chosen} scale={scale} onChoose={choose} signs={rows.map((row, at) => {
                       const path = i === 0 ? row.before : row.after
                       return { id: row.id, number: at + 1, area: page && path !== null ? areaOfPart(page.doc, path) : null }
@@ -395,28 +429,31 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
         )}
         <Panel
           rows={rows}
-          isReady={differences !== null}
+          isReady={isReady}
+          problem={problem}
+          onAgain={() => { setLate(undefined); again(turn + 1) }}
+          note={partsLeftOut(left?.view, right?.view)}
           {...{ chosen, said }}
           onChoose={choose}
-          nothing={from.version === to.version && isOne ? 'Both sides show the same version. Choose another one above.' : 'Nothing you can see is different.'}
+          nothing={isAlone ? 'To bring the screen back, undo its removal in Changes.' : from.version === to.version && isOne ? 'Both sides show the same version. Choose another one above.' : 'No visible differences found.'}
           above={isChanged && <div className="canvas-since" role="status">
-            <strong>Changed since you picked it</strong>
-            <p><Words>{`You picked version ${String(kept?.version)}${picked.why === '' ? '. It stays picked until you choose another one.' : `: ${picked.why}`}`}</Words></p>
+            <strong>{pickedNow.gone ? 'Your chosen design was removed from the canvas' : 'Changed since you picked it'}</strong>
+            <p><Words>{`You picked version ${String(kept?.version)}${picked.why === '' ? '. Your choice stays in effect until you change or clear it.' : `: ${picked.why}`}`}</Words></p>
           </div>}
-          below={versions.length > 1 && <>
+          below={!isAlone && versions.length > 1 && <>
             <h2>Versions</h2>
             <LongList label="Versions" rows={versions} keyOf={({ version }) => version} step={20} chosen={({ version }) => version === from.version || version === to.version}>
               {(shown) => shown.map(({ version, by, at }) => {
                 const mark = marksOf(from.thing)[String(version)] ?? {}
                 return (
                   <div key={version} data-key={version} className="canvas-version">
-                    <Button look="plain" label={`Show ${versionSaid(version, marksOf(from.thing))} on the left`} aria-pressed={version === from.version} onPress={() => { change({ from: { thing: from.thing, version } }) }}>
+                    <Button look="plain" aria-pressed={version === from.version} onPress={() => { change({ from: { thing: from.thing, version } }) }}>
                       <span>
                         <strong><Words>{versionSaid(version, marksOf(from.thing))}</Words></strong>
                         <small><Words>{whoIs(by)}</Words>{' · '}<Ago at={at} short />{isPick({ thing: from.thing, version }) && ' · Picked'}{version === current && ' · On the canvas'}</small>
                       </span>
                     </Button>
-                    <IconButton icon="star" size={28} label={`${mark.star ? 'Remove the star from' : 'Star'} version ${String(version)}`} aria-pressed={mark.star === true} off={readOnly ?? (thingAt(from.thing) ? undefined : 'This screen isn’t on the canvas anymore.')} onPress={() => { onMark(from.thing, version, { ...mark, star: !mark.star }) }} />
+                    <IconButton icon="star" size={28} label={`${mark.star ? 'Remove the star from' : 'Star'} version ${String(version)}`} aria-pressed={mark.star === true} off={readOnly ?? (thingAt(from.thing) ? undefined : 'This screen isn’t on the canvas anymore.')} onPress={() => { onMark(from.thing, version, { ...mark, star: !mark.star }).catch((why: unknown) => { toast({ text: 'The star wasn’t saved.', note: why instanceof Error ? why.message : String(why), wrong: true }) }) }} />
                   </div>
                 )
               })}
@@ -424,33 +461,33 @@ function TwoScreens({ comparing, head, nameIn, canvas, things, screens, customOf
           </>}
           foot={<>
             {pickRight && <Button onPress={onClose}>{`Keep version ${String(from.version)}`}</Button>}
-            {pickRight && <Button look="primary" off={readOnly ?? off} onPress={() => { onPick(to.thing, pickRight) }}>{from.version === to.version ? `Pick version ${String(to.version)} as it is now…` : `Pick version ${String(to.version)}…`}</Button>}
+            {pickRight && <Button look="primary" off={readOnly ?? off ?? (right ? undefined : 'This version is still loading.')} onPress={() => { onPick(to.thing, pickRight) }}>{from.version === to.version ? `Pick version ${String(to.version)} as it is now…` : `Pick version ${String(to.version)}…`}</Button>}
             {!pickRight && isOne && thingAt(from.thing) && <Button off={readOnly} onPress={() => { name(from.version) }}>{`Name version ${String(from.version)}…`}</Button>}
-            {!pickRight && canRestore && <Button off={readOnly ?? off} onPress={() => { restore({ version: from.version, seen: current, next: Math.max(...versions.map(({ version }) => version), current) + 1 }) }}>{`Restore version ${String(from.version)}…`}</Button>}
+            {!pickRight && canRestore && <Button off={readOnly ?? off} onPress={() => { restore({ version: from.version, seen: current }) }}>{`Restore version ${String(from.version)}…`}</Button>}
           </>}
         />
       </div>
       {restoring && <Restore {...restoring} name={nameIn(from.thing)} canvas={canvas} thing={from.thing} size={currentView(from.thing)?.stood?.size} was={shownAs[0]?.as} off={readOnly ?? off}
         onRestore={() => onRestore(from.thing, restoring.version, restoring.seen)}
-        onDone={() => { restore(null); change({ from, to: { thing: from.thing, version: restoring.next } }) }} onClose={() => { restore(null) }} />}
-      {naming !== null && <NameVersion version={naming} mark={marksOf(from.thing)[String(naming)] ?? {}} draft={`version ${String(from.thing)} ${String(naming)}`} drafting={drafting} off={readOnly}
-        onName={(called) => { onMark(from.thing, naming, { ...marksOf(from.thing)[String(naming)], name: called }); name(null) }} onClose={() => { name(null) }} />}
+        onDone={(saved) => { restore(null); change(afterRestoring(from, saved)) }} onClose={() => { restore(null) }} />}
+      {naming !== null && <NameVersion version={naming} mark={marksOf(from.thing)[String(naming)] ?? {}} draft={`version ${String(from.thing)} ${String(naming)}`} drafting={drafting}
+        off={readOnly ?? off ?? (thingAt(from.thing) ? undefined : 'This screen isn’t on the canvas anymore. Restore it to save the name. Your text stays here.')}
+        onName={(called) => onMark(from.thing, naming, { ...marksOf(from.thing)[String(naming)], name: called })} onClose={() => { name(null) }} />}
     </>
   )
 }
 
 /** What comes back with an older version, and what doesn't. */
-function Restore({ version, seen, next, name, canvas, thing, size, was, onRestore, onDone, onClose, off }: {
+function Restore({ version, seen, name, canvas, thing, size, was, onRestore, onDone, onClose, off }: {
   version: number
   seen: number
-  next: number
   name: string
   canvas: CanvasRow
   thing: number
   size: readonly [number, number] | undefined
   was: ToPick | undefined
-  onRestore: () => Promise<unknown>
-  onDone: () => void
+  onRestore: () => Promise<{ version: number }>
+  onDone: (saved: { version: number }) => void
   onClose: () => void
   off: string | undefined
 }) {
@@ -458,21 +495,25 @@ function Restore({ version, seen, next, name, canvas, thing, size, was, onRestor
   const { isSending, problem } = stateOf('restore')
   const close = () => { if (!isSending) onClose() }
   const hasPick = canvas.picked?.thing === thing
+  const restoreNow = () => {
+    let saved: { version: number } | undefined
+    send('restore', async () => { saved = await onRestore() }, () => { if (saved) onDone(saved) })
+  }
   return (
     <Dialog title={`Restore version ${String(version)} of ${name}?`} isOpen width={460} stays={isSending} onClose={close} actions={<>
       <Button isDisabled={isSending} onPress={close}>Cancel</Button>
-      <Button look="primary" isPending={isSending} off={off} onPress={() => { send('restore', async () => { await onRestore() }, onDone) }}>Restore</Button>
+      <Button look="primary" isPending={isSending} off={off} onPress={() => { restoreNow() }}>Restore</Button>
     </>}>
       <div className="canvas-form canvas-returns">
-        <p>{`It becomes version ${String(next)}. Version ${String(seen)} stays in the list.`}</p>
-        <h3>Comes back</h3>
+        <p>{`Restoring creates a new version. Version ${String(seen)} stays in the list.`}</p>
+        <h3>What gets restored</h3>
         <p>{`The text, layout and pictures of version ${String(version)}.`}</p>
-        <h3>Stays as it is now</h3>
+        <h3>What stays the same</h3>
         <ul>
-          <li>{size && was && size.join() !== was.size.join() ? `The size, ${size.join(' × ')}. Version ${String(version)} was ${was.size.join(' × ')}.` : 'The size and the place on the canvas.'}</li>
+          <li>{size && was && size.join() !== was.size.join() ? `The current size (${size.join(' × ')}) and position on the canvas. Version ${String(version)} was ${was.size.join(' × ')}.` : 'The screen’s size and position on the canvas.'}</li>
           <li>Light or dark mode, and the project’s styles.</li>
           <li>Notes, other screens and drawings.</li>
-          {canvas.picked && <li>{hasPick && canvas.picked.kept?.version ? `Your pick, which stays at version ${String(canvas.picked.kept.version)}.` : 'Your pick.'}</li>}
+          {canvas.picked && <li>{hasPick && canvas.picked.kept?.version ? `Your choice of version ${String(canvas.picked.kept.version)}.` : 'Your choice of design.'}</li>}
         </ul>
         <Problem>{problem}</Problem>
       </div>
@@ -480,18 +521,20 @@ function Restore({ version, seen, next, name, canvas, thing, size, was, onRestor
   )
 }
 
-function NameVersion({ version, mark, draft, drafting, onName, onClose, off }: { version: number; mark: VersionMark; draft: string; drafting: Drafting; onName: (name: string) => void; onClose: () => void; off: string | undefined }) {
+function NameVersion({ version, mark, draft, drafting, onName, onClose, off }: { version: number; mark: VersionMark; draft: string; drafting: Drafting; onName: (name: string) => Promise<void>; onClose: () => void; off: string | undefined }) {
+  const { send, stateOf } = useSending()
+  const { isSending, problem } = stateOf('name')
   const text = drafting.drafts[draft]?.text ?? mark.name ?? ''
   const save = () => {
-    drafting.putAway(draft, text)
-    onName(text.trim())
+    send('name', () => keepName(onName, text, (saved) => { drafting.putAway(draft, saved) }), onClose)
   }
   return (
-    <Dialog title={`Name version ${String(version)}`} isOpen width={420} onClose={onClose} actions={<>
-      <Button onPress={onClose}>Cancel</Button>
-      <Button look="primary" off={off} onPress={save}>Save</Button>
+    <Dialog title={`Name version ${String(version)}`} isOpen width={420} stays={isSending} onClose={() => { if (!isSending) onClose() }} actions={<>
+      <Button isDisabled={isSending} onPress={onClose}>Cancel</Button>
+      <Button look="primary" isPending={isSending} off={off} onPress={save}>Save</Button>
     </>}>
-      <Field label="Name" hint="Leave it empty to remove the name." look="medium" autoFocus value={text} onChange={(to) => { drafting.write(draft, to) }} onKeyDown={({ key }) => { if (key === 'Enter' && off === undefined) save() }} />
+      <Field label="Name" hint="Leave it empty to remove the name." look="medium" autoFocus value={text} onChange={(to) => { drafting.write(draft, to) }} onKeyDown={({ key }) => { if (key === 'Enter' && off === undefined && !isSending) save() }} />
+      <Problem>{problem}</Problem>
     </Dialog>
   )
 }
@@ -567,7 +610,7 @@ function TwoStates({ comparing, head, canvas, things, changes, change, look, get
       </>)}
       <div className="canvas-body">
         {problem !== undefined ? (
-          <div className="canvas-compare-stage"><div className="canvas-ground canvas-stage"><div role="status"><p>This didn’t load. <Words>{problem}</Words></p><Button onPress={() => { again(turn + 1) }}>Try again</Button></div></div></div>
+          <div className="canvas-compare-stage"><div className="canvas-ground canvas-stage"><div role="status"><p>Couldn’t load the comparison. <Words>{problem}</Words></p></div></div></div>
         ) : (
           <Stage sizes={[area, area]}>{(scale) => [before, after].map((list, i) => (
             <section key={i} className="canvas-column" aria-label={title(i === 0 ? from : to)}>
@@ -585,8 +628,8 @@ function TwoStates({ comparing, head, canvas, things, changes, change, look, get
             </section>
           ))}</Stage>
         )}
-        <Panel rows={rows} isReady={before !== undefined && after !== undefined} {...{ chosen, said }} onChoose={choose} nothing="Nothing is different."
-          foot={from > 0 && from < change && before && <Button icon="undo" off={readOnly ?? off} onPress={startBack}>Bring this back…</Button>} />
+        <Panel rows={rows} isReady={before !== undefined && after !== undefined} problem={problem} onAgain={() => { again(turn + 1) }} {...{ chosen, said }} onChoose={choose} nothing="No differences found in this comparison."
+          foot={from > 0 && from < change && before && <Button icon="undo" off={readOnly ?? off} onPress={startBack}>Restore canvas…</Button>} />
       </div>
       {bringing && <BringBack {...bringing} at={from} isStale={bringing.seen !== change} hasPick={canvas.picked !== null} off={readOnly ?? off} onBringBack={() => onBringBack(from, bringing.seen)}
         onDone={() => { bring(null); onCompare({ what: 'canvas', from, to: null }) }} onClose={() => { bring(null) }} onAgain={startBack} />}
@@ -613,24 +656,24 @@ function BringBack({ at, rows, stays, isStale, hasPick, onBringBack, onDone, onC
   const close = () => { if (!isSending) onClose() }
   const isOld = isStale && !isSending
   return (
-    <Dialog title={`Bring back the canvas from change ${String(at)}?`} isOpen width={480} stays={isSending} onClose={close} actions={<>
+    <Dialog title={`Restore the canvas to just after change ${String(at)}?`} isOpen width={480} stays={isSending} onClose={close} actions={<>
       <Button isDisabled={isSending} onPress={close}>Cancel</Button>
-      {isOld ? <Button look="primary" onPress={onAgain}>Show the new list</Button>
-        : <Button look="primary" isPending={isSending} isDisabled={rows.length === 0} off={off} onPress={() => { send('back', async () => { await onBringBack() }, onDone) }}>Bring it back</Button>}
+      {isOld ? <Button look="primary" onPress={onAgain}>Refresh list</Button>
+        : <Button look="primary" isPending={isSending} isDisabled={rows.length === 0} off={off} onPress={() => { send('back', async () => { await onBringBack() }, onDone) }}>Restore canvas</Button>}
     </>}>
       <div className="canvas-form canvas-returns">
-        {isOld && <p role="status">The canvas changed while this was open. Check the new list first.</p>}
-        <p>This is one new change, and you can undo it.</p>
-        <h3 id={id}>{rows.length === 0 ? 'Nothing to bring back' : `${counted(rows.length, 'thing')} will be as before`}</h3>
-        <p>What you see here changed since then.</p>
-        <LongList label="What comes back" rows={rows} first={6} step={20}>
+        {isOld && <p role="status">The canvas changed while you were reviewing it. Refresh the list before restoring.</p>}
+        <p>You can undo the entire restore in one step.</p>
+        <h3 id={id}>{rows.length === 0 ? 'Nothing to restore' : `${counted(rows.length, 'item')} to restore`}</h3>
+        <p>This list shows the changes you’re about to undo across the entire canvas.</p>
+        <LongList label="Items to restore" rows={rows} first={6} step={20}>
           {(shown) => shown.map((row) => <p key={row.id} data-key={row.id}><Words>{row.says}</Words></p>)}
         </LongList>
-        <h3>Stays as it is now</h3>
+        <h3>What stays the same</h3>
         <ul>
-          {stays > 0 && <li>{`${counted(stays, 'thing')} added since then.`}</li>}
-          <li>Every version of every screen, and your notes.</li>
-          {hasPick && <li>Your pick.</li>}
+          {stays > 0 && <li>{`${counted(stays, 'item')} added since then.`}</li>}
+          <li>All screen versions, your notes and any screens that were blank then but have since been filled in.</li>
+          {hasPick && <li>Your choice of design.</li>}
         </ul>
         <Problem>{problem}</Problem>
       </div>

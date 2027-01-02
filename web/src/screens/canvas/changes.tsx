@@ -52,7 +52,7 @@ export function Changes({ changes, people, onTakeBack, onShow, onCompare, off }:
                 <p className="canvas-change-does">
                   {!change.stays && <Button look="text" size="small" label={`${action}: ${said}`} off={off} onPress={() => { onTakeBack(change) }}>{action}</Button>}
                   <Button look="text" size="small" label={`Show: ${said}`} onPress={() => { onShow(change) }}>Show</Button>
-                  <Button look="text" size="small" label={`Compare before and after: ${said}`} onPress={() => { onCompare(change) }}>Compare</Button>
+                  <Button look="text" size="small" label={`Compare: ${said}`} onPress={() => { onCompare(change) }}>Compare</Button>
                 </p>
               )}
             </div>

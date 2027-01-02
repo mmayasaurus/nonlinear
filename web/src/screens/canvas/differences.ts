@@ -101,6 +101,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
   const gone = new Set(before.view.parts.flatMap(({ path }) => (found.has(path) || !isShown(before, path) ? [] : [path])))
 
   const details = new Map<string, { was: ScreenPart; list: string[]; words: readonly [string, string] | null; sizes: string[] }>()
+  const isSameWidth = before.doc.documentElement.clientWidth === after.doc.documentElement.clientWidth
   const pairOf = new Map(pairs.map((pair) => [pair.part.path, pair]))
   for (const { was, part } of pairs) {
     const [from, to] = [elementOf(before.doc, was.path), elementOf(after.doc, part.path)]
@@ -117,18 +118,27 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     const given = outerPair ? passedOn(styleOf(before, outerPair.was.path), styleOf(after, outerPair.part.path)) : outer ? [] : around
     const mine = passedOn(style, next)
     const words = [wordsOn(from), wordsOn(to)] as const
+    // By what it lies in, or everything inside of a box would have moved with it.
+    const inner = (page: Page, path: string, here: Area): Area => {
+      const box = areaOfPart(page.doc, path) ?? { x: 0, y: 0, w: 0, h: 0 }
+      return { ...here, x: here.x - box.x, y: here.y - box.y }
+    }
+    const [old, now_] = [inner(before, outerPair?.was.path ?? '', place), inner(after, outerPair?.part.path ?? '', there)]
+    // What only grew stays at an edge or around its middle. A page of another width lays everything out anew.
+    const went = (at: 'x' | 'y', size: 'w' | 'h') => Math.min(...[0, 0.5, 1].map((share) => Math.abs(now_[at] + share * now_[size] - old[at] - share * old[size]))) >= SEEN
+    const isElsewhere = went('y', 'h') || (isSameWidth && went('x', 'w'))
     const list = [
-      ...(moved.has(part.path) && !isInside(part.path, moved) ? ['moved'] : []),
+      ...((moved.has(part.path) && !isInside(part.path, moved)) || isElsewhere ? ['moved'] : []),
       ...looks(style, next),
       ...inherited.flatMap(([key, say], i) => (style[key] === next[key] || mine[i] === given[i] ? [] : [say(style[key], next[key])])),
       ...(from.getAttribute('src') !== to.getAttribute('src') ? ['a new picture'] : []),
-      ...(from.getAttribute('data-go') !== to.getAttribute('data-go') ? [to.getAttribute('data-go') ? `leads to “${cut(tidy(to.getAttribute('data-go') ?? ''))}” now` : 'leads nowhere now'] : []),
+      ...(from.getAttribute('data-go') !== to.getAttribute('data-go') ? [to.getAttribute('data-go') ? `now links to “${cut(tidy(to.getAttribute('data-go') ?? ''))}”` : 'leads nowhere now'] : []),
     ]
     // Words and their font make it as big as it is, so that is said only of what has neither of its own.
     const isText = ['text', 'heading', 'link'].includes(part.role)
     const sizes = isText ? [] : [
       ...(Math.abs(there.h - place.h) >= SEEN ? [there.h > place.h ? 'taller' : 'shorter'] : []),
-      ...(Math.abs(there.w - place.w) >= SEEN && before.doc.documentElement.clientWidth === after.doc.documentElement.clientWidth && words[0] === words[1] ? [there.w > place.w ? 'wider' : 'narrower'] : []),
+      ...(Math.abs(there.w - place.w) >= SEEN && isSameWidth && words[0] === words[1] ? [there.w > place.w ? 'wider' : 'narrower'] : []),
     ]
     details.set(part.path, { was, list, words: words[0] === words[1] ? null : words, sizes })
   }
@@ -145,7 +155,7 @@ export function screenDifferences(before: Page, after: Page): Difference[] {
     const list = [...(its.sizes.length > 0 && !holds(part.path) ? its.sizes : []), ...its.list]
     const [was = '', is = ''] = its.words ?? []
     if (its.words && list.length === 0) add(was === '' ? `“${cut(is)}” is new.` : is === '' ? `“${cut(was)}” is gone.` : `“${cut(was)}” became “${cut(is)}”.`, its.was.path, part.path)
-    else if (list.length > 0) add(`${titledPart(its.was)}: ${[...list, ...(its.words ? [is === '' ? 'no words now' : `says “${cut(is)}” now`] : [])].join(', ')}.`, its.was.path, part.path)
+    else if (list.length > 0) add(`${titledPart(its.was)}: ${[...list, ...(its.words ? [is === '' ? 'text removed' : `says “${cut(is)}” now`] : [])].join(', ')}.`, its.was.path, part.path)
   }
   for (const part of before.view.parts) if (gone.has(part.path) && !isInside(part.path, gone)) add(`Removed: ${lower(titledPart(part))}.`, part.path, null)
   return all
@@ -190,6 +200,12 @@ export function thingDifferences(before: readonly CanvasThing[], after: readonly
     ]
     return row(`${titled(was, inOld.get(was.id))}: ${list.length === 0 ? 'changed' : list.join(', ')}.`)
   })
+}
+
+/** Nobody looked at what comes after the last part in the list. */
+export function partsLeftOut(...pages: readonly (ScreenView | undefined)[]): string | undefined {
+  const short = pages.filter((one) => one?.more_parts === true)
+  return short.length === 0 ? undefined : `Only the first ${String(Math.min(...short.map((one) => one?.parts.length ?? 0)))} parts of this screen were compared.`
 }
 
 /** Where the sign of a difference stands: at the upper right of what it is about. */

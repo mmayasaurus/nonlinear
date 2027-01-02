@@ -50,7 +50,7 @@ and what they can do next. Stop there. Read the message aloud where it appears.
 | Drafts | Save draft, Resume draft, Copy draft, Discard draft. Cancel can leave a draft. |
 | Conflicts | Review change, Compare both, Keep current, Use mine, Retry save. Refresh asks for current information. |
 | History and Trash | Undo reverses a change. Redo reapplies it. Move to Trash hides an item. Restore brings it back. Empty Trash is permanent. |
-| Canvas | A version is the same screen later and has a number. An alternative is another idea, from A on. Pick design, Changed since you picked it, Instead of, Compare versions…, Restore version, Bring this back… |
+| Canvas | A version is the same screen later and has a number. An alternative is another idea, from A on. Pick design, Alternatives you considered, Changed since you picked it, Clear design choice, Compare versions…, Compare with an alternative…, Restore version, Restore canvas… |
 | Backups | On this Mac, Second backup folder, Preview backup, Restore this backup…, Restore backup from [time]. Distinguish a backup, a practice copy, and a test copy. |
 | Usage and stats | AI plans, Work, Tokens, Read, Written, Read again, Time to completion, Time waiting for your answer |
 | Phone and setup | This phone, Paired, Guided setup, Check again. Say whether an action is waiting for the Mac or has been sent. |

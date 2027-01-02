@@ -180,7 +180,7 @@ const calls: Record<string, (id: string) => string> = {
   canvas_picture: () => 'A picture on a canvas',
   change_part: () => 'A change to a screen',
   screen_back: () => 'Going back to an older version',
-  canvas_back: () => 'Bringing back an earlier canvas',
+  canvas_back: () => 'Restoring an earlier canvas',
   ask_screens: () => 'A request for versions',
   ask_opinions: () => 'A request for opinions',
   add_note: () => 'A new note',
