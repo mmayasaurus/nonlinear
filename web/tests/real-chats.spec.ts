@@ -485,6 +485,42 @@ test('the project, its issue and Chats share one private conversation and one re
   expect((await nonlinear.call({ window: 'basics' })).projects.find((one) => one.id === project)?.goal).toBe('Keep the goal.')
 })
 
+test('what was refused for one list of suggested issues isn’t said at the next, and stays in “Not saved”', async ({ nonlinear, openWindow }) => {
+  const reply = (title: string) => 'Here they are.\n\n```nonlinear\n' + JSON.stringify({ issues: [{ title, sentence: title + '.' }] }) + '\n```'
+  await installStandInModel(nonlinear, [reply('Check the draft'), reply('Read the minutes')])
+  const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'Papers', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
+  const page = await openWindow({ path: '/project/' + String(project) + '?way=orchestrator', mayComplain: true })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await button(page, 'Choose orchestrator…').click()
+  await page.getByRole('radio', { name: 'Crew member' }).click()
+  await button(page, /Who is it\?/).click()
+  await page.getByRole('option', { name: 'agent-a' }).click()
+  await button(page, 'Assign orchestrator').click()
+  const panel = page.getByRole('complementary', { name: 'Talk with your orchestrator' })
+  const review = panel.getByRole('link', { name: 'Review issues…' })
+  for (const [i, notes] of ['Check the draft.', 'Read the minutes.'].entries()) {
+    await button(page, 'Turn notes into issues…').click()
+    await page.getByRole('textbox', { name: 'Notes' }).fill(notes)
+    await button(page, 'Suggest issues').click()
+    await expect(review).toHaveCount(i + 1)
+  }
+  const title = page.getByRole('list', { name: 'What was found' }).getByRole('textbox')
+  const refused = page.locator('.lead-bar-no').getByText('No issues created.')
+  await review.first().click()
+  await title.fill('a'.repeat(600))
+  await button(page, 'Create issue').click()
+  await expect(refused).toBeVisible()
+  await expect(page.locator('.not-saved-bar')).toHaveCount(0)
+  // The chat beside it leads straight to the other list.
+  await review.last().click()
+  await expect(title).toHaveValue('Read the minutes')
+  await expect(refused).toHaveCount(0)
+  await expect(page.locator('.not-saved-bar')).toBeVisible()
+  await button(page, 'Create issue').click()
+  await expect(page.locator('.lead-sheet').getByRole('link', { name: /Read the minutes/ })).toBeVisible()
+  await expect(page.locator('.not-saved-bar')).toBeVisible()
+})
+
 test('Escape closes the orchestrator panel even before a model is chosen', async ({ nonlinear, openWindow }) => {
   const project = await nonlinear.call({ owner: { add_project: { team: 'TST', name: 'TST', goal: '', color: null, state: 'started', priority: 0, lead: null, starts_on: null, due_on: null } } })
   const issue = await file(nonlinear.call, 'Check the draft', { project })

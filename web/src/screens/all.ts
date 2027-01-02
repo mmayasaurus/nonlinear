@@ -28,7 +28,7 @@ import { NewTeam, SettingsOfTeam, teamPages } from './team/live.tsx'
 import { TrashScreen } from './trash/live.tsx'
 import { UsageScreen } from './usage/live.tsx'
 import { WaitingOnYou } from './waiting/live.tsx'
-import { useHowManyWait } from './waiting/what-waits.ts'
+import { useHowManyWait } from './waiting/summary.ts'
 import { Welcome } from './welcome/live.tsx'
 
 // Every screen of the window, in one list: its address, its name, where its entry stands in the

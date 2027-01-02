@@ -1,12 +1,13 @@
 import { programs } from '../crew/words.ts'
+import { waitingSince } from '../waiting/sort.ts'
 import type { AccountLimits } from '../../wire/AccountLimits.ts'
 import type { Allowance } from '../../wire/Allowance.ts'
-import type { AskView } from '../../wire/AskView.ts'
 import type { Counts } from '../../wire/Counts.ts'
 import type { CrewView } from '../../wire/CrewView.ts'
 import type { IssueRow } from '../../wire/IssueRow.ts'
 import type { SessionFolder } from '../../wire/SessionFolder.ts'
 import type { Tokens as Said } from '../../wire/Tokens.ts'
+import type { Waiting } from '../../wire/Waiting.ts'
 import type { WorkStats as Work } from '../../wire/WorkStats.ts'
 import type { Limit, NotCounting, PlanAccount, PlanAnswer, Period, Span, Tokens, WorkNow, WorkStats } from '../usage-and-files.ts'
 
@@ -137,15 +138,11 @@ export function workOf(said: Work | undefined, span: Span): WorkStats | null {
   }
 }
 
-/** What waits for the owner now, and who is stuck. */
-export function nowOf(asks: readonly AskView[], rows: readonly IssueRow[]): WorkNow {
-  const open = asks.filter(({ answered_at }) => answered_at === null)
-  const checks = rows.filter(({ flags }) => flags.includes('needs_your_check'))
+/** What waits for the owner now, and who is stuck. How many that are, only the core says. */
+export function nowOf({ asks, checks, numbers }: Waiting, rows: readonly IssueRow[]): WorkNow {
   return {
-    waiting: open.length + checks.length,
-    // Since when a check waits doesn't stand in its row. So with one among them nobody knows
-    // which is the oldest.
-    oldest: open.length > 0 && checks.length === 0 ? Math.min(...open.map(({ asked_at }) => asked_at)) : null,
+    waiting: numbers.waiting,
+    oldest: waitingSince(asks, checks) ?? null,
     stuck: rows.filter(({ flags }) => flags.includes('stuck')).map(({ id, claim }) => ({ agent: claim?.crew ?? null, issue: id })),
   }
 }

@@ -394,13 +394,14 @@ export class World {
 
   #since(at: number): Changes {
     const all: Part[] = ['teams', 'projects', 'labels', 'crew', 'brain', 'asks', 'inbox', 'backups', 'prefs', 'drafts']
-    if (at > this.at) return { at: this.at, issues: [], parts: all, drafts: [], too_many: true }
+    if (at > this.at) return { at: this.at, issues: [], parts: all, drafts: [], said: null, too_many: true }
     const news = this.data.events.slice(at)
     return {
       at: this.at,
       issues: [...new Set(news.flatMap(({ issue }) => issue ?? []))],
       parts: [...new Set(news.flatMap(({ part }) => part ?? []))],
       drafts: [...new Set(news.flatMap(({ draft }) => draft ?? []))],
+      said: [],
       too_many: false,
     }
   }

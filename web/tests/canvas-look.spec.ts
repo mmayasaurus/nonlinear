@@ -223,3 +223,34 @@ test('a problem only on the phone opens that width and follows the part through 
   await panel.getByRole('button', { name: 'Show notes' }).click()
   await expect(page.getByText('Done. Review changes').first()).toBeVisible()
 })
+
+test('a title typed for one picked design isn’t given to the next one', async ({ nonlinear, openWindow }) => {
+  const id = await file(nonlinear.call, 'Choose a sign-in')
+  const agent = await nonlinear.asAgent('agent-a')
+  const canvas = await agent.call({ canvas_new: { of: { issue: id }, title: 'Two ways' } })
+  const box = (name: string, x: number) => ({ add: { type: 'rectangle', id: name, x, y: 100, width: 160, height: 80, label: name } })
+  const { canvas: { change: seen } } = await agent.call({ canvas: { id: canvas, at: null } })
+  await agent.call({ canvas_draw: { canvas, seen, say: 'Two ways', note: null, steps: [box('First way', 100), box('Second way', 400)] } })
+  const { things } = await agent.call({ canvas: { id: canvas, at: null } })
+  const picks = things.slice(0, 2).map(({ n }, i) => ({ thing: n, name: `Way ${String(i + 1)}`, why: '' }))
+  const pick = (from: number | null, to: number) => nonlinear.call({ edit: [{ what: { canvas }, changes: [{ field: 'picked', from: from === null ? null : picks[from] ?? null, to: picks[to] ?? null }] }] })
+  await pick(null, 0)
+  const page = await openWindow({ path: `/canvas/${String(canvas)}`, mayComplain: true, causes })
+  const dialog = page.getByRole('dialog', { name: 'Turn into issues' })
+  const title = dialog.getByRole('textbox', { name: 'Title' })
+  const turn = page.getByRole('button', { name: 'Turn into issues…' })
+  await turn.click()
+  await expect(title).toHaveValue('Build “Way 1”')
+  await title.fill('Build the first way')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await pick(0, 1)
+  await expect(async () => {
+    await turn.click()
+    try {
+      await expect(dialog.getByText('From the design you picked')).toBeVisible()
+      await expect(title).toHaveValue('Build “Way 2”', { timeout: 1_000 })
+    } finally {
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+    }
+  }).toPass()
+})
