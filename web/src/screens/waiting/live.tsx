@@ -113,7 +113,7 @@ export function WaitingOnYou() {
     if (unread !== undefined) {
       const issue = store.calledNow(unread)
       return {
-        note: 'This notice closes when a reviewer starts or you skip the reviews. If you close it, you’ll see it again only for a new commit.',
+        note: 'This notice closes when a review starts or you skip the remaining reviews. Dismissing it doesn’t skip the review.',
         ...(hasPage && { actions: <Button look="primary" href={addressOf('/issue/:issue', { issue })}>Open {issue}</Button> }),
       }
     }

@@ -621,8 +621,8 @@ fn effort_said(
         .find_map(|setting| usual.0.get(*setting)?.as_str());
     Ok(set
         .unwrap_or(match place {
-            crate::ChatPlace::Mac { .. } => "As set for this model",
-            _ => "As in the account",
+            crate::ChatPlace::Mac { .. } => "Use model setting",
+            _ => "Use account setting",
         })
         .to_owned())
 }
@@ -702,7 +702,7 @@ fn select(
                 if same && rule.same_maker == Some(false) {
                     record.asked.insert(line);
                     record.page.skipped.push(format!(
-                        "{name} was skipped because the writer’s AI comes from the same company."
+                        "{name} was skipped because its AI comes from the same company as the writer’s AI."
                     ));
                     continue;
                 }
@@ -767,7 +767,8 @@ fn select(
                 .is_some_and(|one| wrote.contains(one))
                 && (rule.same_maker == Some(false) || Some(line) != first || who != record.assigned)
             {
-                reason = "was skipped because the writer’s AI comes from the same company";
+                reason =
+                    "was skipped because its AI comes from the same company as the writer’s AI";
                 same_ai = true;
                 if rule.same_maker.is_none() {
                     fallback.get_or_insert((line, Some((candidate, who))));
@@ -834,7 +835,7 @@ fn choose(
     deferred: Vec<String>,
 ) -> Result<(), CoreError> {
     for name in deferred {
-        record.page.skipped.push(format!("{name} was skipped for this review because the writer’s AI comes from the same company."));
+        record.page.skipped.push(format!("{name} was skipped for this review because its AI comes from the same company as the writer’s AI."));
     }
     record.asked.insert(line);
     record.line = Some(line);
@@ -1008,8 +1009,8 @@ fn update_notice(tx: &Tx, issue: i64, record: &mut Record, needed: bool) -> Resu
                 "The reviewer is no longer available"
             };
             let text = format!(
-                "{why} for {name}. Its pull request waits. Open the issue to see \
-                 why and ask again, or skip the remaining reviews. You can change the reviewers in \
+                "{why} for {name}. The pull request is on hold. Open the issue to see \
+                 why, ask again, or skip the remaining reviews. To change reviewers, go to \
                  Team settings > Reviews."
             );
             let ours = Tx {
@@ -1023,7 +1024,7 @@ fn update_notice(tx: &Tx, issue: i64, record: &mut Record, needed: bool) -> Resu
     Ok(())
 }
 
-const NO_LONGER: &str = "The review no longer waits for a reviewer.";
+const NO_LONGER: &str = "This review is no longer waiting for a reviewer.";
 
 fn notice_is_open(conn: &Connection, ask: i64) -> Result<bool, CoreError> {
     Ok(conn.query_row(
@@ -1154,7 +1155,7 @@ fn task(conn: &Connection, ctx: &Ctx, issue: &Found, record: &Record) -> Result<
     let form = json!({"hand_in":{"revision":revision,"findings":example}});
     let again = match (&record.reader, record.line) {
         (Some(shift), Some(line)) if record.remembers(line, &shift.session) => {
-            "This is a separate review from your earlier one. Read the whole change again from the beginning, and don’t rely on what you found before.\n"
+            "Start a new, independent review. Reread the entire change from the beginning. Don’t rely on your earlier findings.\n"
         }
         _ => "",
     };
@@ -1777,10 +1778,10 @@ fn answer(
     {
         record.page.state = ReviewState::Open;
         record.nobody = true;
-        record
-            .page
-            .skipped
-            .push(format!("{} left before checking the answers.", reader.name));
+        record.page.skipped.push(format!(
+            "{} is unavailable to check the answers.",
+            reader.name
+        ));
         record.recipient = writer(tx.conn, issue)?;
     } else {
         record.page.state = ReviewState::Checking;

@@ -217,11 +217,11 @@ test('with reviews before pull requests, each exception has its own number of th
   await expect(picker(page, 'Who checks pull requests: Docs')).toHaveCount(0)
   await expect(rows(page)).toHaveCount(4)
   await expect(rows(page).first()).toContainText('Pull requests open without a review.')
-  await expect(picker(page, 'Reviews before pull requests: Docs')).toContainText('Default · 1 review')
+  await expect(picker(page, 'Reviews before pull requests: Docs')).toContainText('Default · 1 review, from the team')
   await pick(page, 'Reviews before pull requests: Docs', 'No review')
   const both = { ...list, numbers: [chore, { project: null, type: 'docs', count: 0 }] }
   await expect(sent(page).last()).toHaveText(reviews({ ...list, numbers: [chore] }, both))
-  await pick(page, 'Reviews before pull requests: Docs', 'Default · 1 review')
+  await pick(page, 'Reviews before pull requests: Docs', 'Default · 1 review, from the team')
   await expect(sent(page).last()).toHaveText(reviews(both, { ...list, numbers: [chore] }))
   // A line that is only about its number goes with it.
   await button(page, 'Remove: Chores').click()
@@ -233,7 +233,7 @@ test('with reviews before pull requests, each exception has its own number of th
   await pick(page, 'Reviews before pull requests', '2 reviews')
   await page.getByRole('dialog', { name: ELSE }).getByRole('button', { name: 'Add exception' }).click()
   await expect(sent(page).last()).toHaveText(reviews(list, { ...list, numbers: [{ project: 3, type: null, count: 2 }] }))
-  await expect(picker(page, 'Who checks: Look and feel')).toContainText('Default · Different model if available')
+  await expect(picker(page, 'Who checks: Look and feel')).toContainText('Default · Different model if available, from the team')
   await expectNoBarriers(page)
   await expectNothingCutOff(page, 'with reviews')
 })

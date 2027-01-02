@@ -48,14 +48,14 @@ function Now({ page }: { page: ReviewPage }) {
   const last = rounds.at(-1)
   const found = last && `${last.by} found ${counted(last.findings.length, 'problem')}`
   const now = state === 'mending' && found ? `${found}. ${page.writer ?? 'The writer'} is fixing ${last.findings.length === 1 ? 'it' : 'them'}.`
-    : state === 'checking' && by ? `${by} is checking what ${writer} did about ${last?.findings.length === 1 ? 'the problem' : 'the problems'}.`
+    : state === 'checking' && by ? `${by} is checking how ${writer} addressed ${last?.findings.length === 1 ? 'the problem' : 'the problems'}.`
       : state === 'reading' && by ? `${by} is reading the change.` : undefined
   const isGoing = required > 0 && (now !== undefined || next.length > 0)
   return <>
     {now && <p className="review-now"><strong><Words>{now}</Words></strong>{effort && state !== 'mending' && <> · Effort: <Words>{effort}</Words></>}</p>}
     {isGoing && <p>Next: {next.length > 0
       ? next.map((one, i) => <Fragment key={i}>{i > 0 && ', then '}<Words>{one.name}</Words>{one.effort && <> (effort: <Words>{one.effort}</Words>)</>}</Fragment>)
-      : page.number < required ? 'another reviewer is needed' : 'the pull request if the review passes'}.</p>}
+      : page.number < required ? 'Another reviewer is needed' : 'Open or update the pull request if the review passes'}.</p>}
   </>
 }
 

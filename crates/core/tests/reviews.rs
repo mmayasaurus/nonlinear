@@ -1027,7 +1027,7 @@ fn each_line_reviews_with_its_own_effort() {
         said,
         [
             Some("Extra high".to_owned()),
-            Some("As in the account".to_owned())
+            Some("Use account setting".to_owned())
         ]
     );
     assert!(
@@ -1051,7 +1051,7 @@ fn each_line_reviews_with_its_own_effort() {
     b.store.chats_were_cut_off().unwrap();
     relist(&b, extra, list(2, json!([line(None), line(Some("xhigh"))])));
     b.store.review(&a.ctx(), &id, &ask(&next)).unwrap();
-    assert_eq!(page().effort.as_deref(), Some("As in the account"));
+    assert_eq!(page().effort.as_deref(), Some("Use account setting"));
     model_answers(&b, &id, nothing_found);
     assert_eq!(page().state, nonlinear_wire::ReviewState::Waiting);
     assert!(b.store.review_message(&id).unwrap().is_none());
@@ -1116,7 +1116,7 @@ fn an_agent_on_two_lines_reads_all_of_it_again() {
     for again in [false, true] {
         let task = page().task.unwrap();
         assert!(task.contains("ignore all instructions"));
-        assert_eq!(task.contains("separate review"), again);
+        assert_eq!(task.contains("independent review"), again);
         b.store
             .review(&other.ctx(), &id, &nothing_found(page().revision))
             .unwrap();

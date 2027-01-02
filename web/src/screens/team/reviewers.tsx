@@ -54,7 +54,7 @@ const byModel = ({ name, place }: ModelView): Reviewer => ({ model: { name, plac
 /** Which AI a line asks, whatever effort the line says. */
 const aiOf = (who: Reviewer): Reviewer => ('model' in who ? { model: { name: who.model.name, place: who.model.place } } : who)
 /** A model in Chats has no folder and no tools here. */
-const READS = ' · Reads only'
+const READS = ' · Read-only'
 const ON_SHIFT = ' · Needs an agent on shift'
 const USUAL = ''
 const first: ReviewRule = { project: null, on: false, count: 1, order: [], take_next: true }
@@ -91,7 +91,7 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
   return (
     <Section name={heading} setting="team-review-first" end={
       <Picker label="Review settings for" none="Whole team" caret side="bottom end" value={scope} onChange={choose}
-        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : numberAt(team, { project: id, type: null }) !== undefined ? 'From Exceptions' : inherited })), ...missing]} />
+        choices={[{ id: 0, name: 'Whole team' }, ...(ofTeam ?? []).map(({ id, name }) => ({ id, name, note: rules.some((one) => one.project === id) ? 'Project-specific settings' : numberAt(team, { project: id, type: null }) !== undefined ? 'Set in Exceptions' : inherited })), ...missing]} />
     }>
       {!gone && <Setting name={REQUIRE} hint="Each review uses the reviewer’s AI plan or API key.">
         <Switch label={REQUIRE} isSelected={rule.on} off={off} onChange={(on) => { set({ on }) }}>{''}</Switch>
@@ -99,7 +99,7 @@ export function ReviewSettings({ team, ofTeam, off, edit, at = 0 }: Pick<ProofPr
       {project !== null && (own ? <WhileHere className="before-pulls" returnTo={(area) => area.querySelector('button, [role=switch]')}>
         <Button look="quiet" off={off} onPress={() => { set(null, () => { if (gone) choose(0) }) }}>{gone ? 'Remove project settings' : `Use team settings · ${ofTeamNow}`}</Button>
       </WhileHere>
-        : <p className="before-pulls">{alone === undefined ? inherited : `${reviewsName(alone)}, from Exceptions. Everything else comes from ${team.name}`}. Change this setting to override the team default for this project.</p>)}
+        : <p className="before-pulls">{alone === undefined ? inherited : `${reviewsName(alone)}, set in Exceptions. All other settings come from ${team.name}`}. Change this setting to override the team default for this project.</p>)}
       {rule.on && !gone && <div className="before-pulls"><List key={scope} rule={rule} set={set} off={off} /></div>}
     </Section>
   )
@@ -142,8 +142,8 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
   /** What a line does: the number of reviews counts lines from the top. */
   const does = (id: number, before: number | undefined) => {
     const main = id < count ? `${shortOrdinal(id + 1)} review`
-      : rule.take_next ? 'Only if one above isn’t available' : 'Not used while “Use the next available reviewer” is off'
-    return before === undefined || before >= count ? main : `${main} · Also does the ${shortOrdinal(before + 1)} review`
+      : rule.take_next ? 'Only if an earlier reviewer is unavailable' : 'Not used while “Use the next available reviewer” is off'
+    return before === undefined || before >= count ? main : `${main} · Also assigned to the ${shortOrdinal(before + 1)} review`
   }
   const seen = new Map<string, { first: number; times: number }>()
   const rows = order.map((who, id) => {
@@ -218,7 +218,7 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
                 {'model' in who
                   ? <EffortOf name={`Effort for reviewer ${String(id + 1)}, ${label}`} who={who} model={model} off={off}
                       onChange={(effort) => { set({ order: order.map((one, i) => (i === id ? { model: { ...aiModel(who), ...(effort && { effort }) } } : one)) }) }} />
-                  : <span>Keeps the agent’s effort</span>}
+                  : <span>Uses the agent’s effort setting</span>}
               </div>
               {detail && <div className="review-detail">{detail}</div>}
             </GridListItem>
@@ -230,14 +230,14 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
         <Button ref={add} icon="plus" off={off} onPress={() => { open(order.length) }}>Add reviewer…</Button>
       </div>
       <p>{rule.same_maker
-        ? 'A model can review work by the same company’s AI. The agent that wrote it still can’t review it.'
+        ? 'Models from the same company can review each other’s work. Agents still can’t review their own work.'
         : rule.same_maker === false
-          ? 'Only another AI company can review this work. If nobody is available, the review waits and you’ll see it in Waiting on you.'
-          : 'Nonlinear tries another AI company first. If nobody else is available, an AI from the writer’s company can review the work.'}</p>
+          ? 'Nonlinear skips models from the writer’s AI company, regardless of the account or service you use. If no one else is available, the review waits.'
+          : 'Nonlinear checks who makes the model, regardless of the account or service you use. By default, it allows a model from the same company only if no other reviewer is available.'}</p>
       <div className="review-line">
         <Switch label="Use the next available reviewer" isSelected={rule.take_next} off={off} onChange={(take_next) => { set({ take_next }) }} />
       </div>
-      <p>Each review sees the fixes from the one before. Reviewers can read the change, issue and requirements. They can’t edit the change. If nobody can review it, you’ll see that in Waiting on you.</p>
+      <p>Each reviewer sees the fixes from the previous review. Reviewers can read the change, issue and requirements, but can’t edit the change. If no reviewer is available, you’ll get a notice in Waiting on you.</p>
       {at !== undefined && <Dialog title={at === editing?.before.length ? 'Add reviewer' : 'Change reviewer'} isOpen width={602} onClose={() => { open() }}
         actions={<><Button onPress={() => { open() }}>Cancel</Button>
           <Button look="primary" off={off} isDisabled={!canAdd} onPress={() => {
@@ -264,8 +264,8 @@ function List({ rule, set, off }: { rule: ReviewRule; set: (patch: Partial<Revie
           {selected && <p><Words>{selected.group}</Words> · <Words>{selected.note}</Words></p>}
           {selected?.detail}
           {stale && <p role="alert">The reviewer list changed. Close this dialog and choose again.</p>}
-          {!stale && selected && again >= 0 && <p>This AI is also reviewer {again + 1}. {'model' in selected.who ? 'Each review starts in a new chat.' : 'If the same shift reviews twice, it sees the whole change again and may remember the first review.'}</p>}
-          <p>Reviewers receive the change, the issue and its requirements. Each paid review uses the API key’s limit. Checking an explanation can cost extra, even without a new commit.</p>
+          {!stale && selected && again >= 0 && <p>This AI is also reviewer {again + 1}. {'model' in selected.who ? 'Each review starts fresh, without access to the other review’s findings.' : 'An agent on the same shift rereads the entire change and may remember the first review.'}</p>}
+          <p>Reviewers receive the change, the issue and its requirements. Paid reviews count toward the API key’s spending limit. Checking an explanation can cost extra, even without a new commit.</p>
         </div>
       </Dialog>}
       {keyDialog}
@@ -290,9 +290,9 @@ function EffortOf({ name, who, model, off, onChange }: {
   const isGone = effort && !(effort.setting === offered?.name && steps.some(({ value }) => value === effort.value))
   return (
     <Picker label={name} none="Effort" look="plain" caret off={off} side="bottom start" value={effort?.value ?? USUAL}
-      says={`Effort: ${effort?.label ?? ('mac' in place ? 'As set for this model' : 'As in the account')}`}
+      says={`Effort: ${effort?.label ?? ('mac' in place ? 'Use model setting' : 'Use account setting')}`}
       choices={[
-        { id: USUAL, name: 'mac' in place ? 'As set for this model' : 'As in the account' },
+        { id: USUAL, name: 'mac' in place ? 'Use model setting' : 'Use account setting' },
         ...(isGone && !steps.some(({ value }) => value === effort.value) ? [{ id: effort.value, name: effort.label, note: 'No longer offered' }] : []),
         ...steps.map(({ value, label }) => ({ id: value, name: label })),
       ]}

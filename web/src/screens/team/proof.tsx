@@ -188,8 +188,8 @@ interface OtherProps {
 
 /** Stands for "as above" in the two lists of numbers. */
 const ABOVE = -1
-const numberChoices = (above: number | undefined, now = 0) => [
-  ...(above === undefined ? [] : [{ id: ABOVE, name: `Default · ${reviewsName(above)}` }]),
+const numberChoices = (above: ReturnType<typeof numberAbove> | undefined, now = 0) => [
+  ...(above === undefined ? [] : [{ id: ABOVE, name: `Default · ${reviewsName(above.count)}, from ${above.from}` }]),
   ...[...new Set([0, 1, 2, 3, now])].map((id) => ({ id, name: reviewsName(id) })),
 ]
 
@@ -199,7 +199,8 @@ function Other({ team, line, name, color, level, canChange, off, onChange }: Oth
   const isReviewed = areOn(team, line.project)
   const count = numberAt(team, line)
   const hasList = hasOwnList(team, line)
-  const above = nearest(team.who_checks, line)
+  const above = nearest(team.who_checks.filter((one) => !isSamePlace(one, line)), line)
+  const source = above.from === 'project' ? 'the project' : above.from === 'type' ? 'the type of work' : 'the team'
   return (
     <li className="team-line who-line" data-key={keyOf(line)}>
       <span className="who-line-mark">{line.project === null ? <Icon name="docs" size={16} color="mut" /> : <ProjectMark color={color} />}</span>
@@ -214,14 +215,14 @@ function Other({ team, line, name, color, level, canChange, off, onChange }: Oth
         {line.issues !== null && level?.id === 'checks' && (
           <span>This type is at “Checks”. {line.issues === 'nobody' ? 'Another agent reviews the work if any requirement isn’t marked as met.' : 'Applies only if any requirement isn’t marked as met.'}</span>
         )}
-        {line.issues !== null && level?.id === 'owner' && <span>Doesn’t count now: this type is at “You”.</span>}
+        {line.issues !== null && level?.id === 'owner' && <span>This exception doesn’t apply to finished issues while this type of work is set to “You.”</span>}
       </span>
       <div className="who-reviewers">
         <div>
           <span aria-hidden="true">Finished issues</span>
           {/* A line that is only about pull requests goes by the nearest one for finished issues. */}
           <Picker<WhoChecks | 'above'> label={`Who checks: ${name}`} caret none="Who checks"
-            choices={line.issues === null || (isReviewed && count !== undefined && !hasList) ? [{ id: 'above', name: line.issues === null ? `Default · ${whoName(above.who)}` : 'Default' }, ...whoChoices] : whoChoices}
+            choices={line.issues === null || (isReviewed && count !== undefined && !hasList) ? [{ id: 'above', name: `Default · ${whoName(above.who)}, from ${source}` }, ...whoChoices] : whoChoices}
             value={line.issues ?? 'above'} isDisabled={!canChange} off={off} side="bottom end"
             // An old "No review" for pull requests goes with the line, so its number is written down first.
             onChange={(to) => { if (to === 'above') onChange(null, null, count); else onChange(to) }} />
@@ -319,7 +320,7 @@ function Adding({ team, projects, types, off, onClose, onAdd }: AddingProps) {
         <Picker label={HEAD} showLabel look="field" size="medium" none="Choose who checks" choices={whoChoices} value={who} onChange={setWho} />
         {isReviewed && !isWhole && (
           <Picker label="Reviews before pull requests" showLabel look="field" size="medium" none="Reviews"
-            choices={[{ id: ABOVE, name: `Leave as it is · ${reviewsName(reviews ?? numberAbove(team, place))}` }, ...numberChoices(undefined)]} value={count} onChange={setCount} />
+            choices={[{ id: ABOVE, name: `Keep current setting · ${reviewsName(reviews ?? numberAbove(team, place).count)}` }, ...numberChoices(undefined)]} value={count} onChange={setCount} />
         )}
         <p className="who-new-now" role="status">
           {isWhole

@@ -36,10 +36,15 @@ export function numberAt(team: OfTeam, place: Place): number | undefined {
 const isLine = ({ project, type }: Place) => project !== null || type !== null
 
 /** The number that a place would have without one of its own. */
-export function numberAbove(team: OfTeam, { project, type }: Place): number {
-  if (!areOn(team, project)) return 0
-  return (project !== null && type !== null ? numberAt(team, { project, type: null }) ?? numberAt(team, { project: null, type }) : undefined)
-    ?? asks(ruleOf(team, null))
+export function numberAbove(team: OfTeam, { project, type }: Place) {
+  if (!areOn(team, project)) return { count: 0, from: 'the team' }
+  if (project !== null && type !== null) {
+    const byProject = numberAt(team, { project, type: null })
+    if (byProject !== undefined) return { count: byProject, from: 'the project' }
+    const byType = numberAt(team, { project: null, type })
+    if (byType !== undefined) return { count: byType, from: 'the type of work' }
+  }
+  return { count: asks(ruleOf(team, null)), from: 'the team' }
 }
 
 /** The setting with another number in one place, or with none of its own there. */
