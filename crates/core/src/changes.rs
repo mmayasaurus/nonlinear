@@ -155,6 +155,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "cycle.end" => (&[Part::Teams, Part::Inbox], Others::None),
         // Each row of the team has its estimate only while the team shows them.
         "team.estimates" => (&[Part::Teams], Others::OfTeam),
+        "opinion.ask" | "opinion.say" | "opinion.writer" => (&[], Others::None),
+        "opinion.end" | "opinion.summary" => (&[Part::Inbox], Others::None),
         "vote.ask" | "vote.say" | "vote.settle" => (&[], Others::None),
         "vote.end" => (&[Part::Inbox], Others::None),
         "issue.cycle" | "team.cycles" | "cycle.dates" | "team.triage" => {
@@ -294,8 +296,8 @@ fn changed_by(kind: &str) -> Option<(&'static [Part], Others)> {
         "docs_folder.trash" | "docs_folder.put_back" => (&[Part::Pages, Part::Trash], Others::None),
         "draft.set" => (&[Part::Drafts], Others::None),
         // Nothing of these is shown.
-        "house_rule.told" | "triage.told" | "vote.told" | "claim.ask_handoff" | "claim.told"
-        | "requests.forget" | "session.watch" => (&[], Others::None),
+        "house_rule.told" | "triage.told" | "opinion.told" | "vote.told" | "claim.ask_handoff"
+        | "claim.told" | "requests.forget" | "session.watch" => (&[], Others::None),
         // The Mac slept, or its clock was set. For whoever works on or checks something the
         // time stood still meanwhile: what was spent on it isn't what the clock says, and the
         // claim ends later.

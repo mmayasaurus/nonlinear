@@ -2,7 +2,7 @@
 title: An issue
 chapter: Issues and the board
 screens: [/issue/:issue]
-does: [change-an-issue, tick-done-means, give-or-end-claim, tie-issues-together, add-or-make-a-label]
+does: [change-an-issue, ask-for-opinions, tick-done-means, give-or-end-claim, tie-issues-together, add-or-make-a-label]
 related: [claims, proof, undo]
 keys: [issue]
 words: [task, detail, comments, handoff, activity, proof]
