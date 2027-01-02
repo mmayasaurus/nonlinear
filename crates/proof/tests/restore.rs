@@ -1383,7 +1383,8 @@ fn is_the_same(old: &Look, new: &Look) {
             ];
             let (readings, github) = is[was.len()..].split_at(2);
             let keys: Vec<_> = readings.iter().map(|row| row[0].clone()).collect();
-            let usage = ["usage.before_restore", "usage.restored"].map(|key| Cell::Text(key.into()));
+            let usage =
+                ["usage.before_restore", "usage.restored"].map(|key| Cell::Text(key.into()));
             assert_eq!(keys, usage, "settings");
             assert_eq!(github, &expected_settings, "settings");
         }
