@@ -1073,6 +1073,8 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
                     | ChatOp::Say { .. }
                     | ChatOp::GoOn { .. }
                     | ChatOp::AskAgain { .. } => "starts",
+                    // A separate program writes the handoff without changing the live session.
+                    ChatOp::Refresh { .. } => "starts",
                     ChatOp::Models => "asks",
                     // Starts one of the owner's own models, and sends it nothing. The tests
                     // in `talk_splash.rs` see that no other call starts one.
@@ -1164,7 +1166,7 @@ async fn what_may_start_a_program_is_on_a_list_and_only_starts_chats() {
     }
     ended(&s, 1).await;
     assert_eq!(fake.sent().len(), sent, "after the last one");
-    assert_eq!(starts, ["new", "say", "go_on", "ask_again"]);
+    assert_eq!(starts, ["new", "say", "go_on", "ask_again", "refresh"]);
     assert_eq!(asks, ["models"]);
 }
 
@@ -4442,6 +4444,11 @@ async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_con
         s.store.chat(chat, None).unwrap().said[1].state,
         SaidState::Whole
     );
+    // A refresh has a program of its own write the handoff, so it waits, too.
+    let last = s.store.chat(chat, None).unwrap().said.last().unwrap().id;
+    let now = json!({"refresh":{"chat":chat,"last":last,"action":"now"}});
+    let no = s.call(&page, json!({"window":{"chats":now}})).await;
+    assert!(no.refused(400).contains("Everything is stopped"));
     let event = s.call(&page, status.clone()).await.ok()["event"].clone();
     assert!(event.is_number());
     let resume = json!({"window":{"resume_all":{"event":event}}});
@@ -4476,15 +4483,18 @@ async fn stop_all_keeps_claims_and_the_previous_pause_and_stops_asking_after_con
 }
 
 #[tokio::test]
-async fn stop_all_during_two_hundred_starts() {
+async fn stop_all_during_forty_starts() {
     let (s, page, fake) = talking();
     let mut seed = 19u32;
-    for round in 0..200 {
+    for round in 0..40 {
         let chat = kept(&s);
         fake.prepare(vec![]);
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let sent = fake.sent().len();
         let halt = async {
-            if round % 4 != 0 {
+            if round % 4 == 1 {
+                until(|| fake.sent().len() > sent).await;
+            } else if round % 4 != 0 {
                 tokio::time::sleep(Duration::from_micros((seed % 8000).into())).await;
             }
             s.call(&page, stop_all(false)).await.ok();

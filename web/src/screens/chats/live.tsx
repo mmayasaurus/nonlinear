@@ -715,6 +715,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   const stopSend = useSend()
   const goOnSend = useSend()
   const askAgainSend = useSend()
+  const refresh = useSend()
   const olderSend = useSend()
   const renameSend = useSend()
   const trashSend = useSend(undoing.sent)
@@ -778,6 +779,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
     stop: stopSend,
     go_on: goOnSend,
     ask_again: askAgainSend,
+    refresh,
     older: olderSend,
     rename: renameSend,
     trash: trashSend,
@@ -792,6 +794,9 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
   }
 
   const does: ChatDoes = {
+    onRefresh: (last, action, then) => {
+      refresh.send({ window: { chats: { refresh: { chat, last, action } } } }, () => { then?.() })
+    },
     onWork: openWork,
     onSaveMarkdown: (words) => {
       saveMarkdown(store, chat, words).catch((error: unknown) => {
@@ -927,7 +932,7 @@ export function LiveChat({ onCopy, chat, found, takeProject, isLoading, modelPro
 
   const props: ChatProps = {
     found,
-    contextSettings: <ChatContext row={page.chat} />,
+    contextSettings: <ChatContext row={page.chat} fill={page.fill} />,
     projectName: projects.find(({ id }) => id === page.chat.work?.project)?.name,
     isLoading, modelProblem, textOnly: 'account' in page.chat.place, sidebar, page, models, accounts, companyKeys, keyPrices,
     accountsHref, onBrowseKeyModels, onManageKeys, onAddKey, more, moreOfChat, writing, files, saving, does, off, ...standing,

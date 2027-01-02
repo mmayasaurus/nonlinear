@@ -27,7 +27,7 @@ function markdown({ chat, said }: ChatPage) {
     const { by, at, model, words, files } = one
     const who = by === 'owner' ? owner : by === 'note' ? 'Nonlinear' : model ?? chat.model
     const names = files.map(({ name }) => `Attachment: ${name}`)
-    const when = by !== 'note' && Number.isFinite(at) ? ` · ${new Date(at).toISOString()}` : ''
+    const when = (by !== 'note' || one.handoff) && Number.isFinite(at) ? ` · ${new Date(at).toISOString()}` : ''
     const fence = words.split(/\r?\n/).reduce<string | undefined>(fenceAfter, undefined)
     const body = fence ? `${words}${words.endsWith('\n') ? '' : '\n'}${fence}` : words
     return [`## ${who}${when}`, body, questionText(one), ...names].filter(Boolean).join('\n\n')

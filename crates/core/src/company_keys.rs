@@ -343,8 +343,10 @@ impl Store {
             let picked: bool = tx.conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM chat_said s
                 JOIN chats c ON c.id=s.chat_id JOIN key_picks p ON p.model=c.model
-                WHERE s.id=?1 AND s.state='coming' AND c.trashed_at IS NULL AND c.program=?4
-                AND p.key_id=?2 AND p.model=?3 AND s.model=p.model)",
+                WHERE s.id=?1 AND c.trashed_at IS NULL AND c.program=?4
+                AND p.key_id=?2 AND p.model=?3 AND ((s.state='coming' AND s.model=p.model)
+                    OR (s.said_by='note' AND json_extract(c.refresh,'$.note')=s.id
+                        AND json_extract(c.refresh,'$.stage')='writing')))",
                 params![ask.said, ask.key, ask.model, crate::chat_tuning::tuning_name(&nonlinear_wire::ChatPlace::Key { id: ask.key })],
                 |r| r.get(0),
             )?;

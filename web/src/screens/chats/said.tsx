@@ -15,9 +15,13 @@ import type { ChatSaid } from '../../wire/ChatSaid.ts'
 import { plainSize } from '../files/kinds.ts'
 import { ReplyBill } from '../keys/chat-spend.tsx'
 import { ownerInCopy } from './words.ts'
+import { Boundary } from './handoff.tsx'
+import { added } from './fill.tsx'
 import { inBlocks, inPieces, wholeInPieces } from './in-pieces.ts'
 
 interface SaidProps {
+  onRestore?: (() => void) | undefined
+  onHandoff?: (id: number) => void
   one: ChatSaid
   free?: boolean
   outside?: boolean
@@ -33,16 +37,19 @@ interface SaidProps {
 }
 
 /** One message. The owner's stands at the right, on a ground of its own. */
-export const Said = memo(function Said({ one, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
+export const Said = memo(function Said({ one, onHandoff, onRestore, free, outside = false, ended, found = false, model, waitsFor, isLast, pictureOf, onOpenQuote }: SaidProps) {
   const { by, words, state } = one
   const here = { 'data-said': one.id, 'data-match': found || undefined }
   const time = Number.isFinite(one.at) && <span className="said-time"><When at={one.at} form="time" /></span>
+  const bill = state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />
+  if (one.handoff && onHandoff) return <li {...here}><Boundary restore={onRestore} at={one.at} open={() => { onHandoff(one.id) }} />{bill}</li>
   if (by === 'note') {
     return (
       <li {...here} className="said-note">
         {one.memory === undefined ? <Words>{words}</Words> : (
           <Memory words={words} text={one.memory} />
         )}
+        {bill}
       </li>
     )
   }
@@ -63,6 +70,14 @@ export const Said = memo(function Said({ one, free, outside = false, ended, foun
       </li>
     )
   }
+  if (state === 'whole' && words.trimStart().startsWith('{') && words.includes('"look_up_earlier_messages"')) {
+    let term
+    try {
+      const lookup = JSON.parse(words) as { look_up_earlier_messages?: unknown }
+      if (Object.keys(lookup).length === 1) term = lookup.look_up_earlier_messages
+    } catch { /* Show the answer as it came. */ }
+    if (typeof term === 'string') return <li {...here} className="said-note">Requested a search of earlier messages · <Words>{term}</Words> {time}{bill}</li>
+  }
   const name = one.model ?? model
   return (
     <li {...here} className="said-model" aria-busy={state === 'coming' || undefined}>
@@ -73,7 +88,9 @@ export const Said = memo(function Said({ one, free, outside = false, ended, foun
         {time}
       </div>
       {state !== 'coming' && words !== '' && <Copy text={words} label="Copy reply" />}
-      {state !== 'coming' && one.bill !== undefined && <ReplyBill bill={one.bill} />}
+      {one.turn_use && name !== one.turn_use.requested && <p className="said-state">Answered by <Words>{name}</Words> instead of <Words>{one.turn_use.requested}</Words>.</p>}
+      {one.turn_use && (one.turn_use.earlier + one.turn_use.instructions + one.turn_use.project_text + one.turn_use.files > 0) && <p className="said-bill">{added(one.turn_use)}</p>}
+      {bill}
       {state === 'whole' && !one.bill && free && <p className="said-bill">Free</p>}
       {!isLast && (state === 'stopped' || typeof state === 'object') && <p className="said-state">Stopped here</p>}
     </li>
