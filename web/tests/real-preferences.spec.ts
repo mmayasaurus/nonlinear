@@ -467,7 +467,7 @@ test.describe('Preferences', () => {
     const issues = page.getByRole('region', { name: 'Issues and projects' })
     const drafts = issues.getByRole('switch', { name: 'Project update drafts and edits' })
     await expect(drafts).toHaveCount(0)
-    await issues.getByRole('button', { name: /^More options/ }).press('Enter and edits')
+    await issues.getByRole('button', { name: /^More options/ }).press('Enter')
     await drafts.press('Space')
     await pref(nonlinear, 'mac_notices.update_drafted').toBe(false)
     await expect(drafts).toBeFocused()
