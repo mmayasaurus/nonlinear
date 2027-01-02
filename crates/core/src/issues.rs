@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use nonlinear_wire::pasted::TITLE_LIMIT;
-use nonlinear_wire::{Hidden, IssueTemplate, hidden_in, name_key, plain};
+use nonlinear_wire::{Hidden, IssueTemplate, NoteLine, PickedAs, hidden_in, name_key, plain};
 pub(crate) use nonlinear_wire::{OUTSIDE, breaks_line, quoted, quoted_from};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -44,8 +44,64 @@ pub(crate) struct Found {
 #[derive(serde::Serialize)]
 enum MadeOf {
     Note(i64),
-    Pick(i64, u32),
+    /// What the owner saw of the pick, and the notes that became lines of "done means".
+    Build {
+        canvas: i64,
+        thing: u32,
+        kept: Option<PickedAs>,
+        notes: Vec<i64>,
+    },
     Pull(i64, String),
+}
+
+/// The note or the design names its issue, and the issue shows the canvas. Both in the step that
+/// files it, so they go and come back with the issue.
+fn made_of(tx: &Tx, from: &MadeOf, issue: &Found) -> Result<(), CoreError> {
+    use crate::canvas::{becomes, filed};
+    match from {
+        MadeOf::Note(note) => {
+            crate::notes::becomes(tx, *note, issue.id)?;
+            match filed::of_note(tx.conn, tx.ctx.actor, *note)? {
+                Some((canvas, on)) => filed::link(tx, canvas, on, issue),
+                None => Ok(()),
+            }
+        }
+        MadeOf::Build {
+            canvas,
+            thing,
+            kept,
+            notes,
+        } => {
+            filed::is_still(tx, *canvas, *thing, kept.as_ref())?;
+            becomes(tx, *canvas, *thing, issue.id)?;
+            for note in notes {
+                filed::still_counts(tx, *note, *canvas, Some(*thing))?;
+                crate::notes::becomes(tx, *note, issue.id)?;
+            }
+            said_by_agents(tx, notes, issue)?;
+            filed::link(tx, *canvas, Some(*thing), issue)
+        }
+        // Whoever files it links the pull request.
+        MadeOf::Pull(..) => Ok(()),
+    }
+}
+
+/// The last lines of "done means" are those of the notes, one each. Whoever builds it has to know
+/// which of them an agent wrote: the owner only said yes to them.
+fn said_by_agents(tx: &Tx, notes: &[i64], issue: &Found) -> Result<(), CoreError> {
+    let mut statement = tx.conn.prepare_cached(
+        "SELECT d.id,n.id,n.author FROM json_each(?2) its JOIN notes n ON n.id=its.value
+         JOIN (SELECT id,row_number() OVER (ORDER BY position)-1 AS at,count(*) OVER () AS lines
+             FROM done_means WHERE issue_id=?1) d ON d.at=d.lines-json_array_length(?2)+its.key
+         WHERE n.author LIKE 'crew:%' ORDER BY its.key",
+    )?;
+    let mut rows = statement.query(params![issue.id, json!(notes).to_string()])?;
+    while let Some(row) = rows.next()? {
+        let (line, note, by): (i64, i64, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        let about = json!({"note": note, "line": line, "by": by});
+        tx.event("note.line", Some(issue.id), Value::Null, about)?;
+    }
+    Ok(())
 }
 
 impl Store {
@@ -114,22 +170,30 @@ impl Store {
         )
     }
 
-    /// And for the design that was picked on one, by its number there.
-    pub fn pick_to_issue(
+    /// And for the design that was picked on one, by its number there. `kept` is what the owner looked
+    /// at. Each of these notes adds its line to "done means". All of it or nothing.
+    pub fn build_pick(
         &self,
         ctx: &Ctx,
-        canvas: i64,
-        thing: u32,
-        new: NewIssue,
+        (canvas, thing, kept): (i64, u32, Option<PickedAs>),
+        notes: &[NoteLine],
+        mut new: NewIssue,
         anyway: bool,
     ) -> Result<Filed, CoreError> {
+        new.done_means
+            .extend(notes.iter().map(|one| one.line.clone()));
         self.file_from(
             ctx,
             new,
             anyway,
             &[],
             (None, None),
-            Some(MadeOf::Pick(canvas, thing)),
+            Some(MadeOf::Build {
+                canvas,
+                thing,
+                kept,
+                notes: notes.iter().map(|one| one.note).collect(),
+            }),
         )
     }
 
@@ -190,12 +254,12 @@ impl Store {
             let (mut labels, touches) = checked?;
             let mut new = draft;
             // Notes and their replies share the canvas's outside mark.
-            new.outside |= match from {
+            new.outside |= match &from {
                 Some(MadeOf::Note(note)) => {
-                    crate::notes::place_of(tx.conn, ctx.actor, note)?.outside(tx.conn)?
+                    crate::notes::place_of(tx.conn, ctx.actor, *note)?.outside(tx.conn)?
                 }
-                Some(MadeOf::Pick(canvas, _)) => {
-                    crate::canvas::get(tx.conn, ctx.actor, canvas)?.row.outside
+                Some(MadeOf::Build { canvas, .. }) => {
+                    crate::canvas::get(tx.conn, ctx.actor, *canvas)?.row.outside
                 }
                 Some(MadeOf::Pull(..)) => true,
                 None => false,
@@ -230,14 +294,11 @@ impl Store {
             }
             crate::named_in::issue(tx.conn, issue.id)?;
             set_relations(tx, &issue, "blocks", blocked_by, &[])?;
-            match from {
-                Some(MadeOf::Note(note)) => crate::notes::becomes(tx, note, issue.id)?,
-                Some(MadeOf::Pick(canvas, thing)) => {
-                    crate::canvas::becomes(tx, canvas, thing, issue.id)?
+            match &from {
+                Some(MadeOf::Pull(pull, head)) => {
+                    self.link_new_pull(tx, &issue, *pull, head, &new.title)?;
                 }
-                Some(MadeOf::Pull(pull, ref head)) => {
-                    self.link_new_pull(tx, &issue, pull, head, &new.title)?;
-                }
+                Some(from) => made_of(tx, from, &issue)?,
                 None => (),
             }
             // Keep the whole answer with the request. The issue may be in the trash

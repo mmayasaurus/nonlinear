@@ -224,6 +224,11 @@ pub enum NotesOf {
     All,
     Canvas(i64),
     Issue(String),
+    /// Only those on this canvas that belong to this issue.
+    Filed {
+        canvas: i64,
+        issue: String,
+    },
     For(String),
     Page(i64),
     PagePart {
@@ -282,6 +287,10 @@ pub struct NoteView {
     pub replies: Vec<NoteReply>,
     pub seen_by: Vec<NoteSeen>,
     pub picture: Option<String>,
+    /// The agent that hears what the owner answers. Nobody if that can’t be said, as on code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "types", ts(optional))]
+    pub hears: Option<String>,
     /// The issue that was made of it, unless that is in the trash.
     #[serde(default)]
     pub issue: Option<String>,
