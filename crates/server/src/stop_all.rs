@@ -167,7 +167,7 @@ impl App {
             let left = window.map(|window| window.runs.left_after(Duration::from_secs(10)));
             if let Some(left) = left.filter(|left| !left.is_empty()) {
                 return Err(Refusal::invalid(format!(
-                    "Some commands are still stopping: {}. Try again once they’ve stopped.",
+                    "Waiting for these commands to stop: {}. Try again when they’ve stopped.",
                     left.join(", ")
                 )));
             }

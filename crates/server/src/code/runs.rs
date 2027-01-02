@@ -50,7 +50,7 @@ const BYTES: usize = 200 * 1024;
 const LINES: usize = 5000;
 /// The rest of a longer line is left out, and the line says so, also in what goes to an issue.
 const LINE: usize = 4000;
-const LINE_CUT: &str = " … [the rest of this line wasn’t kept]";
+const LINE_CUT: &str = " … [rest of line omitted]";
 /// So many lines go to an issue.
 const LAST: usize = 200;
 /// What has no end of its own is taken for text again after so many characters, or a program could

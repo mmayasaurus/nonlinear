@@ -362,7 +362,7 @@ export function saidOf({ about, drafts }: KeptThing, known: Known, begins: Begin
       title: `File on ${about}`, words,
       at: { screen: '/issue/:issue/file/:file', parts: { issue: about, file: attached[1] }, choices: { version: attached[2] } },
     }
-    if (name === OUTPUT_COMMENT) return { title: `A comment for output on ${about}`, words, at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
+    if (name === OUTPUT_COMMENT) return { title: `Comment on command output for ${about}`, words, at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     if (name.startsWith('code note')) return { title: `Code note on ${about}`, words: textOf('code note'), at: { screen: '/issue/:issue', parts: { issue: about }, choices: { view: 'code' } } }
     const matched = ofIssue.find(([one]) => one.test(name))
     const canGo = shownIssueFields.includes(name) || matched?.[2] === true

@@ -121,9 +121,9 @@ export function RunPanel({ runs, kind, onKind, folder, text, problem, off, isAsk
         </p>
         {run.folder_gone && <p className="code-message">Nonlinear stopped the command because it could no longer access the original work folder.</p>}
         {run.left.length > 0 && <p className="code-message" role="alert">Nonlinear couldn’t stop everything this command started. Still running: <AsNamed>{run.left.join(', ')}</AsNamed>. Stop {run.left.length === 1 ? 'it' : 'them'} in Activity Monitor.</p>}
-        {run.left_unknown && <p className="code-message" role="alert">Nonlinear couldn’t check whether everything this command started has stopped. If something is still running, stop it in Activity Monitor.</p>}
+        {run.left_unknown && <p className="code-message" role="alert">Nonlinear couldn’t confirm that all processes started by this command have stopped. Stop any remaining processes in Activity Monitor.</p>}
         {run.port_taken && <p className="code-message">{runs.elsewhere.length > 0
-          ? 'The port is already in use. Another running command may be using it. Stop that command or choose a different port here.'
+          ? 'This port is already in use, possibly by another command. Stop that command or choose a different port here.'
           : 'Another program is using this port. Stop that program or choose a different port in this command.'}</p>}
         {text?.cut && <p className="code-message">Only the newest output is kept.</p>}
         <pre className="run-output" ref={output} role="region" aria-label="Output from the command" tabIndex={0}
