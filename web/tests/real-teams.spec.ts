@@ -68,11 +68,14 @@ test('a cycle assignment and the projects in an initiative survive a reload', as
   // A mistyped number is seen before it is saved, and the field opens empty the next time.
   for (const i of [0, 1]) {
     await page.getByRole('button', { name: /Cycles to plan ahead$/ }).press('Enter')
-    await page.getByRole('option', { name: 'Other…' }).press('Enter')
+    // The list has a search field, which keeps the focus.
+    await expect(page.getByRole('listbox')).toBeVisible()
+    await page.keyboard.type('Other')
+    await page.keyboard.press('Enter')
     const ahead = page.getByRole('textbox', { name: 'Cycles ahead' })
     await expect(ahead).toHaveValue('')
     await ahead.fill('40000')
-    await expect(page.getByText(/^Plans ahead until .+, \d{4}\.$/)).toBeVisible()
+    await expect(page.getByText(/^Plans cycles through .+, \d{4}\.$/)).toBeVisible()
     if (i === 0) await page.getByRole('button', { name: 'Cancel' }).click()
     else await page.keyboard.press('Escape')
   }

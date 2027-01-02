@@ -566,7 +566,7 @@ function Page({ issue, name }: { issue: IssueView; name: string }) {
           },
           starts: { on: issue.starts_on, onChange: (from, to) => { edit({ field: 'starts_on', from, to }, nothing) } } }}
         planning={{ ...sized, ...opinions, beside: <>{opinions.beside}{sized.beside}</>, facts: (size !== undefined || cycleTeam?.cycles) && <PlanFacts off={off} estimate={size} estimateSaid={estimateSaid} cycle={cycleTeam?.cycles && {
-          value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, true).filter(({ id }) => id === issue.cycle || cycleTeam.cycle_choices?.some(([key, , over]) => key === id && !over)),
+          value: issue.cycle ?? null, choices: cycleChoices(cycleTeam, issue.cycle),
           onChange: (to, from) => {
             const answer = store.edit([{ what: { issue: id }, changes: [{ field: 'cycle', from, to }] }], (events) => { undoing.noted(events, [id]) })
             undoing.sent(answer)

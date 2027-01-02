@@ -405,7 +405,7 @@ impl Show {
             let more = (update.versions as usize).saturating_sub(update.previous.len());
             if more > 0 {
                 blocks.push(format!(
-                    "{} on the project’s Updates tab.",
+                    "The owner can see {} on the project’s Updates tab.",
                     counted(more, "older version")
                 ));
             }
