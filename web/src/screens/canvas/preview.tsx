@@ -64,11 +64,18 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
   const length = trail?.length
   const writing = !!children
   const name = thing ? nameOf(thing).name : 'Screen'
+  // The menu or note that just closed gives the focus back first.
   useLayoutEffect(() => {
     if (writing) return
     const frame = requestAnimationFrame(() => { own.current?.focus() })
     return () => { cancelAnimationFrame(frame) }
-  }, [own, length, writing, again])
+  }, [own, writing])
+  // Here at once. A frame later it could take the focus from the next button while that is
+  // being pressed, and the press would be lost.
+  const travel = (to: number[]) => {
+    own.current?.focus()
+    onTravel(to)
+  }
   return (
     <div ref={own} className="canvas-over" data-full={full || undefined} tabIndex={-1} role="region" aria-label={trail ? `Playing ${name}` : 'Compare widths'}
       onKeyDown={(event) => {
@@ -80,8 +87,8 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
       }}>
       <PageHead standalone actions={false} title={trail ? `Play · ${canvas.title}` : name} {...(parent && { behind: parent })}>
         {trail ? <>
-          <Button isDisabled={trail.length <= 1 || writing} onPress={() => { onTravel(trail.slice(0, -1)) }}>Back</Button>
-          <Button isDisabled={writing} onPress={() => { restart(again + 1); onTravel(trail.slice(0, 1)) }}>Start over</Button>
+          <Button isDisabled={trail.length <= 1 || writing} onPress={() => { travel(trail.slice(0, -1)) }}>Back</Button>
+          <Button isDisabled={writing} onPress={() => { restart(again + 1); travel(trail.slice(0, 1)) }}>Start over</Button>
         </> : thing && <Button onPress={() => { copyScreen(canvas.id, thing.n) }}>Copy screen link</Button>}
         <Button look="primary" onPress={onClose}>{trail ? 'Exit Play · Esc' : 'Done'}</Button>
         <IconButton icon="whole" label={full ? 'Leave full screen' : 'Full screen'} aria-pressed={full} onPress={() => { setFull(!full) }} />
@@ -91,7 +98,7 @@ export function Preview({ canvas, parent, thing, shape, screen, problem, onAgain
           ? trail ? <div className="canvas-playing" style={{ width: placeOf(shape).w }}>
               <Viewport key={`${String(screen.html)}-${String(length)}-${String(again)}`}
                 {...{ name, w: Math.round(placeOf(shape).w), thing, screen, shape, ...rest }}
-                before={before} play={(n) => { if (!writing) onTravel([...trail, n]) }} />
+                before={before} play={(n) => { if (!writing) travel([...trail, n]) }} />
             </div> : <div className="canvas-widths" role="region" aria-label="Screen widths" tabIndex={0}
               onKeyDown={({ key, target, currentTarget, metaKey, ctrlKey, altKey }) => {
                 // WebKit doesn't roll this row sideways by itself.
