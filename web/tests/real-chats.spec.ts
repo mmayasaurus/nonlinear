@@ -789,7 +789,7 @@ test('from a message: a new chat, a quote, a chapter and a suggestion, and the o
   await expect(said(page).locator('.chat-chapter')).toHaveText('The beginning')
   await page.getByRole('button', { name: /^More about First question/ }).click()
   await page.getByRole('menuitem', { name: /^Chapters/ }).click()
-  await expect(page.getByRole('list', { name: 'Chapters' }).getByRole('button', { name: 'The beginning' })).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Chapters' }).getByRole('button', { name: 'The beginning', exact: true })).toBeVisible()
 
   // Words that stand in the field hold back whatever would move it.
   await nonlinear.call({ window: { set_pref: { key: 'chats.suggestions', value: [{ id: 'own-1', when: 'always', words: 'Sum it up' }] } } })

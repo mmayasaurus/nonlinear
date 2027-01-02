@@ -411,7 +411,8 @@ function One({ page, found, contextSettings, around, projectName, afterMessage, 
           }
           foot={
             <>
-              <Goes returnTo={field}>
+              {/* Once the chat works nowhere any more, its buttons go, and the field has the focus. */}
+              <Goes key={chat.work ? 'work' : 'talk'} returnTo={field}>
                 <Foot below={(around?.set ?? readAround(null)).below} work={chat.work} projectName={projectName} onReview={tools.review}
                   permission={does.onPermissions && <ChatPermission row={chat} open={does.onPermissions} />}
                   context={<ContextUsed page={page} off={handoff.off} onRefresh={does.onRefresh && handoff.now} />} />
